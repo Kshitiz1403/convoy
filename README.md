@@ -27,7 +27,8 @@ Follows the phone's light/dark setting, map included.
 ## 1. One-time Firebase setup (about 5 minutes)
 
 Firebase is Google's free backend. It relays positions and halts between phones.
-Its free "Spark" plan is far more than 3 riders need.
+Its free "Spark" plan is far more than 3 riders need. Ride invites (step 5, optional) need the
+pay-as-you-go "Blaze" plan, which stays free at this scale.
 
 1. Go to <https://console.firebase.google.com>, click **Create a project**, name it e.g. `convoy`,
    and turn Google Analytics **off**.
@@ -41,6 +42,24 @@ Its free "Spark" plan is far more than 3 riders need.
    and save it as `app\google-services.json` in this folder. Skip the remaining wizard steps.
 
    Do step 3 before step 4: the file has to include the database URL.
+5. **Ride invites (optional).** When someone taps Start ride, everyone else gets "*Asha started a ride*"
+   with a **Join** button, even with Convoy closed. That needs a small server function
+   ([`functions/index.js`](functions/index.js)), which needs the Blaze plan:
+   - In the Firebase console, **Upgrade** the project to **Blaze** and set a budget alert (e.g. $1).
+     Cloud Functions' free tier is 2 million calls a month; a ride start is one call, and the
+     notifications themselves (Firebase Cloud Messaging) are free.
+   - Install [Node.js](https://nodejs.org) and the Firebase CLI (`npm install -g firebase-tools`),
+     run `firebase login`, then from this folder:
+     ```
+     cd functions && npm install && cd ..
+     firebase deploy --only database,functions --project <your-project-id>
+     ```
+     This also publishes `database.rules.json`, so you don't need to paste it in again later.
+   - The first deploy can say "*first time using 2nd gen functions… retry in a few minutes*": wait and
+     run it again. If it fails with "*billing account … disabled in state absent*", Google hasn't
+     accepted the billing account for Cloud Storage yet; Google Cloud billing support can fix that.
+
+   Without this step everything else works; friends just start their rides themselves.
 
 ## 2. Google Maps key (optional, about 5 minutes)
 
@@ -110,6 +129,8 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
 
 ## On a ride
 
+- **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
+  in the notification and their ride starts. Nobody needs to open the app or type the code again.
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
@@ -122,13 +143,14 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
 
 - **It needs mobile data.** In dead zones, friends show as "no signal". A halt you call there is queued
   and sent when you're back online (you'll hear "No signal").
-- **Alerts only reach phones with a ride running.**
+- **Alerts only reach phones with a ride running.** Ride invites are the exception: they arrive even
+  with Convoy closed (as long as notifications are allowed for it).
 - **Updates**: build again and install the new APK over the old one. Builds are signed with this
   computer's debug key (`%USERPROFILE%\.android\debug.keystore`), so keep that file. A build from another
   computer has a different key, and friends would need to uninstall the old version first.
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
-- **Services used**: Firebase (positions and halts), Google Maps (map and navigation), OpenFreeMap (fallback
+- **Services used**: Firebase (positions and halts; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), and Photon by Komoot (place search). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
@@ -139,7 +161,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -172,4 +194,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, permission/settings helpers |
-| `database.rules.json` | Firebase security rules (paste into the console) |
+| `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
+| `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
+| `functions/index.js` | The only server code: turns "ride started" in the database into a push to the group |
+| `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |
