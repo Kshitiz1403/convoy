@@ -113,7 +113,8 @@ interface RideActions {
     fun openOverlaySettings()
     fun requestBatteryUnrestricted()
     fun openAppSettings()
-    suspend fun search(query: String, near: Fix?): List<Place>
+    /** A fresh place search, one per visit to the search page (one Google billing session). */
+    fun newSearch(): SearchSession
     suspend fun placeName(lat: Double, lng: Double): String?
 }
 
@@ -231,7 +232,11 @@ fun RideScreen(code: String) {
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
             override fun openAppSettings() = Sys.openAppSettings(context)
-            override suspend fun search(query: String, near: Fix?) = PlaceSearch.search(query, near)
+            override fun newSearch() = SearchSession(
+                google = GoogleSearch.client?.let(::GooglePlacesSource),
+                fallback = PhotonSource(),
+                onGoogleFailed = { Diag.error("Google place search failed; using OpenStreetMap for this search", it) },
+            )
             override suspend fun placeName(lat: Double, lng: Double) = PlaceSearch.reverse(lat, lng)
         }
     }
@@ -426,9 +431,10 @@ fun RideContent(
                 val near = me ?: mapHandle.center() ?: friends.firstNotNullOfOrNull { r ->
                     if (r.lat != null && r.lng != null) Fix(r.lat, r.lng) else null
                 }
+                val search = remember { actions.newSearch() }
                 SearchScreen(
                     near = near,
-                    search = { q -> actions.search(q, near) },
+                    session = search,
                     onPick = { p ->
                         page = RidePage.MAP
                         dialog = RideDialog.Pin(p)

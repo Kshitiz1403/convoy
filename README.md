@@ -44,23 +44,26 @@ Its free "Spark" plan is far more than 3 riders need.
 
 ## 2. Google Maps key (optional, about 5 minutes)
 
-The map is Google Maps when the build has an API key, and OpenFreeMap (free, no key) otherwise.
+With an API key in the build, the map is Google Maps and place search uses Google Places. Without one, the
+map is OpenFreeMap and search uses OpenStreetMap (both free, no key).
 
 **Cost:** showing a Google map with markers is free and unlimited
 ([pricing](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)), but Google
-requires a billing account (a card on file) before the key works. Convoy doesn't use Map IDs, Street View or
-Google's place search, which are the parts that can cost money.
+requires a billing account (a card on file) before the key works. Place search is free up to 10,000
+type-ahead requests and 10,000 picked places a month
+([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)); a handful of riders won't get
+near that. Convoy only fetches a picked place's coordinates (the cheapest tier), never its details.
 
 Put the key in a **separate Google Cloud project**. Turning on billing for your Firebase project would move
 Firebase from the free Spark plan to pay-as-you-go Blaze.
 
 1. Go to <https://console.cloud.google.com>, create a project (e.g. `convoy-maps`) and link a billing account.
-2. **APIs & Services → Library → Maps SDK for Android → Enable.**
+2. **APIs & Services → Library**: enable **Maps SDK for Android** and **Places API (New)**.
 3. **APIs & Services → Credentials → Create credentials → API key**, then edit the key:
    - *Application restrictions*: **Android apps** → add package `app.convoy` with this SHA-1 fingerprint
      (this computer's signing key):
      `25:B2:E1:43:3F:EF:7A:E0:02:16:32:4C:5B:FB:EA:2A:E3:51:A9:A9`
-   - *API restrictions*: **Restrict key** → only **Maps SDK for Android**.
+   - *API restrictions*: **Restrict key** → only **Maps SDK for Android** and **Places API (New)**.
 4. **Billing → Budgets & alerts**: create a budget of e.g. $1 so you get an email if anything is ever charged.
 5. Add the key to `local.properties` in this folder (keep the existing `sdk.dir` line). That file isn't committed:
    ```
@@ -70,7 +73,9 @@ Firebase from the free Spark plan to pay-as-you-go Blaze.
 
 **Fallback:** if Google Maps hasn't loaded 20 seconds after the phone comes online (wrong key, billing
 switched off, expired card), the app switches to OpenFreeMap and says so. Anyone can also pick the map in
-⚙️ Settings; picking Google Maps again retries it.
+⚙️ Settings; picking Google Maps again retries it. Search works the same way: if Google Places refuses
+(e.g. "Permission denied" because Places API (New) isn't enabled on the key), that search uses
+OpenStreetMap instead and says so.
 
 ## 3. Build the APK
 
@@ -165,5 +170,6 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |
-| `Platform.kt` | Google Maps hand-off, place search, permission/settings helpers |
+| `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
+| `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, permission/settings helpers |
 | `database.rules.json` | Firebase security rules (paste into the console) |

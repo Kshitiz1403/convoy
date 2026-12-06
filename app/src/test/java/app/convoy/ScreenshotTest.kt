@@ -75,8 +75,15 @@ class ScreenshotTest {
     )
     @Test fun search() = shoot("09_search") {
         SearchScreen(
-            near = Fake.me, search = { emptyList() }, onPick = {}, onBack = {},
-            initialQuery = "lonavala", initialResults = Fake.searchResults, autoFocus = false,
+            near = Fake.me, session = SearchSession(FakeSource(google = true), FakeSource()), onPick = {}, onBack = {},
+            initialQuery = "lonavala", initialResults = Fake.googleResults, autoFocus = false,
+        )
+    }
+    @Test fun searchFallback() = shoot("09b_search_openstreetmap_fallback") {
+        // Google configured but failing: OpenStreetMap results, with a note and OSM credit.
+        SearchScreen(
+            near = Fake.me, session = SearchSession(FakeSource(google = true), FakeSource()), onPick = {}, onBack = {},
+            initialQuery = "lonavala", initialResults = Fake.osmResults, autoFocus = false,
         )
     }
     @Test fun pinDialog() = ride("10_pin_dialog", dialog = RideDialog.Pin(Place(18.75, 73.41, "Highway Food Court, Lonavala")))

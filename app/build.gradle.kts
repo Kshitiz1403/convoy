@@ -31,13 +31,15 @@ android {
         applicationId = "app.convoy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Real phones are ARM; dropping x86 (emulator-only) map libraries roughly halves the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotEmpty().toString())
+        // The Places SDK takes the key in code (the Maps SDK reads it from the manifest).
+        buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")
     }
 
     buildTypes {
@@ -88,6 +90,8 @@ dependencies {
     // Google Maps (main map), with MapLibre + OpenFreeMap kept as the fallback.
     implementation("com.google.android.gms:play-services-maps:20.1.0")
     implementation("com.google.maps.android:maps-compose:9.0.1")
+    // Place search: Google Places (New), with Photon / OpenStreetMap as the fallback.
+    implementation("com.google.android.libraries.places:places:6.1.0")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
 
     // Tests run on the PC: alert logic (plain JUnit) and screenshots (Robolectric + Roborazzi).

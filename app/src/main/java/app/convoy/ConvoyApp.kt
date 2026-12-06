@@ -25,6 +25,7 @@ class ConvoyApp : Application() {
         if (MapChoice.googleAvailable) {
             // The latest Google Maps renderer is needed for the dark map; falls back to legacy if unavailable.
             MapsInitializer.initialize(this, MapsInitializer.Renderer.LATEST) { Diag.log("maps renderer: $it") }
+            GoogleSearch.init(this, BuildConfig.MAPS_API_KEY)
         }
     }
 }
