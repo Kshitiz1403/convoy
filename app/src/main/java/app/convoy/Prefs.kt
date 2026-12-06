@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         get() = sp.getString("map", MapProvider.GOOGLE.name) ?: MapProvider.GOOGLE.name
         set(v) = sp.edit().putString("map", v).apply()
 
+    /** Light/dark override: a [ThemeMode] name. */
+    var theme: String
+        get() = sp.getString("theme", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
+        set(v) = sp.edit().putString("theme", v).apply()
+
     var askedBattery: Boolean
         get() = sp.getBoolean("askedBattery", false)
         set(v) = sp.edit().putBoolean("askedBattery", v).apply()

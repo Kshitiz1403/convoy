@@ -79,6 +79,25 @@ fun SettingsScreen(code: String, settings: SettingsUiState, actions: RideActions
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
 
+                Section("Appearance")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    ThemeMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = settings.theme == m,
+                            onClick = { actions.setTheme(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                            modifier = Modifier.testTag("theme_${m.name}"),
+                        ) { Text(m.label) }
+                    }
+                }
+                Text(
+                    if (settings.theme == ThemeMode.SYSTEM) "Follows your phone's light/dark setting"
+                    else "Always ${settings.theme.label.lowercase()}, whatever your phone is set to",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+
                 Section("Map")
                 if (settings.googleAvailable) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

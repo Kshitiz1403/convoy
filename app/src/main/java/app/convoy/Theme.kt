@@ -15,6 +15,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /*
  * Convoy's look: Material 3 with a road-sign blue brand colour, plus three signal colours that
@@ -89,6 +92,39 @@ private val DarkSignals = Signals(
 
 val LocalSignals = staticCompositionLocalOf { LightSignals }
 
+/** Whether the app is drawing dark, after the rider's override. Read this, not isSystemInDarkTheme(). */
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+/** The rider's light/dark choice; "System" follows the phone. */
+object ThemeChoice {
+    private var prefs: Prefs? = null
+    private val _mode = MutableStateFlow(ThemeMode.SYSTEM)
+    val mode: StateFlow<ThemeMode> = _mode.asStateFlow()
+
+    fun init(prefs: Prefs) {
+        this.prefs = prefs
+        _mode.value = ThemeMode.entries.firstOrNull { it.name == prefs.theme } ?: ThemeMode.SYSTEM
+    }
+
+    fun choose(mode: ThemeMode) {
+        prefs?.theme = mode.name
+        _mode.value = mode
+    }
+}
+
 private val ConvoyShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
@@ -109,7 +145,10 @@ private val ConvoyType = Typography().run {
 
 @Composable
 fun ConvoyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalSignals provides if (dark) DarkSignals else LightSignals) {
+    CompositionLocalProvider(
+        LocalSignals provides if (dark) DarkSignals else LightSignals,
+        LocalDarkTheme provides dark,
+    ) {
         MaterialTheme(
             colorScheme = if (dark) Dark else Light,
             shapes = ConvoyShapes,

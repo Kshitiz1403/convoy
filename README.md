@@ -85,7 +85,8 @@ The APK ends up at `Convoy.apk` in this folder.
 
 ## 4. Install on each phone
 
-1. Send `Convoy.apk` to each phone (Google Drive, Telegram, USB cable…), and open it on the phone.
+1. Get the APK: download `Convoy-<version>.apk` from the repo's **Releases** page on GitHub (or build it
+   yourself, step 3). Send it to each phone (Google Drive, Telegram, USB cable…) and open it there.
 2. Allow **Install unknown apps** for the app you opened it from. If Play Protect warns about an
    unknown developer, choose **Install anyway**. This is expected for an app that isn't from the Play Store.
 3. Open Convoy and enter your name. One person taps **Create a new group** and shares the 6-letter code

@@ -84,6 +84,7 @@ data class RideUiState(
 /** What the settings page shows. */
 data class SettingsUiState(
     val name: String,
+    val theme: ThemeMode,
     val twoWheeler: Boolean,
     val bubble: Boolean,
     val preferredMap: MapProvider,
@@ -108,10 +109,11 @@ interface RideActions {
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
     fun chooseMap(provider: MapProvider)
+    fun setTheme(mode: ThemeMode)
     fun openOverlaySettings()
     fun requestBatteryUnrestricted()
     fun openAppSettings()
-    suspend fun search(query: String): List<Place>
+    suspend fun search(query: String, near: Fix?): List<Place>
     suspend fun placeName(lat: Double, lng: Double): String?
 }
 
@@ -145,6 +147,7 @@ fun RideScreen(code: String) {
     val preferredMap by MapChoice.preferred.collectAsStateWithLifecycle()
     val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
     val bubble by Ride.bubbleEnabled.collectAsStateWithLifecycle()
+    val themeMode by ThemeChoice.mode.collectAsStateWithLifecycle()
     var twoWheeler by remember { mutableStateOf(Ride.prefs.twoWheeler) }
     var showBatteryPrompt by remember { mutableStateOf(false) }
     val now by produceState(Ride.now()) {
@@ -224,10 +227,11 @@ fun RideScreen(code: String) {
                 if (on && !Settings.canDrawOverlays(context)) Sys.openOverlaySettings(context)
             }
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
+            override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
             override fun openAppSettings() = Sys.openAppSettings(context)
-            override suspend fun search(query: String) = PlaceSearch.search(query, Ride.myLocation.value?.toFix())
+            override suspend fun search(query: String, near: Fix?) = PlaceSearch.search(query, near)
             override suspend fun placeName(lat: Double, lng: Double) = PlaceSearch.reverse(lat, lng)
         }
     }
@@ -239,7 +243,7 @@ fun RideScreen(code: String) {
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
         ),
         settings = SettingsUiState(
-            name = Ride.prefs.name, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
+            name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
         ),
@@ -292,7 +296,9 @@ fun RideContent(
     val now = state.now
     val ids = state.riders.keys.sorted()
     val friends = state.riders.values.filter { it.uid != state.myId }.sortedBy { it.name }
-    val activeHalts = state.halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
+    // Halt cards and pins belong to a ride in progress; an old call shouldn't linger after it ends.
+    val activeHalts = if (!state.rideActive) emptyList()
+    else state.halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
     val riderPoints = buildList {
         for (r in friends) {
             if (r.lat == null || r.lng == null) continue
@@ -370,7 +376,7 @@ fun RideContent(
 
         // --- bottom: map buttons, then the panel ---
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPanelPx = it.height },
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -394,7 +400,9 @@ fun RideContent(
                     RoundButton(Ic.myLocation, "Centre on me", "center_me") { me?.let { mapHandle.focus(it.lat, it.lng) } }
                 }
             }
-            BottomPanel {
+            // Only the panel counts as covering the map: the round buttons above it are small and on the
+            // right, and counting them pushed the Google logo halfway up the screen.
+            BottomPanel(Modifier.onSizeChanged { bottomPanelPx = it.height }) {
                 PlacesSection(
                     dest = state.dest,
                     regroup = state.regroup,
@@ -413,16 +421,22 @@ fun RideContent(
 
         // --- full-screen pages over the map ---
         when (page) {
-            RidePage.SEARCH -> SearchScreen(
-                near = me,
-                search = actions::search,
-                onPick = { p ->
-                    page = RidePage.MAP
-                    dialog = RideDialog.Pin(p)
-                    mapHandle.focus(p.lat, p.lng, 13.0)
-                },
-                onBack = { page = RidePage.MAP },
-            )
+            RidePage.SEARCH -> {
+                // Rank results around me; if my position isn't known yet, around what the map shows, or a friend.
+                val near = me ?: mapHandle.center() ?: friends.firstNotNullOfOrNull { r ->
+                    if (r.lat != null && r.lng != null) Fix(r.lat, r.lng) else null
+                }
+                SearchScreen(
+                    near = near,
+                    search = { q -> actions.search(q, near) },
+                    onPick = { p ->
+                        page = RidePage.MAP
+                        dialog = RideDialog.Pin(p)
+                        mapHandle.focus(p.lat, p.lng, 13.0)
+                    },
+                    onBack = { page = RidePage.MAP },
+                )
+            }
             RidePage.SETTINGS -> SettingsScreen(
                 code = state.code,
                 settings = settings,
@@ -761,8 +775,9 @@ private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCa
 // --- bottom ---
 
 @Composable
-private fun BottomPanel(content: @Composable ColumnScope.() -> Unit) {
+private fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 12.dp,
@@ -938,24 +953,33 @@ private fun PinDialog(
     onDismiss: () -> Unit,
 ) {
     var label by remember(place) { mutableStateOf(place.label) }
+    var lookingUp by remember(place) { mutableStateOf(place.label == DROPPED_PIN) }
     LaunchedEffect(place) {
-        if (place.label == DROPPED_PIN) placeName(place.lat, place.lng)?.let { label = it }
+        if (place.label == DROPPED_PIN) {
+            placeName(place.lat, place.lng)?.let { label = it }
+            lookingUp = false
+        }
     }
     val signals = LocalSignals.current
     AlertDialog(
         modifier = DialogTags,
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(Ic.pin), null) },
-        title = { Text(label, textAlign = TextAlign.Center) },
+        title = { PinTitle(label, lookingUp) },
         text = {
             Text(
                 listOfNotNull(Geo.describe(me, place.lat, place.lng), "Everyone gets an alert and a Go button.").joinToString(". "),
                 textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                Button(onClick = { onSet(PlaceKind.DEST, place.copy(label = label)) }, modifier = Modifier.testTag("pin_dest")) {
+            // Full-width, well-separated targets: easier with gloves, harder to hit the wrong one.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onSet(PlaceKind.DEST, place.copy(label = label)) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pin_dest"),
+                ) {
                     Icon(painterResource(Ic.flag), null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Set as destination")
@@ -963,13 +987,13 @@ private fun PinDialog(
                 FilledTonalButton(
                     onClick = { onSet(PlaceKind.REGROUP, place.copy(label = label)) },
                     colors = ButtonDefaults.filledTonalButtonColors(containerColor = signals.regroup, contentColor = signals.onRegroup),
-                    modifier = Modifier.testTag("pin_regroup"),
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pin_regroup"),
                 ) {
                     Icon(painterResource(Ic.regroup), null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Regroup here")
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
             }
         },
     )
@@ -1037,3 +1061,21 @@ private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
 
 /** Popups are separate windows; expose their test tags too, for on-device automation. */
 internal val DialogTags = Modifier.semantics { testTagsAsResourceId = true }
+
+/**
+ * The pin popup's title. Always exactly two lines tall, loading or loaded, short name or long, so
+ * the buttons under it don't jump when the name arrives mid-tap.
+ */
+@Composable
+internal fun PinTitle(label: String, lookingUp: Boolean) {
+    Text(
+        if (lookingUp) "Finding the place name…" else label,
+        style = MaterialTheme.typography.headlineSmall,
+        textAlign = TextAlign.Center,
+        minLines = 2,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        color = if (lookingUp) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+        modifier = Modifier.fillMaxWidth().testTag("pin_title"),
+    )
+}
