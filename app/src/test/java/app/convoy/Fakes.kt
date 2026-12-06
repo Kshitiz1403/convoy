@@ -37,8 +37,30 @@ internal open class NoActions : RideActions {
     override fun openOverlaySettings() {}
     override fun requestBatteryUnrestricted() {}
     override fun openAppSettings() {}
-    override suspend fun search(query: String, near: Fix?): List<Place> = emptyList()
+    override fun newSearch() = SearchSession(google = null, fallback = FakeSource())
     override suspend fun placeName(lat: Double, lng: Double): String? = null
+}
+
+/** A search source that answers from a script and records what it was asked. */
+internal class FakeSource(
+    private val google: Boolean = false,
+    private val answer: (String) -> List<Suggestion> = { emptyList() },
+    private val coordinates: (Suggestion) -> Place? = { it.place },
+) : PlaceSource {
+    val asked = mutableListOf<String>()
+    val resolved = mutableListOf<String>()
+    var failWith: Exception? = null
+
+    override suspend fun suggest(query: String, near: Fix?): List<Suggestion> {
+        asked += query
+        failWith?.let { throw it }
+        return answer(query).map { it.copy(fromGoogle = google) }
+    }
+
+    override suspend fun resolve(s: Suggestion): Place? {
+        resolved += s.id
+        return coordinates(s)
+    }
 }
 
 /** A plausible ride: Asha (me) heading north, Ravi 1.1 km behind, Meera stopped ahead on low battery. */
@@ -62,11 +84,22 @@ internal object Fake {
     val haltFromRavi = Halt("h1", "ravi", "Ravi", Reason.FUEL, 18.490, 73.800, NOW - 20_000, cancelled = false)
     val myHalt = Halt("h2", "asha", "Asha", Reason.BREAK, 18.500, 73.800, NOW - 15_000, cancelled = false)
 
-    val searchResults = listOf(
+    /** What Google returns for "lonavala": names and distances, no coordinates until picked. */
+    val googleResults = listOf(
+        Suggestion("g1", "Lonavala", "Maharashtra, India", 49_600.0, fromGoogle = true),
+        Suggestion("g2", "Lonavala Railway Station", "Station Road, Lonavala, Maharashtra", 49_100.0, fromGoogle = true),
+        Suggestion("g3", "Tiger Point", "Kurvande, Lonavala, Maharashtra", 51_300.0, fromGoogle = true),
+        Suggestion("g4", "Lonavala Lake", "INS Shivaji Road, Lonavala, Maharashtra", 50_800.0, fromGoogle = true),
+    )
+
+    /** The same search from OpenStreetMap: coordinates included. */
+    val osmResults = listOf(
         Place(18.7546, 73.4062, "Lonavala, Pune, Maharashtra"),
         Place(18.7481, 73.4072, "Lonavala railway station, Lonavala, Maharashtra"),
-        Place(18.7650, 73.3890, "Tiger Point, Lonavala, Maharashtra"),
-    )
+    ).map { p ->
+        Suggestion("${p.lat},${p.lng}", p.label.substringBefore(","), p.label.substringAfter(", "),
+            Geo.distanceM(me.lat, me.lng, p.lat, p.lng), fromGoogle = false, place = p)
+    }
 
     val riding = RideUiState(
         code = "K7QX2M", myId = "asha", me = me, riders = riders, dest = dest, regroup = regroup,
