@@ -92,8 +92,12 @@ class GooglePlacesSource(private val client: PlacesClient) : PlaceSource {
     }
 
     private companion object {
-        /** Bias, not a limit: the furthest the API allows. Distant places still show if they match well. */
-        const val BIAS_RADIUS_M = 50_000.0
+        /**
+         * Bias, not a limit. Measured in Pune: at 50 km "dmart" put a branch 16 km away above the one
+         * 1.3 km away; at 10 km the nearest came first and "lonavala" (50 km off) was still found; at
+         * 3 km a car park outranked real branches.
+         */
+        const val BIAS_RADIUS_M = 10_000.0
     }
 }
 
