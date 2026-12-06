@@ -30,10 +30,11 @@ object Geo {
     }
 
     /** "ahead" / "behind" relative to my direction of travel; null if I'm not moving or it's off to the side. */
-    fun relation(me: Location, lat: Double, lng: Double): String? {
-        if (!me.hasBearing() || !me.hasSpeed() || me.speed < 3f) return null
-        val toThem = bearingDeg(me.latitude, me.longitude, lat, lng)
-        val diff = abs(((toThem - me.bearing + 540) % 360) - 180)
+    fun relation(me: Fix, lat: Double, lng: Double): String? {
+        val bearing = me.bearing ?: return null
+        if ((me.speed ?: 0f) < 3f) return null
+        val toThem = bearingDeg(me.lat, me.lng, lat, lng)
+        val diff = abs(((toThem - bearing + 540) % 360) - 180)
         return when {
             diff <= 60 -> "ahead"
             diff >= 120 -> "behind"
@@ -49,16 +50,16 @@ object Geo {
         else String.format(Locale.US, "%.1f kilometers", m / 1000)
 
     /** For the screen: "1.2 km behind", or null when either position is unknown. */
-    fun describe(me: Location?, lat: Double?, lng: Double?): String? {
+    fun describe(me: Fix?, lat: Double?, lng: Double?): String? {
         if (me == null || lat == null || lng == null) return null
-        val d = shortDistance(distanceM(me.latitude, me.longitude, lat, lng))
+        val d = shortDistance(distanceM(me.lat, me.lng, lat, lng))
         return relation(me, lat, lng)?.let { "$d $it" } ?: d
     }
 
     /** For speech: "1.2 kilometers behind you." or "" when either position is unknown. */
-    fun spoken(me: Location?, lat: Double?, lng: Double?): String {
+    fun spoken(me: Fix?, lat: Double?, lng: Double?): String {
         if (me == null || lat == null || lng == null) return ""
-        val d = spokenDistance(distanceM(me.latitude, me.longitude, lat, lng))
+        val d = spokenDistance(distanceM(me.lat, me.lng, lat, lng))
         return when (relation(me, lat, lng)) {
             "ahead" -> "$d ahead of you."
             "behind" -> "$d behind you."
@@ -75,3 +76,23 @@ object Geo {
         }
     }
 }
+
+/** A position fix as plain data, so the alert logic can be unit-tested without Android. */
+data class Fix(
+    val lat: Double,
+    val lng: Double,
+    /** metres per second, if known */
+    val speed: Float? = null,
+    /** degrees, if known */
+    val bearing: Float? = null,
+    /** epoch ms */
+    val time: Long = 0,
+)
+
+fun Location.toFix() = Fix(
+    lat = latitude,
+    lng = longitude,
+    speed = if (hasSpeed()) speed else null,
+    bearing = if (hasBearing()) bearing else null,
+    time = time,
+)

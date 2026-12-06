@@ -3,12 +3,15 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    // Screenshot tests: renders screens to PNGs on the PC (./gradlew recordRoborazziDebug)
+    id("io.github.takahirom.roborazzi")
 }
 
 // Firebase config is optional at build time so the project compiles before Firebase is set up.
 // Without it the app starts on a "setup needed" screen.
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 // Google Maps API key, from MAPS_API_KEY=... in local.properties (which isn't committed).
@@ -54,6 +57,14 @@ android {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // Sharper screenshot rendering (shadows, elevation) in Robolectric
+            all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+        }
+    }
 }
 
 dependencies {
@@ -68,6 +79,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-database")
     implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-crashlytics")
 
     implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
@@ -77,4 +89,13 @@ dependencies {
     implementation("com.google.android.gms:play-services-maps:20.1.0")
     implementation("com.google.maps.android:maps-compose:9.0.1")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
+
+    // Tests run on the PC: alert logic (plain JUnit) and screenshots (Robolectric + Roborazzi).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

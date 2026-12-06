@@ -31,6 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -42,17 +45,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFF1565C0),
-                    secondaryContainer = Color(0xFFE3EAF5),
-                    error = Color(0xFFD50000),
-                )
-            ) {
-                Surface(Modifier.fillMaxSize()) { AppRoot() }
+            ConvoyTheme {
+                // Test tags show up as resource ids, so UI automation on a device can find elements.
+                Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { AppRoot() }
             }
         }
     }
+}
+
+@Composable
+fun ConvoyTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Color(0xFF1565C0),
+            secondaryContainer = Color(0xFFE3EAF5),
+            error = Color(0xFFD50000),
+        ),
+        content = content,
+    )
 }
 
 @Composable
@@ -68,7 +78,7 @@ private fun AppRoot() {
 }
 
 @Composable
-private fun SetupNeededScreen(message: String) {
+fun SetupNeededScreen(message: String) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -79,6 +89,7 @@ private fun SetupNeededScreen(message: String) {
     }
 }
 
+/** The join screen wired to [Ride]. */
 @Composable
 private fun JoinScreen() {
     val scope = rememberCoroutineScope()
@@ -103,6 +114,30 @@ private fun JoinScreen() {
         }
     }
 
+    JoinContent(
+        name = name,
+        code = code,
+        busy = busy,
+        error = error ?: authError,
+        onNameChange = { name = it.take(20) },
+        onCodeChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() }.take(6) },
+        onCreate = { run { Ride.createGroup() } },
+        onJoin = { run { Ride.joinGroup(code) } },
+    )
+}
+
+/** The join screen as a pure function of its inputs. */
+@Composable
+fun JoinContent(
+    name: String,
+    code: String,
+    busy: Boolean,
+    error: String?,
+    onNameChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
+    onCreate: () -> Unit,
+    onJoin: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -112,36 +147,36 @@ private fun JoinScreen() {
 
         OutlinedTextField(
             value = name,
-            onValueChange = { name = it.take(20) },
+            onValueChange = onNameChange,
             label = { Text("Your name") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("name_input"),
         )
         val nameOk = name.isNotBlank()
 
         Button(
-            onClick = { run { Ride.createGroup() } },
+            onClick = onCreate,
             enabled = nameOk && !busy,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("create_group"),
         ) { Text("Create a new group") }
 
         Text("…or join your friends' group", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = code,
-            onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() }.take(6) },
+            onValueChange = onCodeChange,
             label = { Text("6-letter group code") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("code_input"),
         )
         OutlinedButton(
-            onClick = { run { Ride.joinGroup(code) } },
+            onClick = onJoin,
             enabled = nameOk && code.length == 6 && !busy,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("join_group"),
         ) { Text("Join group") }
 
         if (busy) CircularProgressIndicator()
-        (error ?: authError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }

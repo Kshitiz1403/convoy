@@ -119,15 +119,37 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
 
+## Checking changes (development)
+
+Three layers, fastest first:
+
+| What | Command | Checks |
+|---|---|---|
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`) |
+| Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
+| Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
+
+`tools/device.sh` (Git Bash): `source tools/device.sh`, then `use emulator-5554`, `install Convoy.apk`,
+`grant_all`, `launch`, `tap_id start_ride`, `gps 18.52 73.85 14`, `shot build/device/x.png`, `logs`, `crashes`.
+Elements are found by their test tags. `logs` shows every alert the app decided on (tag `Convoy`).
+
+**Crash reports** from real phones go to Firebase console → **Crashlytics**, with the recent log lines attached.
+
+The virtual phones use Google's emulator hypervisor driver (AEHD), which Google retires on 31 Dec 2026.
+After that, switch to Windows Hypervisor Platform: *Turn Windows features on or off* → tick
+**Windows Hypervisor Platform** → reboot, then uninstall AEHD with
+`%USERPROFILE%\android-dev\dl-aehd\aehd\silent_install.bat -u`.
+
 ## Code map
 
 | File | What it does |
 |---|---|
 | `Ride.kt` | Group state + Firebase reads/writes (database layout documented at the top) |
-| `RideService.kt` | Foreground service during a ride: GPS, publishing, all automatic alerts |
+| `RideService.kt` | Foreground service during a ride: GPS, publishing, carrying out alerts |
+| `AlertEngine.kt` | Decides when to alert (halts, acks, stopped riders, gaps); pure logic, unit-tested |
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
-| `RideScreen.kt` | Main screen: map, riders, halts, destination, controls, dialogs |
+| `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
 | `GoogleRideMap.kt` | Google Maps with rider and place markers; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |

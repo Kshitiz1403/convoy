@@ -10,8 +10,10 @@ import android.location.Location
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -41,11 +43,11 @@ object Nav {
  * Fine for a handful of users; it's a shared public service, so don't hammer it.
  */
 object PlaceSearch {
-    suspend fun search(query: String, near: Location?): List<Place> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, near: Fix?): List<Place> = withContext(Dispatchers.IO) {
         val url = buildString {
             append("https://photon.komoot.io/api/?limit=8&lang=en&q=")
             append(URLEncoder.encode(query, "UTF-8"))
-            if (near != null) append("&lat=${near.latitude}&lon=${near.longitude}")
+            if (near != null) append("&lat=${near.lat}&lon=${near.lng}")
         }
         parse(httpGet(url))
     }
@@ -125,6 +127,24 @@ object Sys {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
             )
         }
+    }
+}
+
+/**
+ * Logging that also reaches Crashlytics, so crash reports from real rides come with the recent
+ * history (alerts fired, ride started/ended). Filter logcat by tag "Convoy" to follow along.
+ */
+object Diag {
+    private const val TAG = "Convoy"
+
+    fun log(message: String) {
+        Log.i(TAG, message)
+        if (Ride.setupError == null) bestEffort { FirebaseCrashlytics.getInstance().log(message) }
+    }
+
+    fun error(message: String, e: Throwable) {
+        Log.w(TAG, message, e)
+        if (Ride.setupError == null) bestEffort { FirebaseCrashlytics.getInstance().recordException(e) }
     }
 }
 

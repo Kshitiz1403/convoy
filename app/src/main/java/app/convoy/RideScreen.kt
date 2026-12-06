@@ -3,7 +3,6 @@ package app.convoy
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.location.Location
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -63,10 +63,72 @@ private fun riderColor(uid: String, sortedIds: List<String>): String {
     return PALETTE[(if (i >= 0) i else abs(uid.hashCode())) % PALETTE.size]
 }
 
+/** Everything the ride screen shows. */
+data class RideUiState(
+    val code: String,
+    val myId: String?,
+    val me: Fix?,
+    val riders: Map<String, Rider>,
+    val dest: Place?,
+    val regroup: Place?,
+    val halts: List<Halt>,
+    val acks: Map<String, Map<String, Long>>,
+    val connected: Boolean,
+    val rideActive: Boolean,
+    val authError: String?,
+    val mapProvider: MapProvider,
+    val googleFailed: Boolean,
+    val now: Long,
+)
+
+/** What the settings dialog shows. */
+data class SettingsUiState(
+    val name: String,
+    val twoWheeler: Boolean,
+    val bubble: Boolean,
+    val preferredMap: MapProvider,
+    val googleAvailable: Boolean,
+    val googleFailed: Boolean,
+    val canOverlay: Boolean,
+    val batteryOk: Boolean,
+)
+
+/** Everything the ride screen can ask for. */
+interface RideActions {
+    fun startRide()
+    fun endRide()
+    fun halt(reason: Reason)
+    fun cancelHalt(id: String)
+    fun setPlace(kind: PlaceKind, place: Place)
+    fun clearPlace(kind: PlaceKind)
+    fun navigate(lat: Double, lng: Double)
+    fun shareCode()
+    fun leaveGroup()
+    fun setName(name: String)
+    fun setTwoWheeler(on: Boolean)
+    fun setBubble(on: Boolean)
+    fun chooseMap(provider: MapProvider)
+    fun openOverlaySettings()
+    fun requestBatteryUnrestricted()
+    fun openAppSettings()
+    suspend fun search(query: String): List<Place>
+    suspend fun placeName(lat: Double, lng: Double): String?
+}
+
+sealed interface RideDialog {
+    data class Pin(val place: Place) : RideDialog
+    data object Search : RideDialog
+    data object Settings : RideDialog
+    data object EndRide : RideDialog
+}
+
+/** Draws the map: (camera handle, riders, places, padding covered by panels, on long-press). */
+typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, PaddingValues, (Double, Double) -> Unit) -> Unit
+
+/** The ride screen wired to live data, the ride service and system settings. */
 @Composable
 fun RideScreen(code: String) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val riders by Ride.riders.collectAsStateWithLifecycle()
     val me by Ride.myLocation.collectAsStateWithLifecycle()
     val myId by Ride.uid.collectAsStateWithLifecycle()
@@ -78,7 +140,11 @@ fun RideScreen(code: String) {
     val rideActive by Ride.rideActive.collectAsStateWithLifecycle()
     val authError by Ride.authError.collectAsStateWithLifecycle()
     val mapProvider by MapChoice.effective.collectAsStateWithLifecycle()
+    val preferredMap by MapChoice.preferred.collectAsStateWithLifecycle()
     val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
+    val bubble by Ride.bubbleEnabled.collectAsStateWithLifecycle()
+    var twoWheeler by remember { mutableStateOf(Ride.prefs.twoWheeler) }
+    var showBatteryPrompt by remember { mutableStateOf(false) }
     val now by produceState(Ride.now()) {
         while (true) {
             delay(5_000)
@@ -86,18 +152,16 @@ fun RideScreen(code: String) {
         }
     }
 
-    val mapHandle = remember { MapHandle() }
-    // How much of the map the top and bottom panels cover, so the map can keep things clear of them.
-    var topPanelPx by remember { mutableIntStateOf(0) }
-    var bottomPanelPx by remember { mutableIntStateOf(0) }
-    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
-    var fallbackNoticeHidden by remember { mutableStateOf(false) }
-    var pin by remember { mutableStateOf<Place?>(null) }
-    var showSearch by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showBatteryPrompt by remember { mutableStateOf(false) }
-    var confirmEnd by remember { mutableStateOf(false) }
-    val dismissed = remember { mutableStateListOf<String>() }
+    // Re-check system permissions when coming back from a settings screen.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumes by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) resumes++ }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val canOverlay = remember(resumes) { Settings.canDrawOverlays(context) }
+    val batteryOk = remember(resumes) { Sys.batteryUnrestricted(context) }
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
     val view = LocalView.current
@@ -129,27 +193,110 @@ fun RideScreen(code: String) {
             Sys.openAppSettings(context)
         }
     }
-    val startRide = {
-        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-        permissionLauncher.launch(perms.toTypedArray())
+
+    val actions = remember(context, permissionLauncher) {
+        object : RideActions {
+            override fun startRide() {
+                val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
+                permissionLauncher.launch(perms.toTypedArray())
+            }
+            override fun endRide() = RideService.stop(context)
+            override fun halt(reason: Reason) = Ride.sendHalt(reason)
+            override fun cancelHalt(id: String) = Ride.cancelHalt(id)
+            override fun setPlace(kind: PlaceKind, place: Place) = Ride.setPlace(kind, place)
+            override fun clearPlace(kind: PlaceKind) = Ride.clearPlace(kind)
+            override fun navigate(lat: Double, lng: Double) = Nav.open(context, lat, lng)
+            override fun shareCode() = shareCode(context, code)
+            override fun leaveGroup() {
+                if (Ride.rideActive.value) RideService.stop(context)
+                Ride.leaveGroup()
+            }
+            override fun setName(name: String) = Ride.setName(name)
+            override fun setTwoWheeler(on: Boolean) {
+                twoWheeler = on
+                Ride.prefs.twoWheeler = on
+            }
+            override fun setBubble(on: Boolean) {
+                Ride.setBubble(on)
+                if (on && !Settings.canDrawOverlays(context)) Sys.openOverlaySettings(context)
+            }
+            override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
+            override fun openOverlaySettings() = Sys.openOverlaySettings(context)
+            override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
+            override fun openAppSettings() = Sys.openAppSettings(context)
+            override suspend fun search(query: String) = PlaceSearch.search(query, Ride.myLocation.value?.toFix())
+            override suspend fun placeName(lat: Double, lng: Double) = PlaceSearch.reverse(lat, lng)
+        }
     }
 
-    // --- what goes on the map ---
-    val ids = riders.keys.sorted()
-    val activeHalts = halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
+    RideContent(
+        state = RideUiState(
+            code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
+            halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
+            mapProvider = mapProvider, googleFailed = googleFailed, now = now,
+        ),
+        settings = SettingsUiState(
+            name = Ride.prefs.name, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
+            googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
+            canOverlay = canOverlay, batteryOk = batteryOk,
+        ),
+        actions = actions,
+        map = { handle, riderPoints, placePoints, padding, onLongPress ->
+            RideMap(handle, riderPoints, placePoints, padding, onLongPress, Modifier.fillMaxSize())
+        },
+    )
+
+    if (showBatteryPrompt) {
+        BatteryDialog(
+            onAllow = {
+                Ride.prefs.askedBattery = true
+                showBatteryPrompt = false
+                Sys.requestBatteryUnrestricted(context)
+            },
+            onLater = {
+                Ride.prefs.askedBattery = true
+                showBatteryPrompt = false
+            },
+        )
+    }
+}
+
+/** The ride screen as a pure function of [state]: no Firebase, services or system calls. */
+@Composable
+fun RideContent(
+    state: RideUiState,
+    settings: SettingsUiState,
+    actions: RideActions,
+    map: MapSlot,
+    initialDialog: RideDialog? = null,
+) {
+    val density = LocalDensity.current
+    val mapHandle = remember { MapHandle() }
+    // How much of the map the top and bottom panels cover, so the map can keep things clear of them.
+    var topPanelPx by remember { mutableIntStateOf(0) }
+    var bottomPanelPx by remember { mutableIntStateOf(0) }
+    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
+    var fallbackNoticeHidden by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(initialDialog) }
+    val dismissed = remember { mutableStateListOf<String>() }
+
+    val me = state.me
+    val now = state.now
+    val ids = state.riders.keys.sorted()
+    val activeHalts = state.halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
     val riderPoints = buildList {
-        for (r in riders.values) {
-            if (r.uid == myId || r.lat == null || r.lng == null) continue
+        for (r in state.riders.values) {
+            if (r.uid == state.myId || r.lat == null || r.lng == null) continue
             val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
             add(MapPoint(r.uid, r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.4 else 1.0))
         }
-        val mine = myId?.let { riderColor(it, ids) } ?: PALETTE[0]
-        me?.let { add(MapPoint(myId ?: "me", it.latitude, it.longitude, "You", mine, isMe = true)) }
+        val mine = state.myId?.let { riderColor(it, ids) } ?: PALETTE[0]
+        me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", mine, isMe = true)) }
     }
     val placePoints = buildList {
-        dest?.let { add(MapPoint("dest", it.lat, it.lng, "Destination: ${it.label}", DEST_COLOR)) }
-        regroup?.let { add(MapPoint("regroup", it.lat, it.lng, "Regroup: ${it.label}", REGROUP_COLOR)) }
+        state.dest?.let { add(MapPoint("dest", it.lat, it.lng, "Destination: ${it.label}", DEST_COLOR)) }
+        state.regroup?.let { add(MapPoint("regroup", it.lat, it.lng, "Regroup: ${it.label}", REGROUP_COLOR)) }
         for (h in activeHalts) {
             if (h.lat != null && h.lng != null) {
                 add(MapPoint("halt-${h.id}", h.lat, h.lng, "${h.reason.label}: ${h.name}", HALT_COLOR))
@@ -158,14 +305,9 @@ fun RideScreen(code: String) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        RideMap(
-            handle = mapHandle,
-            riders = riderPoints,
-            places = placePoints,
-            padding = mapPadding,
-            onLongPress = { lat, lng -> pin = Place(lat, lng, DROPPED_PIN) },
-            modifier = Modifier.fillMaxSize(),
-        )
+        map(mapHandle, riderPoints, placePoints, mapPadding) { lat, lng ->
+            dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
+        }
 
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(8.dp),
@@ -177,15 +319,15 @@ fun RideScreen(code: String) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TopBar(
-                    code = code,
-                    connected = connected,
-                    rideActive = rideActive,
-                    onShare = { shareCode(context, code) },
-                    onSearch = { showSearch = true },
-                    onSettings = { showSettings = true },
+                    code = state.code,
+                    connected = state.connected,
+                    rideActive = state.rideActive,
+                    onShare = actions::shareCode,
+                    onSearch = { dialog = RideDialog.Search },
+                    onSettings = { dialog = RideDialog.Settings },
                 )
-                authError?.let { Notice(it) }
-                if (googleFailed && !fallbackNoticeHidden) {
+                state.authError?.let { Notice(it) }
+                if (state.googleFailed && !fallbackNoticeHidden) {
                     Notice(
                         "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps API key and " +
                             "billing; you can switch back in ⚙️. Tap to hide.",
@@ -193,19 +335,19 @@ fun RideScreen(code: String) {
                     )
                 }
                 RiderStrip(
-                    list = riders.values.sortedWith(compareBy({ it.uid != myId }, { it.name })),
-                    myId = myId, me = me, now = now, ids = ids,
+                    list = state.riders.values.sortedWith(compareBy({ it.uid != state.myId }, { it.name })),
+                    myId = state.myId, me = me, now = now, ids = ids,
                 ) { r -> if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng) }
             }
             for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
                 HaltCard(
                     h = h,
-                    mine = h.uid == myId,
-                    ackedBy = acks[h.id].orEmpty().keys,
-                    riders = riders, myId = myId, me = me, now = now,
-                    onCancel = { Ride.cancelHalt(h.id) },
+                    mine = h.uid == state.myId,
+                    ackedBy = state.acks[h.id].orEmpty().keys,
+                    riders = state.riders, myId = state.myId, me = me, now = now,
+                    onCancel = { actions.cancelHalt(h.id) },
                     onDismiss = { dismissed += h.id },
-                    onNavigate = { if (h.lat != null && h.lng != null) Nav.open(context, h.lat, h.lng) },
+                    onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
                 )
             }
         }
@@ -221,7 +363,7 @@ fun RideScreen(code: String) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     // Google Maps draws its own logo; OpenFreeMap's attribution is shown here.
-                    if (mapProvider == MapProvider.OPENFREEMAP) {
+                    if (state.mapProvider == MapProvider.OPENFREEMAP) {
                         Text(
                             "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
                             fontSize = 9.sp,
@@ -230,76 +372,56 @@ fun RideScreen(code: String) {
                         )
                     }
                 }
-                MapButton("◎") { me?.let { mapHandle.focus(it.latitude, it.longitude) } }
+                MapButton("◎", "center_me") { me?.let { mapHandle.focus(it.lat, it.lng) } }
                 Spacer(Modifier.width(8.dp))
-                MapButton("⤢") { mapHandle.fit(riderPoints + placePoints) }
+                MapButton("⤢", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
             }
             PlacesCard(
-                dest = dest, regroup = regroup, me = me,
+                dest = state.dest, regroup = state.regroup, me = me,
                 onFocus = { mapHandle.focus(it.lat, it.lng) },
-                onNavigate = { Nav.open(context, it.lat, it.lng) },
-                onClear = { Ride.clearPlace(it) },
+                onNavigate = { actions.navigate(it.lat, it.lng) },
+                onClear = actions::clearPlace,
             )
-            if (rideActive) {
-                RideControls(onHalt = { Ride.sendHalt(it) }, onEnd = { confirmEnd = true })
+            if (state.rideActive) {
+                RideControls(onHalt = actions::halt, onEnd = { dialog = RideDialog.EndRide })
             } else {
-                StartRidePanel(onStart = startRide)
+                StartRidePanel(onStart = actions::startRide)
             }
         }
     }
 
-    pin?.let { p ->
-        PinDialog(
-            place = p,
-            onSet = { kind, place -> Ride.setPlace(kind, place); pin = null },
-            onDismiss = { pin = null },
+    when (val d = dialog) {
+        is RideDialog.Pin -> PinDialog(
+            place = d.place,
+            placeName = actions::placeName,
+            onSet = { kind, place -> actions.setPlace(kind, place); dialog = null },
+            onDismiss = { dialog = null },
         )
-    }
-    if (showSearch) {
-        SearchDialog(
+        RideDialog.Search -> SearchDialog(
             near = me,
+            search = actions::search,
             onPick = { p ->
-                showSearch = false
-                pin = p
+                dialog = RideDialog.Pin(p)
                 mapHandle.focus(p.lat, p.lng, 13.0)
             },
-            onDismiss = { showSearch = false },
+            onDismiss = { dialog = null },
         )
-    }
-    if (showSettings) {
-        SettingsDialog(
-            code = code,
-            onDismiss = { showSettings = false },
-            onLeave = {
-                showSettings = false
-                if (rideActive) RideService.stop(context)
-                Ride.leaveGroup()
-            },
+        RideDialog.Settings -> SettingsDialog(
+            code = state.code,
+            settings = settings,
+            actions = actions,
+            onDismiss = { dialog = null },
         )
-    }
-    if (showBatteryPrompt) {
-        BatteryDialog(
-            onAllow = {
-                Ride.prefs.askedBattery = true
-                showBatteryPrompt = false
-                Sys.requestBatteryUnrestricted(context)
-            },
-            onLater = {
-                Ride.prefs.askedBattery = true
-                showBatteryPrompt = false
-            },
-        )
-    }
-    if (confirmEnd) {
-        AlertDialog(
-            onDismissRequest = { confirmEnd = false },
+        RideDialog.EndRide -> AlertDialog(
+            onDismissRequest = { dialog = null },
             title = { Text("End the ride?") },
             text = { Text("You'll stop sharing your location and won't get halt alerts.") },
             confirmButton = {
-                TextButton(onClick = { confirmEnd = false; RideService.stop(context) }) { Text("End ride") }
+                TextButton(onClick = { dialog = null; actions.endRide() }) { Text("End ride") }
             },
-            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep riding") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Keep riding") } },
         )
+        null -> Unit
     }
 }
 
@@ -310,7 +432,7 @@ private fun shareCode(context: Context, code: String) {
     context.startActivity(Intent.createChooser(send, "Share group code"))
 }
 
-private fun riderStatus(r: Rider, isMe: Boolean, me: Location?, now: Long): String {
+private fun riderStatus(r: Rider, isMe: Boolean, me: Fix?, now: Long): String {
     if (!r.riding) return "not riding"
     if (r.ts == 0L) return "waiting for GPS"
     val age = now - r.ts
@@ -341,7 +463,7 @@ private fun TopBar(
         ) {
             Box(Modifier.size(10.dp).background(if (connected) Go else HaltRed, CircleShape))
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).clickable(onClick = onShare)) {
+            Column(Modifier.weight(1f).clickable(onClick = onShare).testTag("group_code")) {
                 Text("Group $code  ↗", fontWeight = FontWeight.Bold)
                 Text(
                     when {
@@ -353,8 +475,8 @@ private fun TopBar(
                     color = Color.DarkGray,
                 )
             }
-            TextButton(onClick = onSearch) { Text("🔍", fontSize = 20.sp) }
-            TextButton(onClick = onSettings) { Text("⚙️", fontSize = 20.sp) }
+            TextButton(onClick = onSearch, modifier = Modifier.testTag("search")) { Text("🔍", fontSize = 20.sp) }
+            TextButton(onClick = onSettings, modifier = Modifier.testTag("settings")) { Text("⚙️", fontSize = 20.sp) }
         }
     }
 }
@@ -375,7 +497,7 @@ private fun Notice(text: String, onClick: (() -> Unit)? = null) {
 private fun RiderStrip(
     list: List<Rider>,
     myId: String?,
-    me: Location?,
+    me: Fix?,
     now: Long,
     ids: List<String>,
     onClick: (Rider) -> Unit,
@@ -413,7 +535,7 @@ private fun HaltCard(
     ackedBy: Set<String>,
     riders: Map<String, Rider>,
     myId: String?,
-    me: Location?,
+    me: Fix?,
     now: Long,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
@@ -423,6 +545,7 @@ private fun HaltCard(
         shape = RoundedCornerShape(16.dp),
         color = if (mine) Color(0xFFFFF3E0) else Color(0xFFFFEBEE),
         shadowElevation = 4.dp,
+        modifier = Modifier.testTag(if (mine) "halt_card_mine" else "halt_card"),
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp)) {
             if (mine) {
@@ -434,7 +557,7 @@ private fun HaltCard(
                     fontSize = 14.sp,
                 )
                 Row {
-                    TextButton(onClick = onCancel) { Text("Cancel call") }
+                    TextButton(onClick = onCancel, modifier = Modifier.testTag("halt_cancel")) { Text("Cancel call") }
                     TextButton(onClick = onDismiss) { Text("Hide") }
                 }
             } else {
@@ -450,7 +573,7 @@ private fun HaltCard(
                 )
                 Row {
                     if (h.lat != null) TextButton(onClick = onNavigate) { Text("Navigate there") }
-                    TextButton(onClick = onDismiss) { Text("OK") }
+                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("halt_ok")) { Text("OK") }
                 }
             }
         }
@@ -461,7 +584,7 @@ private fun HaltCard(
 private fun PlacesCard(
     dest: Place?,
     regroup: Place?,
-    me: Location?,
+    me: Fix?,
     onFocus: (Place) -> Unit,
     onNavigate: (Place) -> Unit,
     onClear: (PlaceKind) -> Unit,
@@ -488,7 +611,7 @@ private fun PlacesCard(
 private fun PlaceRow(
     kind: PlaceKind,
     p: Place,
-    me: Location?,
+    me: Fix?,
     color: Color,
     onFocus: (Place) -> Unit,
     onNavigate: (Place) -> Unit,
@@ -505,8 +628,8 @@ private fun PlaceRow(
             Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
             p.byName?.let { Text("set by $it", fontSize = 11.sp, color = Color.Gray) }
         }
-        TextButton(onClick = { onClear(kind) }) { Text("✕") }
-        Button(onClick = { onNavigate(p) }) { Text("Go") }
+        TextButton(onClick = { onClear(kind) }, modifier = Modifier.testTag("clear_${kind.key}")) { Text("✕") }
+        Button(onClick = { onNavigate(p) }, modifier = Modifier.testTag("go_${kind.key}")) { Text("Go") }
     }
 }
 
@@ -516,7 +639,7 @@ private fun RideControls(onHalt: (Reason) -> Unit, onEnd: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { onHalt(Reason.HALT) },
-                modifier = Modifier.fillMaxWidth().height(76.dp),
+                modifier = Modifier.fillMaxWidth().height(76.dp).testTag("halt"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = HaltRed),
             ) { Text("🛑  HALT", fontSize = 28.sp, fontWeight = FontWeight.Black) }
@@ -524,13 +647,13 @@ private fun RideControls(onHalt: (Reason) -> Unit, onEnd: () -> Unit) {
                 for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
                     FilledTonalButton(
                         onClick = { onHalt(r) },
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).height(56.dp).testTag("reason_${r.name}"),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(2.dp),
                     ) { Text("${r.emoji}\n${r.label}", textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 15.sp) }
                 }
             }
-            TextButton(onClick = onEnd, modifier = Modifier.align(Alignment.End)) { Text("End ride") }
+            TextButton(onClick = onEnd, modifier = Modifier.align(Alignment.End).testTag("end_ride")) { Text("End ride") }
         }
     }
 }
@@ -541,7 +664,7 @@ private fun StartRidePanel(onStart: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Button(
                 onClick = onStart,
-                modifier = Modifier.fillMaxWidth().height(64.dp),
+                modifier = Modifier.fillMaxWidth().height(64.dp).testTag("start_ride"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Go),
             ) { Text("Start ride", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
@@ -556,8 +679,14 @@ private fun StartRidePanel(onStart: () -> Unit) {
 }
 
 @Composable
-private fun MapButton(label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = Panel, shadowElevation = 3.dp, modifier = Modifier.size(44.dp)) {
+private fun MapButton(label: String, tag: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Panel,
+        shadowElevation = 3.dp,
+        modifier = Modifier.size(44.dp).testTag(tag),
+    ) {
         Box(contentAlignment = Alignment.Center) { Text(label, fontSize = 20.sp) }
     }
 }
@@ -565,10 +694,15 @@ private fun MapButton(label: String, onClick: () -> Unit) {
 // --- dialogs ---
 
 @Composable
-private fun PinDialog(place: Place, onSet: (PlaceKind, Place) -> Unit, onDismiss: () -> Unit) {
+private fun PinDialog(
+    place: Place,
+    placeName: suspend (Double, Double) -> String?,
+    onSet: (PlaceKind, Place) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var label by remember(place) { mutableStateOf(place.label) }
     LaunchedEffect(place) {
-        if (place.label == DROPPED_PIN) PlaceSearch.reverse(place.lat, place.lng)?.let { label = it }
+        if (place.label == DROPPED_PIN) placeName(place.lat, place.lng)?.let { label = it }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -592,20 +726,25 @@ private fun PinDialog(place: Place, onSet: (PlaceKind, Place) -> Unit, onDismiss
 }
 
 @Composable
-private fun SearchDialog(near: Location?, onPick: (Place) -> Unit, onDismiss: () -> Unit) {
+private fun SearchDialog(
+    near: Fix?,
+    search: suspend (String) -> List<Place>,
+    onPick: (Place) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    fun search() {
+    fun runSearch() {
         if (query.isBlank() || busy) return
         busy = true
         message = null
         scope.launch {
             try {
-                results = PlaceSearch.search(query.trim(), near)
+                results = search(query.trim())
                 if (results.isEmpty()) message = "Nothing found."
             } catch (e: Exception) {
                 message = "Search failed: ${e.message}"
@@ -626,10 +765,10 @@ private fun SearchDialog(near: Location?, onPick: (Place) -> Unit, onDismiss: ()
                     singleLine = true,
                     placeholder = { Text("Town, café, fuel station…") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
+                    keyboardActions = KeyboardActions(onSearch = { runSearch() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = { search() }, enabled = !busy && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { runSearch() }, enabled = !busy && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                     Text("Search")
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -650,28 +789,17 @@ private fun SearchDialog(near: Location?, onPick: (Place) -> Unit, onDismiss: ()
 }
 
 @Composable
-private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> Unit) {
-    val context = LocalContext.current
-    var name by remember { mutableStateOf(Ride.prefs.name) }
-    var twoWheeler by remember { mutableStateOf(Ride.prefs.twoWheeler) }
-    val bubble by Ride.bubbleEnabled.collectAsStateWithLifecycle()
-    val preferredMap by MapChoice.preferred.collectAsStateWithLifecycle()
-    val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
+private fun SettingsDialog(
+    code: String,
+    settings: SettingsUiState,
+    actions: RideActions,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(settings.name) }
     var confirmLeave by remember { mutableStateOf(false) }
 
-    // Re-check permissions when coming back from a system settings screen.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var resumes by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) resumes++ }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    val canOverlay = remember(resumes) { Settings.canDrawOverlays(context) }
-    val batteryOk = remember(resumes) { Sys.batteryUnrestricted(context) }
-
     fun close() {
-        name.trim().takeIf { it.isNotEmpty() && it != Ride.prefs.name }?.let { Ride.setName(it) }
+        name.trim().takeIf { it.isNotEmpty() && it != settings.name }?.let(actions::setName)
         onDismiss()
     }
 
@@ -688,17 +816,17 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
                 )
                 Column {
                     Text("Map", fontWeight = FontWeight.SemiBold)
-                    if (MapChoice.googleAvailable) {
+                    if (settings.googleAvailable) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (p in MapProvider.entries) {
                                 FilterChip(
-                                    selected = preferredMap == p,
-                                    onClick = { MapChoice.choose(p) },
+                                    selected = settings.preferredMap == p,
+                                    onClick = { actions.chooseMap(p) },
                                     label = { Text(p.label) },
                                 )
                             }
                         }
-                        if (googleFailed && preferredMap == MapProvider.GOOGLE) {
+                        if (settings.googleFailed && settings.preferredMap == MapProvider.GOOGLE) {
                             Text(
                                 "Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.",
                                 fontSize = 12.sp,
@@ -713,22 +841,22 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
                         )
                     }
                 }
-                SwitchRow("Two-wheeler mode in Google Maps", "Motorcycle routing where Google supports it", twoWheeler) {
-                    twoWheeler = it
-                    Ride.prefs.twoWheeler = it
-                }
+                SwitchRow(
+                    "Two-wheeler mode in Google Maps",
+                    "Motorcycle routing where Google supports it",
+                    settings.twoWheeler,
+                    actions::setTwoWheeler,
+                )
                 SwitchRow(
                     "Floating HALT button",
                     "Floats over Google Maps during a ride. Press and hold it to call a halt.",
-                    bubble,
-                ) {
-                    Ride.setBubble(it)
-                    if (it && !canOverlay) Sys.openOverlaySettings(context)
+                    settings.bubble,
+                    actions::setBubble,
+                )
+                if (settings.bubble && !settings.canOverlay) {
+                    OutlinedButton(onClick = actions::openOverlaySettings) { Text("Allow \"display over other apps\"") }
                 }
-                if (bubble && !canOverlay) {
-                    OutlinedButton(onClick = { Sys.openOverlaySettings(context) }) { Text("Allow \"display over other apps\"") }
-                }
-                if (batteryOk) {
+                if (settings.batteryOk) {
                     Text("✓ Battery optimisation is off for Convoy", fontSize = 13.sp, color = Go)
                 } else {
                     Text(
@@ -736,9 +864,9 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    OutlinedButton(onClick = { Sys.requestBatteryUnrestricted(context) }) { Text("Turn off battery optimisation") }
+                    OutlinedButton(onClick = actions::requestBatteryUnrestricted) { Text("Turn off battery optimisation") }
                 }
-                OutlinedButton(onClick = { Sys.openAppSettings(context) }) { Text("App settings (autostart, battery)") }
+                OutlinedButton(onClick = actions::openAppSettings) { Text("App settings (autostart, battery)") }
                 HorizontalDivider()
                 TextButton(onClick = { confirmLeave = true }) {
                     Text("Leave group $code", color = MaterialTheme.colorScheme.error)
@@ -754,7 +882,9 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
             title = { Text("Leave group $code?") },
             text = { Text("You can rejoin later with the code $code.") },
             confirmButton = {
-                TextButton(onClick = onLeave) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { confirmLeave = false; onDismiss(); actions.leaveGroup() }) {
+                    Text("Leave", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
         )

@@ -30,6 +30,11 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}" />
+        <!-- Google Maps (via Play services) still loads Apache HTTP classes; without this the map
+             crashes on first load with ClassNotFoundException: org.apache.http.ProtocolVersion -->
+        <uses-library
+            android:name="org.apache.http.legacy"
+            android:required="false" />
 
         <activity
             android:name=".MainActivity"
