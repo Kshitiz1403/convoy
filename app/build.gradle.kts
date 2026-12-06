@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -7,6 +9,13 @@ plugins {
 // Without it the app starts on a "setup needed" screen.
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+}
+
+// Google Maps API key, from MAPS_API_KEY=... in local.properties (which isn't committed).
+// Without a key the app uses OpenFreeMap only.
+val mapsApiKey: String = Properties().run {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    getProperty("MAPS_API_KEY", "").trim()
 }
 
 android {
@@ -23,6 +32,9 @@ android {
         versionName = "0.1.0"
         // Real phones are ARM; dropping x86 (emulator-only) map libraries roughly halves the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotEmpty().toString())
     }
 
     buildTypes {
@@ -40,6 +52,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -60,5 +73,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
 
+    // Google Maps (main map), with MapLibre + OpenFreeMap kept as the fallback.
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    implementation("com.google.maps.android:maps-compose:9.0.1")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
 }

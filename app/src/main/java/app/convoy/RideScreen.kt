@@ -26,6 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -63,7 +66,7 @@ private fun riderColor(uid: String, sortedIds: List<String>): String {
 @Composable
 fun RideScreen(code: String) {
     val context = LocalContext.current
-    val density = LocalDensity.current.density
+    val density = LocalDensity.current
     val riders by Ride.riders.collectAsStateWithLifecycle()
     val me by Ride.myLocation.collectAsStateWithLifecycle()
     val myId by Ride.uid.collectAsStateWithLifecycle()
@@ -74,6 +77,8 @@ fun RideScreen(code: String) {
     val connected by Ride.connected.collectAsStateWithLifecycle()
     val rideActive by Ride.rideActive.collectAsStateWithLifecycle()
     val authError by Ride.authError.collectAsStateWithLifecycle()
+    val mapProvider by MapChoice.effective.collectAsStateWithLifecycle()
+    val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
     val now by produceState(Ride.now()) {
         while (true) {
             delay(5_000)
@@ -81,7 +86,12 @@ fun RideScreen(code: String) {
         }
     }
 
-    val mapHandle = remember { MapHandle(density) }
+    val mapHandle = remember { MapHandle() }
+    // How much of the map the top and bottom panels cover, so the map can keep things clear of them.
+    var topPanelPx by remember { mutableIntStateOf(0) }
+    var bottomPanelPx by remember { mutableIntStateOf(0) }
+    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
+    var fallbackNoticeHidden by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf<Place?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -132,16 +142,18 @@ fun RideScreen(code: String) {
         for (r in riders.values) {
             if (r.uid == myId || r.lat == null || r.lng == null) continue
             val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
-            add(MapPoint(r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.4 else 1.0))
+            add(MapPoint(r.uid, r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.4 else 1.0))
         }
         val mine = myId?.let { riderColor(it, ids) } ?: PALETTE[0]
-        me?.let { add(MapPoint(it.latitude, it.longitude, "You", mine, isMe = true)) }
+        me?.let { add(MapPoint(myId ?: "me", it.latitude, it.longitude, "You", mine, isMe = true)) }
     }
     val placePoints = buildList {
-        dest?.let { add(MapPoint(it.lat, it.lng, "Destination: ${it.label}", DEST_COLOR)) }
-        regroup?.let { add(MapPoint(it.lat, it.lng, "Regroup: ${it.label}", REGROUP_COLOR)) }
+        dest?.let { add(MapPoint("dest", it.lat, it.lng, "Destination: ${it.label}", DEST_COLOR)) }
+        regroup?.let { add(MapPoint("regroup", it.lat, it.lng, "Regroup: ${it.label}", REGROUP_COLOR)) }
         for (h in activeHalts) {
-            if (h.lat != null && h.lng != null) add(MapPoint(h.lat, h.lng, "${h.reason.label}: ${h.name}", HALT_COLOR))
+            if (h.lat != null && h.lng != null) {
+                add(MapPoint("halt-${h.id}", h.lat, h.lng, "${h.reason.label}: ${h.name}", HALT_COLOR))
+            }
         }
     }
 
@@ -150,7 +162,8 @@ fun RideScreen(code: String) {
             handle = mapHandle,
             riders = riderPoints,
             places = placePoints,
-            onLongPress = { p -> pin = Place(p.latitude, p.longitude, DROPPED_PIN) },
+            padding = mapPadding,
+            onLongPress = { lat, lng -> pin = Place(lat, lng, DROPPED_PIN) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -158,19 +171,32 @@ fun RideScreen(code: String) {
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TopBar(
-                code = code,
-                connected = connected,
-                rideActive = rideActive,
-                onShare = { shareCode(context, code) },
-                onSearch = { showSearch = true },
-                onSettings = { showSettings = true },
-            )
-            authError?.let { Notice(it) }
-            RiderStrip(
-                list = riders.values.sortedWith(compareBy({ it.uid != myId }, { it.name })),
-                myId = myId, me = me, now = now, ids = ids,
-            ) { r -> if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng) }
+            // Halt cards come and go below this block; only the fixed part counts as covering the map.
+            Column(
+                Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TopBar(
+                    code = code,
+                    connected = connected,
+                    rideActive = rideActive,
+                    onShare = { shareCode(context, code) },
+                    onSearch = { showSearch = true },
+                    onSettings = { showSettings = true },
+                )
+                authError?.let { Notice(it) }
+                if (googleFailed && !fallbackNoticeHidden) {
+                    Notice(
+                        "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps API key and " +
+                            "billing; you can switch back in ⚙️. Tap to hide.",
+                        onClick = { fallbackNoticeHidden = true },
+                    )
+                }
+                RiderStrip(
+                    list = riders.values.sortedWith(compareBy({ it.uid != myId }, { it.name })),
+                    myId = myId, me = me, now = now, ids = ids,
+                ) { r -> if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng) }
+            }
             for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
                 HaltCard(
                     h = h,
@@ -185,17 +211,24 @@ fun RideScreen(code: String) {
         }
 
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(8.dp),
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { bottomPanelPx = it.height }
+                .navigationBarsPadding()
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    Text(
-                        "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
-                        fontSize = 9.sp,
-                        color = Color.DarkGray,
-                        modifier = Modifier.background(Panel, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
-                    )
+                    // Google Maps draws its own logo; OpenFreeMap's attribution is shown here.
+                    if (mapProvider == MapProvider.OPENFREEMAP) {
+                        Text(
+                            "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
+                            fontSize = 9.sp,
+                            color = Color.DarkGray,
+                            modifier = Modifier.background(Panel, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                        )
+                    }
                 }
                 MapButton("◎") { me?.let { mapHandle.focus(it.latitude, it.longitude) } }
                 Spacer(Modifier.width(8.dp))
@@ -327,8 +360,13 @@ private fun TopBar(
 }
 
 @Composable
-private fun Notice(text: String) {
-    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFFEBEE), shadowElevation = 2.dp) {
+private fun Notice(text: String, onClick: (() -> Unit)? = null) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFFFFEBEE),
+        shadowElevation = 2.dp,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
         Text(text, Modifier.fillMaxWidth().padding(10.dp), fontSize = 13.sp, color = HaltRed)
     }
 }
@@ -617,6 +655,8 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
     var name by remember { mutableStateOf(Ride.prefs.name) }
     var twoWheeler by remember { mutableStateOf(Ride.prefs.twoWheeler) }
     val bubble by Ride.bubbleEnabled.collectAsStateWithLifecycle()
+    val preferredMap by MapChoice.preferred.collectAsStateWithLifecycle()
+    val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
     var confirmLeave by remember { mutableStateOf(false) }
 
     // Re-check permissions when coming back from a system settings screen.
@@ -646,6 +686,33 @@ private fun SettingsDialog(code: String, onDismiss: () -> Unit, onLeave: () -> U
                     label = { Text("Your name") },
                     singleLine = true,
                 )
+                Column {
+                    Text("Map", fontWeight = FontWeight.SemiBold)
+                    if (MapChoice.googleAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (p in MapProvider.entries) {
+                                FilterChip(
+                                    selected = preferredMap == p,
+                                    onClick = { MapChoice.choose(p) },
+                                    label = { Text(p.label) },
+                                )
+                            }
+                        }
+                        if (googleFailed && preferredMap == MapProvider.GOOGLE) {
+                            Text(
+                                "Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else {
+                        Text(
+                            "OpenFreeMap. Google Maps needs an API key in the build (see README).",
+                            fontSize = 12.sp,
+                            color = Color.DarkGray,
+                        )
+                    }
+                }
                 SwitchRow("Two-wheeler mode in Google Maps", "Motorcycle routing where Google supports it", twoWheeler) {
                     twoWheeler = it
                     Ride.prefs.twoWheeler = it

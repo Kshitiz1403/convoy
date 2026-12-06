@@ -34,7 +34,37 @@ Its free "Spark" plan is far more than 3 riders need.
 
    Do step 3 before step 4: the file has to include the database URL.
 
-## 2. Build the APK
+## 2. Google Maps key (optional, about 5 minutes)
+
+The map is Google Maps when the build has an API key, and OpenFreeMap (free, no key) otherwise.
+
+**Cost:** showing a Google map with markers is free and unlimited
+([pricing](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)), but Google
+requires a billing account (a card on file) before the key works. Convoy doesn't use Map IDs, Street View or
+Google's place search, which are the parts that can cost money.
+
+Put the key in a **separate Google Cloud project**. Turning on billing for your Firebase project would move
+Firebase from the free Spark plan to pay-as-you-go Blaze.
+
+1. Go to <https://console.cloud.google.com>, create a project (e.g. `convoy-maps`) and link a billing account.
+2. **APIs & Services → Library → Maps SDK for Android → Enable.**
+3. **APIs & Services → Credentials → Create credentials → API key**, then edit the key:
+   - *Application restrictions*: **Android apps** → add package `app.convoy` with this SHA-1 fingerprint
+     (this computer's signing key):
+     `25:B2:E1:43:3F:EF:7A:E0:02:16:32:4C:5B:FB:EA:2A:E3:51:A9:A9`
+   - *API restrictions*: **Restrict key** → only **Maps SDK for Android**.
+4. **Billing → Budgets & alerts**: create a budget of e.g. $1 so you get an email if anything is ever charged.
+5. Add the key to `local.properties` in this folder (keep the existing `sdk.dir` line). That file isn't committed:
+   ```
+   MAPS_API_KEY=AIza...
+   ```
+6. Rebuild (next step).
+
+**Fallback:** if Google Maps hasn't loaded 20 seconds after the phone comes online (wrong key, billing
+switched off, expired card), the app switches to OpenFreeMap and says so. Anyone can also pick the map in
+⚙️ Settings; picking Google Maps again retries it.
+
+## 3. Build the APK
 
 Double-click `build.cmd`, or run it from a terminal in this folder:
 
@@ -45,7 +75,7 @@ Double-click `build.cmd`, or run it from a terminal in this folder:
 The build uses a self-contained toolchain in `%USERPROFILE%\android-dev`, so you don't need Android Studio.
 The APK ends up at `Convoy.apk` in this folder.
 
-## 3. Install on each phone
+## 4. Install on each phone
 
 1. Send `Convoy.apk` to each phone (Google Drive, Telegram, USB cable…), and open it on the phone.
 2. Allow **Install unknown apps** for the app you opened it from. If Play Protect warns about an
@@ -84,8 +114,10 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
   computer has a different key, and friends would need to uninstall the old version first.
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
-- **Services used**: Firebase (positions and halts), OpenFreeMap (map tiles), Photon by Komoot (place search),
-  and Google Maps (navigation). All are free at this scale and need no API keys besides Firebase's.
+- **Services used**: Firebase (positions and halts), Google Maps (map and navigation), OpenFreeMap (fallback
+  map tiles), and Photon by Komoot (place search). All are free at this scale.
+- **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
+  key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
 
 ## Code map
 
@@ -96,7 +128,9 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
 | `RideScreen.kt` | Main screen: map, riders, halts, destination, controls, dialogs |
-| `RideMap.kt` | MapLibre map with rider and place markers |
+| `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
+| `GoogleRideMap.kt` | Google Maps with rider and place markers; detects a map that never loads |
+| `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group screen |
 | `Platform.kt` | Google Maps hand-off, place search, permission/settings helpers |
 | `database.rules.json` | Firebase security rules (paste into the console) |

@@ -26,6 +26,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("bubble", true)
         set(v) = sp.edit().putBoolean("bubble", v).apply()
 
+    /** Preferred map: a [MapProvider] name. */
+    var mapProvider: String
+        get() = sp.getString("map", MapProvider.GOOGLE.name) ?: MapProvider.GOOGLE.name
+        set(v) = sp.edit().putString("map", v).apply()
+
     var askedBattery: Boolean
         get() = sp.getBoolean("askedBattery", false)
         set(v) = sp.edit().putBoolean("askedBattery", v).apply()

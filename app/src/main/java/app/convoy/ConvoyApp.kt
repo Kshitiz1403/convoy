@@ -19,6 +19,7 @@ class ConvoyApp : Application() {
         AppVisibility.init()
         MapLibre.getInstance(this)
         Ride.init(this)
+        MapChoice.init(Ride.prefs)
     }
 }
 
