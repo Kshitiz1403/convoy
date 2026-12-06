@@ -1,0 +1,102 @@
+# Convoy
+
+A small Android app for riding in a group of 2–3 friends:
+
+- **Call a halt** that cuts through: alarm tone, vibration, and a spoken message
+  ("Halt! Rahul needs fuel. 800 meters behind you."), played through a Bluetooth helmet headset if one
+  is connected. The caller hears "Amit got it" as each friend's phone receives it.
+- **Live locations** of everyone on a map, with speed, distance, "stopped 4 min", "no signal" and battery.
+- **Shared destination and regroup point**: one person sets it, everyone gets an alert and a
+  **Go** button that opens Google Maps navigation (two-wheeler mode).
+- **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
+  or a friend who was near you is now 2+ km away.
+
+Ways to call a halt without fiddling with your phone:
+- a floating red **HALT bubble** over Google Maps (press and hold it),
+- the **HALT** button in the ride notification,
+- the big button in the app, plus Fuel / Break / Issue / SOS.
+
+## 1. One-time Firebase setup (about 5 minutes)
+
+Firebase is Google's free backend. It relays positions and halts between phones.
+Its free "Spark" plan is far more than 3 riders need.
+
+1. Go to <https://console.firebase.google.com>, click **Create a project**, name it e.g. `convoy`,
+   and turn Google Analytics **off**.
+2. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable → Save.**
+3. **Build → Realtime Database → Create database.** Pick the location closest to you
+   (e.g. Singapore for South Asia), choose **Start in locked mode**, then **Enable**.
+   Open the **Rules** tab, replace everything with the contents of [`database.rules.json`](database.rules.json),
+   and click **Publish**.
+4. Click the gear icon → **Project settings** → under *Your apps* click the **Android** icon.
+   Package name: `app.convoy`. Click **Register app**, then **Download google-services.json**
+   and save it as `app\google-services.json` in this folder. Skip the remaining wizard steps.
+
+   Do step 3 before step 4: the file has to include the database URL.
+
+## 2. Build the APK
+
+Double-click `build.cmd`, or run it from a terminal in this folder:
+
+```
+.\build.cmd
+```
+
+The build uses a self-contained toolchain in `%USERPROFILE%\android-dev`, so you don't need Android Studio.
+The APK ends up at `Convoy.apk` in this folder.
+
+## 3. Install on each phone
+
+1. Send `Convoy.apk` to each phone (Google Drive, Telegram, USB cable…), and open it on the phone.
+2. Allow **Install unknown apps** for the app you opened it from. If Play Protect warns about an
+   unknown developer, choose **Install anyway**. This is expected for an app that isn't from the Play Store.
+3. Open Convoy and enter your name. One person taps **Create a new group** and shares the 6-letter code
+   (tap the group name at the top). Everyone else taps **Join group**.
+4. Tap **Start ride** and allow location (**Precise**, *While using the app*) and notifications.
+5. When asked, let Convoy run **unrestricted** in the background. Some phone makers also need:
+   - **Xiaomi / Redmi / POCO**: App info → *Autostart* on, *Battery saver* → **No restrictions**
+   - **Samsung**: App info → Battery → **Unrestricted**
+   - **OnePlus / Oppo / Realme / Vivo**: App info → Battery → allow background activity / **No restrictions**
+   - More: <https://dontkillmyapp.com>
+6. ⚙️ → **Floating HALT button** → allow *Display over other apps*.
+
+**Test it at home before the first ride.** Start a ride on two phones, call a halt on one, and check
+that the other phone alarms and speaks within a few seconds. The caller should hear "… got it".
+The halt tone follows the phone's **alarm** volume and speech follows **media** volume, so keep both up.
+
+## On a ride
+
+- **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
+- **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
+  **Cancel call** undoes it.
+- **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
+- **End ride** when you're done. Location is only shared during a ride.
+
+Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery.
+
+## Good to know
+
+- **It needs mobile data.** In dead zones, friends show as "no signal". A halt you call there is queued
+  and sent when you're back online (you'll hear "No signal").
+- **Alerts only reach phones with a ride running.**
+- **Updates**: build again and install the new APK over the old one. Builds are signed with this
+  computer's debug key (`%USERPROFILE%\.android\debug.keystore`), so keep that file. A build from another
+  computer has a different key, and friends would need to uninstall the old version first.
+- **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
+  `app/src/main/java/app/convoy/Models.kt`.
+- **Services used**: Firebase (positions and halts), OpenFreeMap (map tiles), Photon by Komoot (place search),
+  and Google Maps (navigation). All are free at this scale and need no API keys besides Firebase's.
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `Ride.kt` | Group state + Firebase reads/writes (database layout documented at the top) |
+| `RideService.kt` | Foreground service during a ride: GPS, publishing, all automatic alerts |
+| `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
+| `HaltBubble.kt` | Floating HALT button drawn over other apps |
+| `RideScreen.kt` | Main screen: map, riders, halts, destination, controls, dialogs |
+| `RideMap.kt` | MapLibre map with rider and place markers |
+| `MainActivity.kt` | App entry, join/create group screen |
+| `Platform.kt` | Google Maps hand-off, place search, permission/settings helpers |
+| `database.rules.json` | Firebase security rules (paste into the console) |

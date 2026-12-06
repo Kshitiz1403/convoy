@@ -1,0 +1,32 @@
+package app.convoy
+
+import android.content.Context
+
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("convoy", Context.MODE_PRIVATE)
+
+    var name: String
+        get() = sp.getString("name", "") ?: ""
+        set(v) = sp.edit().putString("name", v).apply()
+
+    var groupCode: String?
+        get() = sp.getString("group", null)
+        set(v) = sp.edit().putString("group", v).apply()
+
+    /** Whether a ride should be running; lets the service resume if Android restarts it. */
+    var rideActive: Boolean
+        get() = sp.getBoolean("rideActive", false)
+        set(v) = sp.edit().putBoolean("rideActive", v).apply()
+
+    var twoWheeler: Boolean
+        get() = sp.getBoolean("twoWheeler", true)
+        set(v) = sp.edit().putBoolean("twoWheeler", v).apply()
+
+    var bubble: Boolean
+        get() = sp.getBoolean("bubble", true)
+        set(v) = sp.edit().putBoolean("bubble", v).apply()
+
+    var askedBattery: Boolean
+        get() = sp.getBoolean("askedBattery", false)
+        set(v) = sp.edit().putBoolean("askedBattery", v).apply()
+}

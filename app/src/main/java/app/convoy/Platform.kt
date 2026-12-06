@@ -1,0 +1,137 @@
+package app.convoy
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+
+/** Hands turn-by-turn navigation to Google Maps. */
+object Nav {
+    fun open(context: Context, lat: Double, lng: Double) {
+        // mode=l is Google Maps' two-wheeler mode (where available); d is driving.
+        val mode = if (Ride.prefs.twoWheeler) "l" else "d"
+        val maps = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng&mode=$mode"))
+            .setPackage("com.google.android.apps.maps")
+        try {
+            context.startActivity(maps)
+        } catch (_: ActivityNotFoundException) {
+            bestEffort { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))) }
+        }
+    }
+}
+
+/**
+ * Place search via Photon (photon.komoot.io): free OpenStreetMap geocoding, no API key.
+ * Fine for a handful of users; it's a shared public service, so don't hammer it.
+ */
+object PlaceSearch {
+    suspend fun search(query: String, near: Location?): List<Place> = withContext(Dispatchers.IO) {
+        val url = buildString {
+            append("https://photon.komoot.io/api/?limit=8&lang=en&q=")
+            append(URLEncoder.encode(query, "UTF-8"))
+            if (near != null) append("&lat=${near.latitude}&lon=${near.longitude}")
+        }
+        parse(httpGet(url))
+    }
+
+    /** A readable name for a dropped pin, or null if lookup fails. */
+    suspend fun reverse(lat: Double, lng: Double): String? = withContext(Dispatchers.IO) {
+        runCatching { parse(httpGet("https://photon.komoot.io/reverse?lang=en&lat=$lat&lon=$lng")) }
+            .getOrNull()?.firstOrNull()?.label
+    }
+
+    private fun parse(json: String): List<Place> {
+        val features = JSONObject(json).getJSONArray("features")
+        return (0 until features.length()).mapNotNull { i ->
+            val f = features.getJSONObject(i)
+            val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
+            val p = f.getJSONObject("properties")
+            val label = listOf(
+                p.optString("name").ifBlank { p.optString("street") },
+                p.optString("city").ifBlank { p.optString("county") },
+                p.optString("state"),
+            ).filter { it.isNotBlank() }.distinct().joinToString(", ")
+            if (label.isBlank()) null else Place(lat = coords.getDouble(1), lng = coords.getDouble(0), label = label)
+        }
+    }
+
+    private fun httpGet(url: String): String {
+        val c = URI(url).toURL().openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 10_000
+        c.setRequestProperty("User-Agent", "Convoy-Android/0.1")
+        try {
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+}
+
+/** Permission and system-settings helpers. */
+object Sys {
+    fun hasFineLocation(context: Context) = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission") // checked first
+    suspend fun lastLocation(context: Context): Location? =
+        if (!hasFineLocation(context)) null
+        else runCatching { LocationServices.getFusedLocationProviderClient(context).lastLocation.await() }.getOrNull()
+
+    fun batteryUnrestricted(context: Context) =
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+    @SuppressLint("BatteryLife") // sideloaded app whose whole job is to keep running during a ride
+    fun requestBatteryUnrestricted(context: Context) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+            )
+        } catch (_: ActivityNotFoundException) {
+            bestEffort { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    fun openOverlaySettings(context: Context) {
+        bestEffort {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+            )
+        }
+    }
+
+    /** The app's system page, where phone-maker-specific battery/autostart settings live. */
+    fun openAppSettings(context: Context) {
+        bestEffort {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            )
+        }
+    }
+}
+
+/** Runs [block] and ignores failure: for UI niceties like opening a settings screen that may not exist. */
+inline fun bestEffort(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: Exception) {
+    }
+}

@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+*.apk
+# Firebase client config: not a secret, but no reason to publish it either
+app/google-services.json

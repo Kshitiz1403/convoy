@@ -1,0 +1,42 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "groups": {
+      "$code": {
+        ".read": "auth != null",
+        "meta": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.hasChildren(['createdAt', 'createdBy']) && newData.child('createdBy').val() === auth.uid"
+        },
+        "riders": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('groups/' + $code + '/meta').exists()"
+          }
+        },
+        "dest": {
+          ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
+        },
+        "regroup": {
+          ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
+        },
+        "events": {
+          ".indexOn": ["ts"],
+          "$id": {
+            ".write": "auth != null && !data.exists() && root.child('groups/' + $code + '/meta').exists() && newData.child('uid').val() === auth.uid",
+            "cancelled": {
+              ".write": "auth != null && data.parent().child('uid').val() === auth.uid"
+            }
+          }
+        },
+        "acks": {
+          "$id": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid"
+            }
+          }
+        }
+      }
+    }
+  }
+}

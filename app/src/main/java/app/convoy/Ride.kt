@@ -1,0 +1,344 @@
+package app.convoy
+
+import android.content.Context
+import android.location.Location
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.Query
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import kotlin.random.Random
+
+/**
+ * Group state shared by the UI and the ride service, kept in sync with Firebase Realtime Database.
+ *
+ * Database layout:
+ *   groups/{code}/meta                  {createdAt, createdBy}
+ *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding}
+ *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
+ *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?}
+ *   groups/{code}/acks/{eventId}/{uid}  ts
+ */
+object Ride {
+    private const val TAG = "Convoy"
+    private const val CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O, 1/I/L
+    private const val HISTORY_MS = 6 * 60 * 60_000L
+
+    lateinit var prefs: Prefs
+        private set
+
+    /** Non-null when Firebase isn't usable; the UI shows it instead of the app. */
+    var setupError: String? = null
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val db: FirebaseDatabase get() = FirebaseDatabase.getInstance()
+    private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
+
+    private val _uid = MutableStateFlow<String?>(null)
+    val uid: StateFlow<String?> = _uid.asStateFlow()
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+    private val _groupCode = MutableStateFlow<String?>(null)
+    val groupCode: StateFlow<String?> = _groupCode.asStateFlow()
+    private val _riders = MutableStateFlow<Map<String, Rider>>(emptyMap())
+    val riders: StateFlow<Map<String, Rider>> = _riders.asStateFlow()
+    private val _dest = MutableStateFlow<Place?>(null)
+    val dest: StateFlow<Place?> = _dest.asStateFlow()
+    private val _regroup = MutableStateFlow<Place?>(null)
+    val regroup: StateFlow<Place?> = _regroup.asStateFlow()
+    /** Recent halts, newest first. */
+    private val _halts = MutableStateFlow<List<Halt>>(emptyList())
+    val halts: StateFlow<List<Halt>> = _halts.asStateFlow()
+    /** eventId -> (uid -> ack time) */
+    private val _acks = MutableStateFlow<Map<String, Map<String, Long>>>(emptyMap())
+    val acks: StateFlow<Map<String, Map<String, Long>>> = _acks.asStateFlow()
+    private val _connected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    private val _bubbleEnabled = MutableStateFlow(true)
+    val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
+
+    /** Written by the ride service (and once by the map screen for an initial position). */
+    val myLocation = MutableStateFlow<Location?>(null)
+    /** Written by the ride service. */
+    val rideActive = MutableStateFlow(false)
+
+    /** Halt ids the service has already reacted to; outlives service restarts within the process. */
+    val handledHalts = mutableSetOf<String>()
+
+    @Volatile private var serverOffset = 0L
+    /** Current time on the Firebase server clock, so timestamps compare across phones. */
+    fun now(): Long = System.currentTimeMillis() + serverOffset
+
+    private val attached = mutableListOf<Pair<Query, ValueEventListener>>()
+
+    fun init(context: Context) {
+        prefs = Prefs(context.applicationContext)
+        _bubbleEnabled.value = prefs.bubble
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
+            return
+        }
+        if (FirebaseApp.getInstance().options.databaseUrl.isNullOrBlank()) {
+            setupError = "google-services.json has no Realtime Database URL. Create the Realtime Database " +
+                "in the Firebase console first, then download google-services.json again and rebuild."
+            return
+        }
+        db.getReference(".info/connected").addValueEventListener(listener {
+            _connected.value = it.getValue(Boolean::class.java) == true
+        })
+        db.getReference(".info/serverTimeOffset").addValueEventListener(listener {
+            serverOffset = (it.value as? Number)?.toLong() ?: 0L
+        })
+        _groupCode.value = prefs.groupCode
+        scope.launch {
+            val me = signIn() ?: return@launch
+            prefs.groupCode?.let { attach(it, me) }
+        }
+    }
+
+    /** Serialises sign-in so two concurrent first-launch calls can't create two different anonymous users. */
+    private val signInLock = Mutex()
+
+    suspend fun signIn(): String? = signInLock.withLock {
+        auth.currentUser?.let { _uid.value = it.uid; return it.uid }
+        try {
+            val user = withTimeout(20_000) { auth.signInAnonymously().await().user }
+            _authError.value = null
+            _uid.value = user?.uid
+            user?.uid
+        } catch (e: Exception) {
+            Log.w(TAG, "anonymous sign-in failed", e)
+            _authError.value = "Sign-in failed (${e.message}). Check your internet, and that Anonymous " +
+                "sign-in is enabled in Firebase → Authentication."
+            null
+        }
+    }
+
+    /** Creates a group with a fresh code and joins it. Throws with a user-facing message on failure. */
+    suspend fun createGroup(): String {
+        val me = signIn() ?: throw IllegalStateException(_authError.value)
+        val code = withNetTimeout {
+            var c: String
+            do {
+                c = (1..6).map { CODE_CHARS[Random.nextInt(CODE_CHARS.length)] }.joinToString("")
+            } while (db.getReference("groups/$c/meta").get().await().exists())
+            db.getReference("groups/$c/meta")
+                .setValue(mapOf("createdAt" to ServerValue.TIMESTAMP, "createdBy" to me)).await()
+            c
+        }
+        enter(code, me)
+        return code
+    }
+
+    /** Joins an existing group. Throws with a user-facing message on failure. */
+    suspend fun joinGroup(rawCode: String) {
+        val code = rawCode.trim().uppercase()
+        val me = signIn() ?: throw IllegalStateException(_authError.value)
+        val exists = withNetTimeout { db.getReference("groups/$code/meta").get().await().exists() }
+        if (!exists) throw IllegalArgumentException("There's no group with code $code.")
+        enter(code, me)
+    }
+
+    fun leaveGroup() {
+        val me = _uid.value
+        val g = groupRef()
+        if (me != null && g != null) g.child("riders/$me").removeValue()
+        detach()
+        prefs.groupCode = null
+        _groupCode.value = null
+    }
+
+    fun setName(name: String) {
+        prefs.name = name
+        val me = _uid.value ?: return
+        groupRef()?.child("riders/$me/name")?.setValue(name)
+    }
+
+    fun setBubble(on: Boolean) {
+        prefs.bubble = on
+        _bubbleEnabled.value = on
+    }
+
+    fun publishLocation(loc: Location, stillSince: Long, battery: Int?) {
+        val me = _uid.value ?: return
+        val g = groupRef() ?: return
+        g.child("riders/$me").updateChildren(
+            mapOf(
+                "name" to prefs.name,
+                "lat" to loc.latitude,
+                "lng" to loc.longitude,
+                "speed" to if (loc.hasSpeed()) loc.speed.toDouble() else 0.0,
+                "bearing" to if (loc.hasBearing()) loc.bearing.toDouble() else null,
+                "battery" to battery,
+                "ts" to loc.time,
+                "stillSince" to stillSince,
+                "riding" to true,
+            )
+        )
+    }
+
+    fun setRiding(active: Boolean) {
+        val me = _uid.value ?: return
+        groupRef()?.child("riders/$me/riding")?.setValue(active)
+    }
+
+    fun sendHalt(reason: Reason) {
+        val me = _uid.value ?: return
+        val g = groupRef() ?: return
+        val loc = myLocation.value
+        g.child("events").push().setValue(
+            mapOf(
+                "type" to "halt",
+                "reason" to reason.name,
+                "uid" to me,
+                "name" to prefs.name,
+                "lat" to loc?.latitude,
+                "lng" to loc?.longitude,
+                "ts" to ServerValue.TIMESTAMP,
+            ).filterValues { it != null }
+        )
+    }
+
+    fun cancelHalt(id: String) {
+        groupRef()?.child("events/$id/cancelled")?.setValue(true)
+    }
+
+    fun ack(id: String) {
+        val me = _uid.value ?: return
+        groupRef()?.child("acks/$id/$me")?.setValue(ServerValue.TIMESTAMP)
+    }
+
+    fun setPlace(kind: PlaceKind, p: Place) {
+        val me = _uid.value ?: return
+        groupRef()?.child(kind.key)?.setValue(
+            mapOf(
+                "lat" to p.lat, "lng" to p.lng, "label" to p.label,
+                "by" to me, "byName" to prefs.name, "ts" to ServerValue.TIMESTAMP,
+            )
+        )
+    }
+
+    fun clearPlace(kind: PlaceKind) {
+        groupRef()?.child(kind.key)?.removeValue()
+    }
+
+    // --- internals ---
+
+    private fun groupRef(): DatabaseReference? = _groupCode.value?.let { db.getReference("groups/$it") }
+
+    private fun enter(code: String, me: String) {
+        prefs.groupCode = code
+        _groupCode.value = code
+        attach(code, me)
+        db.getReference("groups/$code/riders/$me")
+            .updateChildren(mapOf("name" to prefs.name, "riding" to rideActive.value))
+    }
+
+    private fun attach(code: String, me: String) {
+        detach()
+        val g = db.getReference("groups/$code")
+        watch(g.child("riders")) { s ->
+            _riders.value = s.children.mapNotNull(::parseRider).associateBy { it.uid }
+        }
+        watch(g.child("dest")) { _dest.value = parsePlace(it) }
+        watch(g.child("regroup")) { _regroup.value = parsePlace(it) }
+        watch(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s ->
+            _halts.value = s.children.mapNotNull(::parseHalt).sortedByDescending { it.ts }
+        }
+        watch(g.child("acks")) { s ->
+            _acks.value = s.children.associate { event ->
+                (event.key ?: "") to event.children.associate { (it.key ?: "") to (it.num("") ?: 0L).toLong() }
+            }
+        }
+        Log.i(TAG, "attached to group $code as $me")
+    }
+
+    private fun detach() {
+        attached.forEach { (q, l) -> q.removeEventListener(l) }
+        attached.clear()
+        _riders.value = emptyMap()
+        _dest.value = null
+        _regroup.value = null
+        _halts.value = emptyList()
+        _acks.value = emptyMap()
+    }
+
+    private fun watch(q: Query, onData: (DataSnapshot) -> Unit) {
+        val l = listener(onData)
+        q.addValueEventListener(l)
+        attached += q to l
+    }
+
+    private fun listener(onData: (DataSnapshot) -> Unit) = object : ValueEventListener {
+        override fun onDataChange(snapshot: DataSnapshot) = onData(snapshot)
+        override fun onCancelled(error: DatabaseError) {
+            Log.w(TAG, "listener cancelled: ${error.message}")
+        }
+    }
+
+    /** Number at [key], or this snapshot's own value when [key] is empty. */
+    private fun DataSnapshot.num(key: String): Number? =
+        (if (key.isEmpty()) value else child(key).value) as? Number
+
+    private fun DataSnapshot.str(key: String): String? = child(key).value as? String
+
+    private fun parseRider(s: DataSnapshot): Rider? {
+        val id = s.key ?: return null
+        return Rider(
+            uid = id,
+            name = s.str("name") ?: "?",
+            lat = s.num("lat")?.toDouble(),
+            lng = s.num("lng")?.toDouble(),
+            speed = s.num("speed")?.toDouble() ?: 0.0,
+            battery = s.num("battery")?.toInt(),
+            ts = s.num("ts")?.toLong() ?: 0L,
+            stillSince = s.num("stillSince")?.toLong(),
+            riding = s.child("riding").value == true,
+        )
+    }
+
+    private fun parsePlace(s: DataSnapshot): Place? {
+        val lat = s.num("lat")?.toDouble() ?: return null
+        val lng = s.num("lng")?.toDouble() ?: return null
+        return Place(lat, lng, s.str("label") ?: "Pin", s.str("by"), s.str("byName"), s.num("ts")?.toLong() ?: 0L)
+    }
+
+    private fun parseHalt(s: DataSnapshot): Halt? {
+        val id = s.key ?: return null
+        return Halt(
+            id = id,
+            uid = s.str("uid") ?: return null,
+            name = s.str("name") ?: "?",
+            reason = Reason.of(s.str("reason")),
+            lat = s.num("lat")?.toDouble(),
+            lng = s.num("lng")?.toDouble(),
+            ts = s.num("ts")?.toLong() ?: 0L,
+            cancelled = s.child("cancelled").value == true,
+        )
+    }
+
+    private suspend fun <T> withNetTimeout(block: suspend () -> T): T =
+        try {
+            withTimeout(20_000) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw IllegalStateException("Timed out. Check your internet connection.")
+        }
+}
