@@ -1,0 +1,249 @@
+package app.convoy
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+
+/** Settings, as a full page over the map. Name changes are saved when you leave the page. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(code: String, settings: SettingsUiState, actions: RideActions, onBack: () -> Unit) {
+    var name by remember { mutableStateOf(settings.name) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val signals = LocalSignals.current
+
+    fun close() {
+        name.trim().takeIf { it.isNotEmpty() && it != settings.name }?.let(actions::setName)
+        onBack()
+    }
+    BackHandler { close() }
+
+    Surface(Modifier.fillMaxSize().testTag("settings_page"), color = colors.surface) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            PageHeader("Settings", onBack = ::close)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
+            ) {
+                Section("You")
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    label = { Text("Your name") },
+                    supportingText = { Text("Friends see this on the map and in alerts") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+
+                Section("Map")
+                if (settings.googleAvailable) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        MapProvider.entries.forEachIndexed { i, p ->
+                            SegmentedButton(
+                                selected = settings.preferredMap == p,
+                                onClick = { actions.chooseMap(p) },
+                                shape = SegmentedButtonDefaults.itemShape(i, MapProvider.entries.size),
+                                modifier = Modifier.testTag("map_${p.name}"),
+                            ) { Text(p.label) }
+                        }
+                    }
+                    if (settings.googleFailed && settings.preferredMap == MapProvider.GOOGLE) {
+                        Text(
+                            "Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                } else {
+                    Row_(Ic.map, "OpenFreeMap", "Google Maps needs an API key in the build (see README)")
+                }
+                SwitchRow_(
+                    Ic.bike, "Two-wheeler routing",
+                    "Google Maps navigation uses motorcycle routes where it can",
+                    settings.twoWheeler, actions::setTwoWheeler,
+                )
+
+                Section("During a ride")
+                SwitchRow_(
+                    Ic.halt, "Floating HALT button",
+                    "Floats over Google Maps. Press and hold it to call a halt.",
+                    settings.bubble, actions::setBubble,
+                )
+                if (settings.bubble && !settings.canOverlay) {
+                    Row_(
+                        Ic.layers, "Needs permission", "Allow Convoy to display over other apps",
+                        trailing = { FilledTonalButton(onClick = actions::openOverlaySettings) { Text("Allow") } },
+                    )
+                }
+                if (settings.batteryOk) {
+                    Row_(Ic.battery, "Runs in the background", "Battery optimisation is off for Convoy", iconTint = signals.go)
+                } else {
+                    Row_(
+                        Ic.batteryLow, "May be stopped mid-ride", "Battery optimisation is on for Convoy",
+                        iconTint = colors.error,
+                        trailing = { FilledTonalButton(onClick = actions::requestBatteryUnrestricted) { Text("Fix") } },
+                    )
+                }
+                Row_(
+                    Ic.settings, "Phone maker settings", "Autostart and battery options on Xiaomi, Oppo, Vivo…",
+                    onClick = actions::openAppSettings,
+                )
+
+                Section("Group")
+                Row_(
+                    Ic.share, "Group code $code", "Share it so friends can join",
+                    onClick = actions::shareCode,
+                )
+                Row_(
+                    Ic.leave, "Leave group", "You can rejoin later with the code",
+                    iconTint = colors.error, titleColor = colors.error,
+                    onClick = { confirmLeave = true },
+                    tag = "leave_group",
+                )
+
+                HorizontalDivider(Modifier.padding(top = 16.dp))
+                Text(
+                    "Convoy ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            modifier = DialogTags,
+            onDismissRequest = { confirmLeave = false },
+            icon = { Icon(painterResource(Ic.leave), null) },
+            title = { Text("Leave group $code?") },
+            text = { Text("You'll stop seeing your friends. Rejoin any time with the code $code.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmLeave = false; onBack(); actions.leaveGroup() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                    modifier = Modifier.testTag("confirm_leave"),
+                ) { Text("Leave") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
+        )
+    }
+}
+
+/** Back arrow + title, used by the full-screen pages. */
+@Composable
+fun PageHeader(title: String, onBack: () -> Unit, content: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
+            Icon(painterResource(Ic.back), "Back")
+        }
+        Spacer(Modifier.width(4.dp))
+        if (content != null) content() else Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Row_(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: (() -> Unit)? = null,
+    tag: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val modifier = if (tag != null) Modifier.testTag(tag) else Modifier
+    val leading: @Composable () -> Unit = { Icon(painterResource(icon), null, tint = iconTint, modifier = Modifier.size(24.dp)) }
+    val supporting: @Composable () -> Unit = { Text(subtitle) }
+    val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    if (onClick != null) {
+        ListItem(
+            onClick = onClick, modifier = modifier, leadingContent = leading, trailingContent = trailing,
+            supportingContent = supporting, colors = colors,
+        ) { Text(title, color = titleColor) }
+    } else {
+        ListItem(
+            modifier = modifier, leadingContent = leading, trailingContent = trailing,
+            supportingContent = supporting, colors = colors,
+        ) { Text(title, color = titleColor) }
+    }
+}
+
+/** A row that toggles as a whole; the switch just shows the state. */
+@Composable
+private fun SwitchRow_(@DrawableRes icon: Int, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        checked = checked,
+        onCheckedChange = onChange,
+        leadingContent = {
+            Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        supportingContent = { Text(subtitle) },
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            // "On" rows look like "off" rows; the switch alone shows the state.
+            selectedContainerColor = Color.Transparent,
+            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+            selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) { Text(title) }
+}

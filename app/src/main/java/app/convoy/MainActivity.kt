@@ -4,24 +4,33 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,14 +38,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
@@ -54,18 +68,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun ConvoyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Color(0xFF1565C0),
-            secondaryContainer = Color(0xFFE3EAF5),
-            error = Color(0xFFD50000),
-        ),
-        content = content,
-    )
-}
-
-@Composable
 private fun AppRoot() {
     val code by Ride.groupCode.collectAsStateWithLifecycle()
     val setupError = Ride.setupError
@@ -78,14 +80,34 @@ private fun AppRoot() {
 }
 
 @Composable
+private fun AppBadge(size: Int = 72) {
+    Box(
+        Modifier.size(size.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(Ic.bike), null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size((size * 0.55f).dp),
+        )
+    }
+}
+
+@Composable
 fun SetupNeededScreen(message: String) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Convoy needs setup", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(message)
-        Text("Follow the Firebase steps in the project's README, then rebuild and reinstall the app.")
+        AppBadge()
+        Text("Convoy needs setup", style = MaterialTheme.typography.headlineSmall)
+        Text(message, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Follow the Firebase steps in the project's README, then rebuild and reinstall the app.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
@@ -138,45 +160,82 @@ fun JoinContent(
     onCreate: () -> Unit,
     onJoin: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val nameOk = name.isNotBlank()
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 32.dp),
     ) {
-        Text("Convoy", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-        Text("Ride together: call halts, see where everyone is, share where you're headed.")
+        AppBadge()
+        Spacer(Modifier.height(20.dp))
+        Text("Convoy", style = MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Ride together. Call halts, see where everyone is, and share where you're headed.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(32.dp))
 
         OutlinedTextField(
             value = name,
             onValueChange = onNameChange,
             label = { Text("Your name") },
+            supportingText = { Text("Friends see this on the map and in alerts") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             modifier = Modifier.fillMaxWidth().testTag("name_input"),
         )
-        val nameOk = name.isNotBlank()
-
+        Spacer(Modifier.height(16.dp))
         Button(
             onClick = onCreate,
             enabled = nameOk && !busy,
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("create_group"),
-        ) { Text("Create a new group") }
+        ) {
+            Icon(painterResource(Ic.create), null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Start a new group")
+        }
 
-        Text("…or join your friends' group", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            HorizontalDivider(Modifier.weight(1f))
+            Text(
+                "or join friends",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            HorizontalDivider(Modifier.weight(1f))
+        }
+
         OutlinedTextField(
             value = code,
             onValueChange = onCodeChange,
-            label = { Text("6-letter group code") },
+            label = { Text("Group code") },
+            placeholder = { Text("e.g. K7QX2M") },
             singleLine = true,
+            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 4.sp),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             modifier = Modifier.fillMaxWidth().testTag("code_input"),
         )
-        OutlinedButton(
+        Spacer(Modifier.height(12.dp))
+        FilledTonalButton(
             onClick = onJoin,
             enabled = nameOk && code.length == 6 && !busy,
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("join_group"),
-        ) { Text("Join group") }
+        ) {
+            Icon(painterResource(Ic.join), null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Join group")
+        }
 
-        if (busy) CircularProgressIndicator()
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (busy) {
+            Spacer(Modifier.height(24.dp))
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+        }
+        error?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }

@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.google.android.gms.maps.MapsInitializer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,10 @@ class ConvoyApp : Application() {
         MapLibre.getInstance(this)
         Ride.init(this)
         MapChoice.init(Ride.prefs)
+        if (MapChoice.googleAvailable) {
+            // The latest Google Maps renderer is needed for the dark map; falls back to legacy if unavailable.
+            MapsInitializer.initialize(this, MapsInitializer.Renderer.LATEST) { Diag.log("maps renderer: $it") }
+        }
     }
 }
 

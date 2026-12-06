@@ -52,6 +52,24 @@ enum class Reason(val label: String, val emoji: String) {
         SOS -> "Emergency! $name needs help now."
     }
 
+    /** Card title when a friend calls it. */
+    fun headline(name: String): String = when (this) {
+        HALT -> "$name called a halt"
+        FUEL -> "$name needs fuel"
+        BREAK -> "$name wants a break"
+        ISSUE -> "$name has a problem"
+        SOS -> "SOS from $name"
+    }
+
+    /** Card title when you called it. */
+    fun mine(): String = when (this) {
+        HALT -> "You called a halt"
+        FUEL -> "You asked for a fuel stop"
+        BREAK -> "You asked for a break"
+        ISSUE -> "You reported a problem"
+        SOS -> "You sent an SOS"
+    }
+
     companion object {
         fun of(name: String?): Reason = entries.firstOrNull { it.name == name } ?: HALT
     }

@@ -56,7 +56,7 @@ fun LibreRideMap(
     val mapView = remember { MapView(context).also { it.onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
-    var centered by remember { mutableStateOf(false) }
+    val initialCamera = remember { InitialCamera() }
     val longPress by rememberUpdatedState(onLongPress)
     val currentPadding by rememberUpdatedState(padding)
 
@@ -123,11 +123,8 @@ fun LibreRideMap(
         val s = style ?: return@LaunchedEffect
         s.getSourceAs<GeoJsonSource>(SRC_RIDERS)?.setGeoJson(riders.toFeatures())
         s.getSourceAs<GeoJsonSource>(SRC_PLACES)?.setGeoJson(places.toFeatures())
-        if (!centered) {
-            (riders.firstOrNull { it.isMe } ?: riders.firstOrNull())?.let {
-                centered = true
-                map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), 14.0))
-            }
+        initialCamera.next(riders)?.let {
+            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), 14.0))
         }
     }
 

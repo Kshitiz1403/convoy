@@ -13,6 +13,8 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -93,10 +95,16 @@ object Sys {
         context, Manifest.permission.ACCESS_FINE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
 
+    /** Where the phone is now: the cached fix if there is one, else a fresh one. Null without permission. */
     @SuppressLint("MissingPermission") // checked first
-    suspend fun lastLocation(context: Context): Location? =
-        if (!hasFineLocation(context)) null
-        else runCatching { LocationServices.getFusedLocationProviderClient(context).lastLocation.await() }.getOrNull()
+    suspend fun currentLocation(context: Context): Location? {
+        if (!hasFineLocation(context)) return null
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        return runCatching { client.lastLocation.await() }.getOrNull()
+            ?: runCatching {
+                client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
+            }.getOrNull()
+    }
 
     fun batteryUnrestricted(context: Context) =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)

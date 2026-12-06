@@ -16,6 +16,14 @@ Ways to call a halt without fiddling with your phone:
 - the **HALT** button in the ride notification,
 - the big button in the app, plus Fuel / Break / Issue / SOS.
 
+Follows the phone's light/dark setting, map included.
+
+| Riding | A friend calls a halt | At night | Settings | Joining |
+|---|---|---|---|---|
+| <img src="docs/screenshots/riding.png" width="160"> | <img src="docs/screenshots/halt.png" width="160"> | <img src="docs/screenshots/dark.png" width="160"> | <img src="docs/screenshots/settings.png" width="160"> | <img src="docs/screenshots/join.png" width="160"> |
+
+<sub>Test riders on emulators; the riding, halt and night shots are the real app, the last two are rendered by the screenshot tests.</sub>
+
 ## 1. One-time Firebase setup (about 5 minutes)
 
 Firebase is Google's free backend. It relays positions and halts between phones.
@@ -150,9 +158,11 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
+| `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
+| `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
-| `GoogleRideMap.kt` | Google Maps with rider and place markers; detects a map that never loads |
+| `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
-| `MainActivity.kt` | App entry, join/create group screen |
+| `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Platform.kt` | Google Maps hand-off, place search, permission/settings helpers |
 | `database.rules.json` | Firebase security rules (paste into the console) |

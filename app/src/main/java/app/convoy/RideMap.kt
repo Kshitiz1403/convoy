@@ -1,6 +1,7 @@
 package app.convoy
 
 import android.util.Log
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +21,10 @@ data class MapPoint(
     val color: String,
     val opacity: Double = 1.0,
     val isMe: Boolean = false,
+    /** Drawn inside the marker instead of the label's initial (places, halts, and me). */
+    @param:DrawableRes val icon: Int? = null,
+    /** Degrees clockwise; used for my heading arrow. */
+    val rotation: Float = 0f,
 )
 
 enum class MapProvider(val label: String) {
@@ -69,6 +74,27 @@ object MapChoice {
         _effective.value =
             if (googleAvailable && _preferred.value == MapProvider.GOOGLE && !_googleFailed.value) MapProvider.GOOGLE
             else MapProvider.OPENFREEMAP
+    }
+}
+
+/**
+ * Where to centre the camera when the map opens: on anyone with a known position straight away,
+ * then once more on me when my own GPS fix arrives (a friend's position may be stale).
+ */
+class InitialCamera {
+    private var onMe = false
+    private var onAnyone = false
+
+    /** The point to centre on now, or null to leave the camera where it is. */
+    fun next(riders: List<MapPoint>): MapPoint? {
+        if (onMe) return null
+        riders.firstOrNull { it.isMe }?.let {
+            onMe = true
+            onAnyone = true
+            return it
+        }
+        if (onAnyone) return null
+        return riders.firstOrNull()?.also { onAnyone = true }
     }
 }
 

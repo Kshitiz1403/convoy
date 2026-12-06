@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /**
@@ -50,12 +51,22 @@ class HaltBubble(
         val v = TextView(ctx).apply {
             text = IDLE
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            letterSpacing = 0.1f
+            // Raised hand above the label, same icon as the in-app HALT button.
+            val hand = ContextCompat.getDrawable(ctx, Ic.halt)?.mutate()?.apply {
+                setTint(Color.WHITE)
+                val px = (30 * density).toInt()
+                setBounds(0, 0, px, px)
+            }
+            setCompoundDrawables(null, hand, null, null)
+            compoundDrawablePadding = (1 * density).toInt()
+            setPadding(0, (10 * density).toInt(), 0, (8 * density).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#D50000"))
+                setColor(Color.parseColor("#D32F2F"))
                 setStroke((3 * density).toInt(), Color.WHITE)
             }
             elevation = 8 * density

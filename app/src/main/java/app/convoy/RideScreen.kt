@@ -6,24 +6,22 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -32,10 +30,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -43,25 +44,24 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
 
 private val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#D81B60")
-private const val DEST_COLOR = "#212121"
-private const val REGROUP_COLOR = "#FF6D00"
-private const val HALT_COLOR = "#D50000"
+private const val DEST_COLOR = "#263238"
+private const val REGROUP_COLOR = "#E07A00"
+private const val HALT_COLOR = "#D32F2F"
 private const val DROPPED_PIN = "Dropped pin"
-private val HaltRed = Color(0xFFD50000)
-private val Go = Color(0xFF2E7D32)
-private val Panel = Color.White.copy(alpha = 0.96f)
+private const val LOW_BATTERY = 20
 
 /** Same colour for a rider on every phone: index in the sorted member list. */
 private fun riderColor(uid: String, sortedIds: List<String>): String {
     val i = sortedIds.indexOf(uid)
     return PALETTE[(if (i >= 0) i else abs(uid.hashCode())) % PALETTE.size]
 }
+
+private fun parse(hex: String) = Color(AndroidColor.parseColor(hex))
 
 /** Everything the ride screen shows. */
 data class RideUiState(
@@ -81,7 +81,7 @@ data class RideUiState(
     val now: Long,
 )
 
-/** What the settings dialog shows. */
+/** What the settings page shows. */
 data class SettingsUiState(
     val name: String,
     val twoWheeler: Boolean,
@@ -115,10 +115,12 @@ interface RideActions {
     suspend fun placeName(lat: Double, lng: Double): String?
 }
 
+/** Full-screen pages drawn over the map (the map stays alive underneath). */
+enum class RidePage { MAP, SEARCH, SETTINGS }
+
 sealed interface RideDialog {
     data class Pin(val place: Place) : RideDialog
-    data object Search : RideDialog
-    data object Settings : RideDialog
+    data class PlaceMenu(val kind: PlaceKind, val place: Place) : RideDialog
     data object EndRide : RideDialog
 }
 
@@ -170,11 +172,11 @@ fun RideScreen(code: String) {
         onDispose { view.keepScreenOn = false }
     }
 
-    // Put you on the map even before a ride starts.
-    LaunchedEffect(Unit) {
+    // Put you on the map even before a ride starts (once location is allowed).
+    LaunchedEffect(resumes) {
         if (Ride.myLocation.value == null) {
-            val last = Sys.lastLocation(context)
-            if (Ride.myLocation.value == null && last != null) Ride.myLocation.value = last
+            val fix = Sys.currentLocation(context)
+            if (Ride.myLocation.value == null && fix != null) Ride.myLocation.value = fix
         }
     }
 
@@ -270,36 +272,44 @@ fun RideContent(
     actions: RideActions,
     map: MapSlot,
     initialDialog: RideDialog? = null,
+    initialPage: RidePage = RidePage.MAP,
 ) {
     val density = LocalDensity.current
+    val signals = LocalSignals.current
     val mapHandle = remember { MapHandle() }
-    // How much of the map the top and bottom panels cover, so the map can keep things clear of them.
+    // How much of the map the top and bottom panels cover, so the map keeps things clear of them.
     var topPanelPx by remember { mutableIntStateOf(0) }
     var bottomPanelPx by remember { mutableIntStateOf(0) }
     val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
     var fallbackNoticeHidden by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(initialDialog) }
+    var page by remember { mutableStateOf(initialPage) }
     val dismissed = remember { mutableStateListOf<String>() }
+
+    BackHandler(enabled = page != RidePage.MAP) { page = RidePage.MAP }
 
     val me = state.me
     val now = state.now
     val ids = state.riders.keys.sorted()
+    val friends = state.riders.values.filter { it.uid != state.myId }.sortedBy { it.name }
     val activeHalts = state.halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
     val riderPoints = buildList {
-        for (r in state.riders.values) {
-            if (r.uid == state.myId || r.lat == null || r.lng == null) continue
+        for (r in friends) {
+            if (r.lat == null || r.lng == null) continue
             val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
-            add(MapPoint(r.uid, r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.4 else 1.0))
+            add(MapPoint(r.uid, r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.45 else 1.0))
         }
         val mine = state.myId?.let { riderColor(it, ids) } ?: PALETTE[0]
-        me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", mine, isMe = true)) }
+        me?.let {
+            add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", mine, isMe = true, icon = Ic.navigate, rotation = it.bearing ?: 0f))
+        }
     }
     val placePoints = buildList {
-        state.dest?.let { add(MapPoint("dest", it.lat, it.lng, "Destination: ${it.label}", DEST_COLOR)) }
-        state.regroup?.let { add(MapPoint("regroup", it.lat, it.lng, "Regroup: ${it.label}", REGROUP_COLOR)) }
+        state.dest?.let { add(MapPoint("dest", it.lat, it.lng, it.label, DEST_COLOR, icon = Ic.flag)) }
+        state.regroup?.let { add(MapPoint("regroup", it.lat, it.lng, it.label, REGROUP_COLOR, icon = Ic.regroup)) }
         for (h in activeHalts) {
             if (h.lat != null && h.lng != null) {
-                add(MapPoint("halt-${h.id}", h.lat, h.lng, "${h.reason.label}: ${h.name}", HALT_COLOR))
+                add(MapPoint("halt-${h.id}", h.lat, h.lng, "${h.name}: ${h.reason.label}", HALT_COLOR, icon = Ic.of(h.reason)))
             }
         }
     }
@@ -309,115 +319,149 @@ fun RideContent(
             dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
         }
 
+        // --- top: group bar, notices, friends, halt cards ---
         Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Halt cards come and go below this block; only the fixed part counts as covering the map.
             Column(
                 Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() },
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TopBar(
                     code = state.code,
                     connected = state.connected,
                     rideActive = state.rideActive,
                     onShare = actions::shareCode,
-                    onSearch = { dialog = RideDialog.Search },
-                    onSettings = { dialog = RideDialog.Settings },
+                    onSearch = { page = RidePage.SEARCH },
+                    onSettings = { page = RidePage.SETTINGS },
                 )
-                state.authError?.let { Notice(it) }
+                state.authError?.let { Notice(it, Ic.offline) }
                 if (state.googleFailed && !fallbackNoticeHidden) {
                     Notice(
-                        "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps API key and " +
-                            "billing; you can switch back in ⚙️. Tap to hide.",
+                        "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps key and billing. Tap to hide.",
+                        Ic.map,
                         onClick = { fallbackNoticeHidden = true },
                     )
                 }
-                RiderStrip(
-                    list = state.riders.values.sortedWith(compareBy({ it.uid != state.myId }, { it.name })),
-                    myId = state.myId, me = me, now = now, ids = ids,
-                ) { r -> if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng) }
+                FriendStrip(friends, me, now, ids, onShare = actions::shareCode) { r ->
+                    if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng)
+                }
             }
             for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
-                HaltCard(
-                    h = h,
-                    mine = h.uid == state.myId,
-                    ackedBy = state.acks[h.id].orEmpty().keys,
-                    riders = state.riders, myId = state.myId, me = me, now = now,
-                    onCancel = { actions.cancelHalt(h.id) },
-                    onDismiss = { dismissed += h.id },
-                    onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
-                )
+                if (h.uid == state.myId) {
+                    MyHaltCard(
+                        h = h,
+                        friends = friends.filter { it.riding },
+                        ackedBy = state.acks[h.id].orEmpty().keys,
+                        onCancel = { actions.cancelHalt(h.id) },
+                        onHide = { dismissed += h.id },
+                    )
+                } else {
+                    HaltCard(
+                        h = h, me = me, now = now,
+                        onDismiss = { dismissed += h.id },
+                        onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
+                    )
+                }
             }
         }
 
+        // --- bottom: map buttons, then the panel ---
         Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .onSizeChanged { bottomPanelPx = it.height }
-                .navigationBarsPadding()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPanelPx = it.height },
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Box(Modifier.weight(1f)) {
-                    // Google Maps draws its own logo; OpenFreeMap's attribution is shown here.
+                    // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
                     if (state.mapProvider == MapProvider.OPENFREEMAP) {
                         Text(
-                            "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors",
-                            fontSize = 9.sp,
-                            color = Color.DarkGray,
-                            modifier = Modifier.background(Panel, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                            "© OpenFreeMap © OpenMapTiles © OpenStreetMap",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                 }
-                MapButton("◎", "center_me") { me?.let { mapHandle.focus(it.lat, it.lng) } }
-                Spacer(Modifier.width(8.dp))
-                MapButton("⤢", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
+                    RoundButton(Ic.myLocation, "Centre on me", "center_me") { me?.let { mapHandle.focus(it.lat, it.lng) } }
+                }
             }
-            PlacesCard(
-                dest = state.dest, regroup = state.regroup, me = me,
-                onFocus = { mapHandle.focus(it.lat, it.lng) },
-                onNavigate = { actions.navigate(it.lat, it.lng) },
-                onClear = actions::clearPlace,
+            BottomPanel {
+                PlacesSection(
+                    dest = state.dest,
+                    regroup = state.regroup,
+                    me = me,
+                    onOpen = { kind, p -> dialog = RideDialog.PlaceMenu(kind, p) },
+                    onNavigate = { actions.navigate(it.lat, it.lng) },
+                    onSetDestination = { page = RidePage.SEARCH },
+                )
+                if (state.rideActive) {
+                    HaltControls(connected = state.connected, onHalt = actions::halt, onEnd = { dialog = RideDialog.EndRide })
+                } else {
+                    StartRide(onStart = actions::startRide)
+                }
+            }
+        }
+
+        // --- full-screen pages over the map ---
+        when (page) {
+            RidePage.SEARCH -> SearchScreen(
+                near = me,
+                search = actions::search,
+                onPick = { p ->
+                    page = RidePage.MAP
+                    dialog = RideDialog.Pin(p)
+                    mapHandle.focus(p.lat, p.lng, 13.0)
+                },
+                onBack = { page = RidePage.MAP },
             )
-            if (state.rideActive) {
-                RideControls(onHalt = actions::halt, onEnd = { dialog = RideDialog.EndRide })
-            } else {
-                StartRidePanel(onStart = actions::startRide)
-            }
+            RidePage.SETTINGS -> SettingsScreen(
+                code = state.code,
+                settings = settings,
+                actions = actions,
+                onBack = { page = RidePage.MAP },
+            )
+            RidePage.MAP -> Unit
         }
     }
 
     when (val d = dialog) {
         is RideDialog.Pin -> PinDialog(
             place = d.place,
+            me = me,
             placeName = actions::placeName,
             onSet = { kind, place -> actions.setPlace(kind, place); dialog = null },
             onDismiss = { dialog = null },
         )
-        RideDialog.Search -> SearchDialog(
-            near = me,
-            search = actions::search,
-            onPick = { p ->
-                dialog = RideDialog.Pin(p)
-                mapHandle.focus(p.lat, p.lng, 13.0)
-            },
-            onDismiss = { dialog = null },
-        )
-        RideDialog.Settings -> SettingsDialog(
-            code = state.code,
-            settings = settings,
-            actions = actions,
+        is RideDialog.PlaceMenu -> PlaceMenuDialog(
+            kind = d.kind,
+            place = d.place,
+            me = me,
+            onNavigate = { dialog = null; actions.navigate(d.place.lat, d.place.lng) },
+            onShow = { dialog = null; mapHandle.focus(d.place.lat, d.place.lng, 14.0) },
+            onRemove = { dialog = null; actions.clearPlace(d.kind) },
             onDismiss = { dialog = null },
         )
         RideDialog.EndRide -> AlertDialog(
+            modifier = DialogTags,
             onDismissRequest = { dialog = null },
+            icon = { Icon(painterResource(Ic.stop), null) },
             title = { Text("End the ride?") },
-            text = { Text("You'll stop sharing your location and won't get halt alerts.") },
+            text = { Text("You'll stop sharing your location, and halt calls won't reach you.") },
             confirmButton = {
-                TextButton(onClick = { dialog = null; actions.endRide() }) { Text("End ride") }
+                TextButton(
+                    onClick = { dialog = null; actions.endRide() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_end"),
+                ) { Text("End ride") }
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Keep riding") } },
         )
@@ -432,20 +476,7 @@ private fun shareCode(context: Context, code: String) {
     context.startActivity(Intent.createChooser(send, "Share group code"))
 }
 
-private fun riderStatus(r: Rider, isMe: Boolean, me: Fix?, now: Long): String {
-    if (!r.riding) return "not riding"
-    if (r.ts == 0L) return "waiting for GPS"
-    val age = now - r.ts
-    if (age > Thresholds.STALE_MS) return "no signal · ${Geo.ago(age)}"
-    val parts = mutableListOf<String>()
-    val stillFor = r.stillSince?.let { now - it } ?: 0L
-    parts += if (stillFor > 60_000) "stopped ${Geo.ago(stillFor)}" else "${(r.speed * 3.6).roundToInt()} km/h"
-    if (!isMe) Geo.describe(me, r.lat, r.lng)?.let { parts += it }
-    r.battery?.let { parts += "🔋$it%" }
-    return parts.joinToString(" · ")
-}
-
-// --- panels ---
+// --- top ---
 
 @Composable
 private fun TopBar(
@@ -456,71 +487,128 @@ private fun TopBar(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Panel, shadowElevation = 3.dp) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val signals = LocalSignals.current
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            onClick = onShare,
+            shape = CircleShape,
+            color = colors.surface,
+            shadowElevation = 4.dp,
+            modifier = Modifier.weight(1f).height(56.dp).testTag("group_code"),
         ) {
-            Box(Modifier.size(10.dp).background(if (connected) Go else HaltRed, CircleShape))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).clickable(onClick = onShare).testTag("group_code")) {
-                Text("Group $code  ↗", fontWeight = FontWeight.Bold)
-                Text(
-                    when {
-                        !connected -> "Offline: changes will sync when back online"
-                        rideActive -> "Riding: sharing your location"
-                        else -> "Not riding"
-                    },
-                    fontSize = 12.sp,
-                    color = Color.DarkGray,
-                )
+            Row(Modifier.padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                val (bg, fg, icon) = when {
+                    !connected -> Triple(colors.errorContainer, colors.onErrorContainer, Ic.offline)
+                    rideActive -> Triple(signals.go, signals.onGo, Ic.bike)
+                    else -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, Ic.bike)
+                }
+                Box(Modifier.size(40.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(icon), null, tint = fg, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(code, style = MaterialTheme.typography.titleMedium, letterSpacing = 2.sp)
+                    Text(
+                        when {
+                            !connected -> "Offline · will sync"
+                            rideActive -> "Riding · sharing location"
+                            else -> "Not riding"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (!connected) colors.error else colors.onSurfaceVariant,
+                    )
+                }
+                Icon(painterResource(Ic.share), "Share group code", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
-            TextButton(onClick = onSearch, modifier = Modifier.testTag("search")) { Text("🔍", fontSize = 20.sp) }
-            TextButton(onClick = onSettings, modifier = Modifier.testTag("settings")) { Text("⚙️", fontSize = 20.sp) }
+        }
+        RoundButton(Ic.search, "Find a place", "search", size = 56.dp, onClick = onSearch)
+        RoundButton(Ic.settings, "Settings", "settings", size = 56.dp, onClick = onSettings)
+    }
+}
+
+@Composable
+private fun RoundButton(@DrawableRes icon: Int, label: String, tag: String, size: Dp = 48.dp, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 4.dp,
+        modifier = Modifier.size(size).testTag(tag),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), label, modifier = Modifier.size(24.dp)) }
+    }
+}
+
+@Composable
+private fun Notice(text: String, @DrawableRes icon: Int, onClick: (() -> Unit)? = null) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shadowElevation = 2.dp,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Notice(text: String, onClick: (() -> Unit)? = null) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFFFFEBEE),
-        shadowElevation = 2.dp,
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
-    ) {
-        Text(text, Modifier.fillMaxWidth().padding(10.dp), fontSize = 13.sp, color = HaltRed)
-    }
-}
-
-@Composable
-private fun RiderStrip(
-    list: List<Rider>,
-    myId: String?,
+private fun FriendStrip(
+    friends: List<Rider>,
     me: Fix?,
     now: Long,
     ids: List<String>,
+    onShare: () -> Unit,
     onClick: (Rider) -> Unit,
 ) {
-    if (list.isEmpty()) return
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(list, key = { it.uid }) { r ->
-            val isMe = r.uid == myId
+    if (friends.isEmpty()) {
+        Surface(
+            onClick = onShare,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 3.dp,
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(Ic.share), null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("No friends here yet. Tap to share the code.", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        return
+    }
+    // Wraps onto a second line rather than pushing anyone off screen.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (r in friends) {
+            val status = friendStatus(r, me, now)
             Surface(
                 onClick = { onClick(r) },
-                shape = RoundedCornerShape(12.dp),
-                color = Panel,
-                shadowElevation = 2.dp,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 3.dp,
+                modifier = Modifier.testTag("rider_${r.name}"),
             ) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(12.dp)
-                            .background(Color(AndroidColor.parseColor(riderColor(r.uid, ids))), CircleShape)
-                    )
-                    Spacer(Modifier.width(6.dp))
+                Row(Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(r.name, parse(riderColor(r.uid, ids)), 36.dp, faded = status.faded)
+                    Spacer(Modifier.width(8.dp))
                     Column {
-                        Text(if (isMe) "${r.name} (you)" else r.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(riderStatus(r, isMe, me, now), fontSize = 12.sp, color = Color.DarkGray)
+                        Text(r.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(
+                            status.text,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (status.alarming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    if ((r.battery ?: 100) < LOW_BATTERY && r.riding) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(painterResource(Ic.batteryLow), "Low battery", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -528,83 +616,196 @@ private fun RiderStrip(
     }
 }
 
+private data class FriendStatus(val text: String, val alarming: Boolean = false, val faded: Boolean = false)
+
+private fun friendStatus(r: Rider, me: Fix?, now: Long): FriendStatus {
+    if (!r.riding) return FriendStatus("Not riding", faded = true)
+    if (r.ts == 0L) return FriendStatus("Waiting for GPS", faded = true)
+    val age = now - r.ts
+    if (age > Thresholds.STALE_MS) return FriendStatus("No signal · ${Geo.ago(age)}", faded = true)
+    val stillFor = r.stillSince?.let { now - it } ?: 0L
+    if (stillFor > 60_000) {
+        val where = if (me != null && r.lat != null && r.lng != null) " · ${Geo.shortDistance(Geo.distanceM(me.lat, me.lng, r.lat, r.lng))}" else ""
+        return FriendStatus("Stopped ${Geo.ago(stillFor)}$where", alarming = stillFor >= Thresholds.STOPPED_ALERT_MS)
+    }
+    return FriendStatus(Geo.describe(me, r.lat, r.lng) ?: "${(r.speed * 3.6).roundToInt()} km/h")
+}
+
 @Composable
-private fun HaltCard(
-    h: Halt,
-    mine: Boolean,
-    ackedBy: Set<String>,
-    riders: Map<String, Rider>,
-    myId: String?,
-    me: Fix?,
-    now: Long,
-    onCancel: () -> Unit,
-    onDismiss: () -> Unit,
-    onNavigate: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (mine) Color(0xFFFFF3E0) else Color(0xFFFFEBEE),
-        shadowElevation = 4.dp,
-        modifier = Modifier.testTag(if (mine) "halt_card_mine" else "halt_card"),
+private fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false) {
+    Box(
+        Modifier.size(size).alpha(if (faded) 0.45f else 1f).background(color, CircleShape).border(2.dp, Color.White, CircleShape),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp)) {
-            if (mine) {
-                Text("${h.reason.emoji} You called: ${h.reason.label}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                val others = riders.values.filter { it.uid != myId && it.riding }
-                Text(
-                    if (others.isEmpty()) "No one else is riding right now"
-                    else others.joinToString("   ") { if (it.uid in ackedBy) "✓ ${it.name}" else "… ${it.name}" },
-                    fontSize = 14.sp,
-                )
-                Row {
-                    TextButton(onClick = onCancel, modifier = Modifier.testTag("halt_cancel")) { Text("Cancel call") }
-                    TextButton(onClick = onDismiss) { Text("Hide") }
+        Text(
+            name.take(1).uppercase(),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.42f).sp,
+        )
+    }
+}
+
+@Composable
+private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavigate: () -> Unit) {
+    val signals = LocalSignals.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = signals.haltContainer,
+        contentColor = signals.onHaltContainer,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().testTag("halt_card"),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(signals.halt, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(Ic.of(h.reason)), null, tint = signals.onHalt, modifier = Modifier.size(28.dp))
                 }
-            } else {
-                Text(
-                    "${h.reason.emoji} ${h.name}: ${h.reason.label}",
-                    fontWeight = FontWeight.Black,
-                    fontSize = 20.sp,
-                    color = HaltRed,
-                )
-                Text(
-                    listOfNotNull(Geo.describe(me, h.lat, h.lng), "${Geo.ago(now - h.ts)} ago").joinToString(" · "),
-                    fontSize = 14.sp,
-                )
-                Row {
-                    if (h.lat != null) TextButton(onClick = onNavigate) { Text("Navigate there") }
-                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("halt_ok")) { Text("OK") }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(h.reason.headline(h.name), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        listOfNotNull(Geo.describe(me, h.lat, h.lng), "${Geo.ago(now - h.ts)} ago").joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = signals.onHaltContainer),
+                    modifier = Modifier.testTag("halt_ok"),
+                ) { Text("Dismiss") }
+                if (h.lat != null) {
+                    Button(
+                        onClick = onNavigate,
+                        colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
+                    ) {
+                        Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Navigate")
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlacesCard(
+private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCancel: () -> Unit, onHide: () -> Unit) {
+    val signals = LocalSignals.current
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().testTag("halt_card_mine"),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(signals.halt, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(Ic.of(h.reason)), null, tint = signals.onHalt, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(h.reason.mine(), style = MaterialTheme.typography.titleMedium)
+                    val got = friends.count { it.uid in ackedBy }
+                    Text(
+                        when {
+                            friends.isEmpty() -> "No one else is riding right now"
+                            got == friends.size -> "Everyone got it"
+                            else -> "$got of ${friends.size} phones got it"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (friends.isNotEmpty()) {
+                FlowRow(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (r in friends) {
+                        val acked = r.uid in ackedBy
+                        Surface(
+                            shape = CircleShape,
+                            color = if (acked) signals.go else colors.surface,
+                            contentColor = if (acked) signals.onGo else colors.onSurfaceVariant,
+                        ) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(painterResource(if (acked) Ic.check else Ic.waiting), null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(r.name, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                TextButton(onClick = onHide, colors = ButtonDefaults.textButtonColors(contentColor = colors.onSecondaryContainer)) {
+                    Text("Hide")
+                }
+                TextButton(
+                    onClick = onCancel,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                    modifier = Modifier.testTag("halt_cancel"),
+                ) { Text("Cancel call") }
+            }
+        }
+    }
+}
+
+// --- bottom ---
+
+@Composable
+private fun BottomPanel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 12.dp,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun PlacesSection(
     dest: Place?,
     regroup: Place?,
     me: Fix?,
-    onFocus: (Place) -> Unit,
+    onOpen: (PlaceKind, Place) -> Unit,
     onNavigate: (Place) -> Unit,
-    onClear: (PlaceKind) -> Unit,
+    onSetDestination: () -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Panel, shadowElevation = 3.dp) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    val signals = LocalSignals.current
+    val colors = MaterialTheme.colorScheme
+    if (dest == null && regroup == null) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onSetDestination)
+                .testTag("set_destination").padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (dest == null && regroup == null) {
-                Text(
-                    "No destination yet. Long-press the map or tap 🔍 to set one for everyone.",
-                    fontSize = 13.sp,
-                    color = Color.DarkGray,
-                )
+            Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(Ic.flag), null, tint = colors.onSecondaryContainer, modifier = Modifier.size(22.dp))
             }
-            regroup?.let { PlaceRow(PlaceKind.REGROUP, it, me, Color(0xFFE65100), onFocus, onNavigate, onClear) }
-            dest?.let { PlaceRow(PlaceKind.DEST, it, me, Color(0xFF212121), onFocus, onNavigate, onClear) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Set a destination", style = MaterialTheme.typography.titleMedium)
+                Text("Search, or long-press the map", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Icon(painterResource(Ic.search), null, tint = colors.onSurfaceVariant)
         }
+        return
     }
+    regroup?.let { PlaceRow(PlaceKind.REGROUP, it, me, Ic.regroup, signals.regroup, signals.onRegroup, onOpen, onNavigate) }
+    dest?.let { PlaceRow(PlaceKind.DEST, it, me, Ic.flag, colors.inverseSurface, colors.inverseOnSurface, onOpen, onNavigate) }
 }
 
 @Composable
@@ -612,82 +813,117 @@ private fun PlaceRow(
     kind: PlaceKind,
     p: Place,
     me: Fix?,
+    @DrawableRes icon: Int,
     color: Color,
-    onFocus: (Place) -> Unit,
+    onColor: Color,
+    onOpen: (PlaceKind, Place) -> Unit,
     onNavigate: (Place) -> Unit,
-    onClear: (PlaceKind) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable { onFocus(p) }) {
-            Text(
-                listOfNotNull(kind.label.uppercase(), Geo.describe(me, p.lat, p.lng)).joinToString(" · "),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = color,
-            )
-            Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-            p.byName?.let { Text("set by $it", fontSize = 11.sp, color = Color.Gray) }
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onOpen(kind, p) }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, tint = onColor, modifier = Modifier.size(22.dp))
         }
-        TextButton(onClick = { onClear(kind) }, modifier = Modifier.testTag("clear_${kind.key}")) { Text("✕") }
-        Button(onClick = { onNavigate(p) }, modifier = Modifier.testTag("go_${kind.key}")) { Text("Go") }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(kind.label, Geo.describe(me, p.lat, p.lng), p.byName?.let { "by $it" }).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        FilledTonalButton(
+            onClick = { onNavigate(p) },
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.testTag("go_${kind.key}"),
+        ) {
+            Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Go")
+        }
     }
 }
 
 @Composable
-private fun RideControls(onHalt: (Reason) -> Unit, onEnd: () -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Panel, shadowElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { onHalt(Reason.HALT) },
-                modifier = Modifier.fillMaxWidth().height(76.dp).testTag("halt"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = HaltRed),
-            ) { Text("🛑  HALT", fontSize = 28.sp, fontWeight = FontWeight.Black) }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
-                    FilledTonalButton(
-                        onClick = { onHalt(r) },
-                        modifier = Modifier.weight(1f).height(56.dp).testTag("reason_${r.name}"),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(2.dp),
-                    ) { Text("${r.emoji}\n${r.label}", textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 15.sp) }
+private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onEnd: () -> Unit) {
+    val signals = LocalSignals.current
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+            onClick = { onHalt(Reason.HALT) },
+            modifier = Modifier.fillMaxWidth().height(80.dp).testTag("halt"),
+            shape = MaterialTheme.shapes.large,
+            colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+        ) {
+            Icon(painterResource(Ic.halt), null, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("HALT", fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
+                val sos = r == Reason.SOS
+                FilledTonalButton(
+                    onClick = { onHalt(r) },
+                    modifier = Modifier.weight(1f).height(64.dp).testTag("reason_${r.name}"),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(4.dp),
+                    colors = if (sos) {
+                        ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    },
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(Ic.of(r)), null, modifier = Modifier.size(24.dp))
+                        Text(r.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                    }
                 }
             }
-            TextButton(onClick = onEnd, modifier = Modifier.align(Alignment.End).testTag("end_ride")) { Text("End ride") }
         }
-    }
-}
-
-@Composable
-private fun StartRidePanel(onStart: () -> Unit) {
-    Surface(shape = RoundedCornerShape(16.dp), color = Panel, shadowElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Button(
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth().height(64.dp).testTag("start_ride"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Go),
-            ) { Text("Start ride", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(if (connected) signals.go else colors.error, CircleShape))
+            Spacer(Modifier.width(8.dp))
             Text(
-                "Location sharing and halt alerts only run during a ride.",
-                fontSize = 12.sp,
-                color = Color.DarkGray,
-                modifier = Modifier.padding(top = 6.dp),
+                if (connected) "Sharing your location" else "No signal: halts will send when back online",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = onEnd, modifier = Modifier.testTag("end_ride")) {
+                Icon(painterResource(Ic.stop), null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("End ride")
+            }
         }
     }
 }
 
 @Composable
-private fun MapButton(label: String, tag: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Panel,
-        shadowElevation = 3.dp,
-        modifier = Modifier.size(44.dp).testTag(tag),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Text(label, fontSize = 20.sp) }
+private fun StartRide(onStart: () -> Unit) {
+    val signals = LocalSignals.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onStart,
+            modifier = Modifier.fillMaxWidth().height(64.dp).testTag("start_ride"),
+            shape = MaterialTheme.shapes.large,
+            colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
+        ) {
+            Icon(painterResource(Ic.start), null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Start ride", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(
+            "Your location is shared only during a ride.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -696,6 +932,7 @@ private fun MapButton(label: String, tag: String, onClick: () -> Unit) {
 @Composable
 private fun PinDialog(
     place: Place,
+    me: Fix?,
     placeName: suspend (Double, Double) -> String?,
     onSet: (PlaceKind, Place) -> Unit,
     onDismiss: () -> Unit,
@@ -704,218 +941,99 @@ private fun PinDialog(
     LaunchedEffect(place) {
         if (place.label == DROPPED_PIN) placeName(place.lat, place.lng)?.let { label = it }
     }
+    val signals = LocalSignals.current
     AlertDialog(
+        modifier = DialogTags,
         onDismissRequest = onDismiss,
-        title = { Text("Share this place?") },
+        icon = { Icon(painterResource(Ic.pin), null) },
+        title = { Text(label, textAlign = TextAlign.Center) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, fontWeight = FontWeight.Bold)
-                Text("Everyone in the group gets an alert and a Go button.", fontSize = 13.sp)
-            }
+            Text(
+                listOfNotNull(Geo.describe(me, place.lat, place.lng), "Everyone gets an alert and a Go button.").joinToString(". "),
+                textAlign = TextAlign.Center,
+            )
         },
         confirmButton = {
-            Button(onClick = { onSet(PlaceKind.DEST, place.copy(label = label)) }) { Text("Destination") }
-        },
-        dismissButton = {
-            Row {
+            Column(horizontalAlignment = Alignment.End) {
+                Button(onClick = { onSet(PlaceKind.DEST, place.copy(label = label)) }, modifier = Modifier.testTag("pin_dest")) {
+                    Icon(painterResource(Ic.flag), null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Set as destination")
+                }
+                FilledTonalButton(
+                    onClick = { onSet(PlaceKind.REGROUP, place.copy(label = label)) },
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = signals.regroup, contentColor = signals.onRegroup),
+                    modifier = Modifier.testTag("pin_regroup"),
+                ) {
+                    Icon(painterResource(Ic.regroup), null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Regroup here")
+                }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                TextButton(onClick = { onSet(PlaceKind.REGROUP, place.copy(label = label)) }) { Text("Regroup here") }
             }
         },
     )
 }
 
 @Composable
-private fun SearchDialog(
-    near: Fix?,
-    search: suspend (String) -> List<Place>,
-    onPick: (Place) -> Unit,
+private fun PlaceMenuDialog(
+    kind: PlaceKind,
+    place: Place,
+    me: Fix?,
+    onNavigate: () -> Unit,
+    onShow: () -> Unit,
+    onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-
-    fun runSearch() {
-        if (query.isBlank() || busy) return
-        busy = true
-        message = null
-        scope.launch {
-            try {
-                results = search(query.trim())
-                if (results.isEmpty()) message = "Nothing found."
-            } catch (e: Exception) {
-                message = "Search failed: ${e.message}"
-            } finally {
-                busy = false
-            }
-        }
-    }
-
     AlertDialog(
+        modifier = DialogTags,
         onDismissRequest = onDismiss,
-        title = { Text("Find a place") },
+        icon = { Icon(painterResource(if (kind == PlaceKind.DEST) Ic.flag else Ic.regroup), null) },
+        title = { Text(place.label, textAlign = TextAlign.Center) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Town, café, fuel station…") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(onClick = { runSearch() }, enabled = !busy && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text("Search")
+            Text(
+                listOfNotNull(kind.label, Geo.describe(me, place.lat, place.lng), place.byName?.let { "set by $it" })
+                    .joinToString(" · "),
+                textAlign = TextAlign.Center,
+            )
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                Button(onClick = onNavigate, modifier = Modifier.testTag("place_navigate")) {
+                    Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Navigate")
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                message?.let { Text(it, fontSize = 13.sp) }
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(results) { p ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(p) }.padding(vertical = 10.dp)) {
-                            Text(p.label, fontWeight = FontWeight.SemiBold)
-                            Geo.describe(near, p.lat, p.lng)?.let { Text(it, fontSize = 12.sp, color = Color.Gray) }
-                        }
-                        HorizontalDivider()
-                    }
-                }
+                TextButton(onClick = onShow, modifier = Modifier.testTag("place_show")) { Text("Show on map") }
+                TextButton(
+                    onClick = onRemove,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("place_remove"),
+                ) { Text("Remove for everyone") }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
-}
-
-@Composable
-private fun SettingsDialog(
-    code: String,
-    settings: SettingsUiState,
-    actions: RideActions,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf(settings.name) }
-    var confirmLeave by remember { mutableStateOf(false) }
-
-    fun close() {
-        name.trim().takeIf { it.isNotEmpty() && it != settings.name }?.let(actions::setName)
-        onDismiss()
-    }
-
-    AlertDialog(
-        onDismissRequest = { close() },
-        title = { Text("Settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(20) },
-                    label = { Text("Your name") },
-                    singleLine = true,
-                )
-                Column {
-                    Text("Map", fontWeight = FontWeight.SemiBold)
-                    if (settings.googleAvailable) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (p in MapProvider.entries) {
-                                FilterChip(
-                                    selected = settings.preferredMap == p,
-                                    onClick = { actions.chooseMap(p) },
-                                    label = { Text(p.label) },
-                                )
-                            }
-                        }
-                        if (settings.googleFailed && settings.preferredMap == MapProvider.GOOGLE) {
-                            Text(
-                                "Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    } else {
-                        Text(
-                            "OpenFreeMap. Google Maps needs an API key in the build (see README).",
-                            fontSize = 12.sp,
-                            color = Color.DarkGray,
-                        )
-                    }
-                }
-                SwitchRow(
-                    "Two-wheeler mode in Google Maps",
-                    "Motorcycle routing where Google supports it",
-                    settings.twoWheeler,
-                    actions::setTwoWheeler,
-                )
-                SwitchRow(
-                    "Floating HALT button",
-                    "Floats over Google Maps during a ride. Press and hold it to call a halt.",
-                    settings.bubble,
-                    actions::setBubble,
-                )
-                if (settings.bubble && !settings.canOverlay) {
-                    OutlinedButton(onClick = actions::openOverlaySettings) { Text("Allow \"display over other apps\"") }
-                }
-                if (settings.batteryOk) {
-                    Text("✓ Battery optimisation is off for Convoy", fontSize = 13.sp, color = Go)
-                } else {
-                    Text(
-                        "Battery optimisation is on: Android may stop Convoy mid-ride.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    OutlinedButton(onClick = actions::requestBatteryUnrestricted) { Text("Turn off battery optimisation") }
-                }
-                OutlinedButton(onClick = actions::openAppSettings) { Text("App settings (autostart, battery)") }
-                HorizontalDivider()
-                TextButton(onClick = { confirmLeave = true }) {
-                    Text("Leave group $code", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { close() }) { Text("Done") } },
-    )
-
-    if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave group $code?") },
-            text = { Text("You can rejoin later with the code $code.") },
-            confirmButton = {
-                TextButton(onClick = { confirmLeave = false; onDismiss(); actions.leaveGroup() }) {
-                    Text("Leave", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
-        )
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, fontSize = 12.sp, color = Color.DarkGray)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
 }
 
 @Composable
 private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
+        modifier = DialogTags,
         onDismissRequest = onLater,
+        icon = { Icon(painterResource(Ic.battery), null) },
         title = { Text("Keep Convoy running") },
         text = {
             Text(
                 "To save battery, Android may pause Convoy in the background. That would stop location " +
                     "sharing and halt alerts mid-ride.\n\nAllow Convoy to run unrestricted? On Xiaomi, Oppo, " +
-                    "Vivo, Realme and OnePlus phones, also open Settings → App settings → Battery → " +
-                    "\"No restrictions\" and turn on Autostart."
+                    "Vivo, Realme and OnePlus phones, also set Battery to \"No restrictions\" and turn on " +
+                    "Autostart in the app's settings."
             )
         },
         confirmButton = { Button(onClick = onAllow) { Text("Allow") } },
         dismissButton = { TextButton(onClick = onLater) { Text("Later") } },
     )
 }
+
+/** Popups are separate windows; expose their test tags too, for on-device automation. */
+internal val DialogTags = Modifier.semantics { testTagsAsResourceId = true }
