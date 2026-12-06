@@ -37,6 +37,7 @@ internal open class NoActions : RideActions {
     override fun openOverlaySettings() {}
     override fun requestBatteryUnrestricted() {}
     override fun openAppSettings() {}
+    override fun locateMe() {}
     override fun newSearch() = SearchSession(google = null, fallback = FakeSource())
     override suspend fun placeName(lat: Double, lng: Double): String? = null
 }

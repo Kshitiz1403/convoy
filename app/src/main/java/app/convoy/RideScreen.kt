@@ -1,7 +1,9 @@
 package app.convoy
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -39,11 +41,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
@@ -113,6 +117,8 @@ interface RideActions {
     fun openOverlaySettings()
     fun requestBatteryUnrestricted()
     fun openAppSettings()
+    /** Find the phone when its location isn't known yet, asking for location permission if needed. */
+    fun locateMe()
     /** A fresh place search, one per visit to the search page (one Google billing session). */
     fun newSearch(): SearchSession
     suspend fun placeName(lat: Double, lng: Double): String?
@@ -200,7 +206,41 @@ fun RideScreen(code: String) {
         }
     }
 
-    val actions = remember(context, permissionLauncher) {
+    // "Centre on me" before Convoy knows where you are. The map centres once the fix arrives.
+    val scope = rememberCoroutineScope()
+    fun findMe() = scope.launch {
+        if (!Sys.locationOn(context)) {
+            toast(context, "Your phone's location is off. Turn it on to see yourself on the map.")
+            Sys.openLocationSettings(context)
+            return@launch
+        }
+        val slow = launch { delay(1_000); toast(context, "Finding you…", long = false) }
+        val fix = Sys.currentLocation(context)
+        slow.cancel()
+        when {
+            fix == null -> toast(context, "Couldn't find you yet. Try again in a moment.")
+            Ride.myLocation.value == null -> Ride.myLocation.value = fix
+        }
+    }
+    val locatePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        when {
+            granted.values.any { it } -> findMe() // precise or approximate: either can show you on the map
+            // Turned down just now; Android will ask again next time.
+            context.findActivity()?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_FINE_LOCATION)
+            } == true -> toast(context, "Allow location to see yourself on the map.")
+            // Blocked earlier with "Don't allow": Android no longer shows the prompt, so the tap
+            // used to do nothing at all. Only the app's settings page can turn it back on.
+            else -> {
+                toast(context, "Location is blocked for Convoy. Allow it under Permissions.")
+                Sys.openAppSettings(context)
+            }
+        }
+    }
+
+    val actions = remember(context, permissionLauncher, locatePermission) {
         object : RideActions {
             override fun startRide() {
                 val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -232,6 +272,12 @@ fun RideScreen(code: String) {
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
             override fun openAppSettings() = Sys.openAppSettings(context)
+            override fun locateMe() {
+                if (Sys.hasAnyLocation(context)) findMe()
+                else locatePermission.launch(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                )
+            }
             override fun newSearch() = SearchSession(
                 google = GoogleSearch.client?.let(::GooglePlacesSource),
                 fallback = PhotonSource(),
@@ -298,6 +344,14 @@ fun RideContent(
     BackHandler(enabled = page != RidePage.MAP) { page = RidePage.MAP }
 
     val me = state.me
+    // Tapped "Centre on me" before your location was known: centre as soon as it is.
+    var centreWhenFound by remember { mutableStateOf(false) }
+    LaunchedEffect(me, centreWhenFound) {
+        if (centreWhenFound && me != null) {
+            mapHandle.focus(me.lat, me.lng)
+            centreWhenFound = false
+        }
+    }
     val now = state.now
     val ids = state.riders.keys.sorted()
     val friends = state.riders.values.filter { it.uid != state.myId }.sortedBy { it.name }
@@ -402,7 +456,13 @@ fun RideContent(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
-                    RoundButton(Ic.myLocation, "Centre on me", "center_me") { me?.let { mapHandle.focus(it.lat, it.lng) } }
+                    RoundButton(Ic.myLocation, "Centre on me", "center_me") {
+                        if (me != null) mapHandle.focus(me.lat, me.lng)
+                        else {
+                            centreWhenFound = true
+                            actions.locateMe()
+                        }
+                    }
                 }
             }
             // Only the panel counts as covering the map: the round buttons above it are small and on the
@@ -494,6 +554,15 @@ private fun shareCode(context: Context, code: String) {
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, "Join my Convoy ride group. Code: $code")
     context.startActivity(Intent.createChooser(send, "Share group code"))
+}
+
+private fun toast(context: Context, text: String, long: Boolean = true) =
+    Toast.makeText(context, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 // --- top ---

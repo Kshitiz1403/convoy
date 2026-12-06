@@ -7,11 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -109,16 +111,36 @@ object Sys {
         context, Manifest.permission.ACCESS_FINE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
 
-    /** Where the phone is now: the cached fix if there is one, else a fresh one. Null without permission. */
+    /** Precise or approximate: either is enough to show you on the map (a ride needs precise). */
+    fun hasAnyLocation(context: Context) = hasFineLocation(context) || ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
+    /** The phone's own Location switch (quick settings), separate from Convoy's permission. */
+    fun locationOn(context: Context) =
+        LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java))
+
+    fun openLocationSettings(context: Context) {
+        bestEffort { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+    }
+
+    /**
+     * Where the phone is now: the phone's cached fix if it's recent, else a fresh one (a few seconds).
+     * An old cached fix is only the last resort: it can be from hours ago, somewhere else entirely.
+     * Null without permission.
+     */
     @SuppressLint("MissingPermission") // checked first
     suspend fun currentLocation(context: Context): Location? {
-        if (!hasFineLocation(context)) return null
+        if (!hasAnyLocation(context)) return null
         val client = LocationServices.getFusedLocationProviderClient(context)
-        return runCatching { client.lastLocation.await() }.getOrNull()
-            ?: runCatching {
-                client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token).await()
-            }.getOrNull()
+        val cached = runCatching { client.lastLocation.await() }.getOrNull()
+        if (cached != null && System.currentTimeMillis() - cached.time < CACHED_FIX_MAX_AGE_MS) return cached
+        return runCatching {
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token).await()
+        }.getOrNull() ?: cached
     }
+
+    private const val CACHED_FIX_MAX_AGE_MS = 2 * 60_000L
 
     fun batteryUnrestricted(context: Context) =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
