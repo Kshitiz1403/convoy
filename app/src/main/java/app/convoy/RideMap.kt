@@ -103,12 +103,22 @@ class MapHandle {
     private var owner: Any? = null
     private var focusImpl: ((lat: Double, lng: Double, zoom: Double) -> Unit)? = null
     private var fitImpl: ((List<MapPoint>) -> Unit)? = null
+    private var centerImpl: (() -> Fix?)? = null
 
-    fun attach(owner: Any, focus: (Double, Double, Double) -> Unit, fit: (List<MapPoint>) -> Unit) {
+    fun attach(
+        owner: Any,
+        focus: (Double, Double, Double) -> Unit,
+        fit: (List<MapPoint>) -> Unit,
+        center: () -> Fix?,
+    ) {
         this.owner = owner
         focusImpl = focus
         fitImpl = fit
+        centerImpl = center
     }
+
+    /** The middle of what the map shows, if it's zoomed in enough to mean "around here". */
+    fun center(): Fix? = centerImpl?.invoke()
 
     /** Only detaches if [owner] is still the attached map, so a map being swapped out can't clear its replacement. */
     fun detach(owner: Any) {
@@ -116,6 +126,7 @@ class MapHandle {
         this.owner = null
         focusImpl = null
         fitImpl = null
+        centerImpl = null
     }
 
     fun focus(lat: Double, lng: Double, zoom: Double = 15.0) {

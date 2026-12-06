@@ -45,13 +45,25 @@ object Nav {
  * Fine for a handful of users; it's a shared public service, so don't hammer it.
  */
 object PlaceSearch {
+    /** Matches beyond this are dropped when there are closer ones: rides don't cross continents. */
+    const val REACH_KM = 2_500.0
+
+    /** Places matching [query], nearest to [near] first. Without [near], results are global. */
     suspend fun search(query: String, near: Fix?): List<Place> = withContext(Dispatchers.IO) {
         val url = buildString {
-            append("https://photon.komoot.io/api/?limit=8&lang=en&q=")
+            append("https://photon.komoot.io/api/?limit=12&lang=en&q=")
             append(URLEncoder.encode(query, "UTF-8"))
-            if (near != null) append("&lat=${near.lat}&lon=${near.lng}")
+            // Lower bias scale = proximity counts for more against how well-known a place is.
+            if (near != null) append("&lat=${near.lat}&lon=${near.lng}&location_bias_scale=0.1")
         }
-        parse(httpGet(url))
+        withinReach(parse(httpGet(url)), near)
+    }
+
+    /** Drops matches on the far side of the world when there are matches within riding range. */
+    fun withinReach(results: List<Place>, near: Fix?, max: Int = 8): List<Place> {
+        if (near == null) return results.take(max)
+        val close = results.filter { Geo.distanceM(near.lat, near.lng, it.lat, it.lng) <= REACH_KM * 1000 }
+        return close.ifEmpty { results }.take(max)
     }
 
     /** A readable name for a dropped pin, or null if lookup fails. */
@@ -66,8 +78,10 @@ object PlaceSearch {
             val f = features.getJSONObject(i)
             val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
             val p = f.getJSONObject("properties")
+            // Name, then neighbourhood (tells branches of a chain apart), then city and state.
             val label = listOf(
                 p.optString("name").ifBlank { p.optString("street") },
+                p.optString("district").ifBlank { p.optString("locality") },
                 p.optString("city").ifBlank { p.optString("county") },
                 p.optString("state"),
             ).filter { it.isNotBlank() }.distinct().joinToString(", ")
@@ -79,7 +93,7 @@ object PlaceSearch {
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 10_000
-        c.setRequestProperty("User-Agent", "Convoy-Android/0.1")
+        c.setRequestProperty("User-Agent", "Convoy-Android/${BuildConfig.VERSION_NAME}")
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
@@ -102,7 +116,7 @@ object Sys {
         val client = LocationServices.getFusedLocationProviderClient(context)
         return runCatching { client.lastLocation.await() }.getOrNull()
             ?: runCatching {
-                client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
+                client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token).await()
             }.getOrNull()
     }
 

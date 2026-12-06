@@ -1,7 +1,6 @@
 package app.convoy
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +105,9 @@ fun GoogleRideMap(
                 val edge = with(density) { 48.dp.roundToPx() }
                 scope.launch { camera.animateSafely(CameraUpdateFactory.newLatLngBounds(bounds, edge)) }
             },
+            center = {
+                camera.position.takeIf { it.zoom >= 6f }?.target?.let { Fix(it.latitude, it.longitude) }
+            },
         )
         onDispose { handle.detach(camera) }
     }
@@ -120,7 +122,7 @@ fun GoogleRideMap(
     // Dark map at night: a JSON style works with both Google renderers (the built-in dark scheme
     // needs the latest one, which older phones and emulators may not load). Free: no map ID involved.
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDarkTheme.current
     val nightStyle = remember(dark) { if (dark) MapStyleOptions.loadRawResourceStyle(context, R.raw.map_night) else null }
 
     GoogleMap(

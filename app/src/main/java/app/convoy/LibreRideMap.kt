@@ -37,6 +37,7 @@ import org.maplibre.geojson.Point
 
 /** Free OpenStreetMap vector tiles, no API key: https://openfreemap.org */
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 private const val SRC_RIDERS = "riders"
 private const val SRC_PLACES = "places"
 
@@ -57,6 +58,7 @@ fun LibreRideMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val initialCamera = remember { InitialCamera() }
+    val dark = LocalDarkTheme.current
     val longPress by rememberUpdatedState(onLongPress)
     val currentPadding by rememberUpdatedState(padding)
 
@@ -88,34 +90,43 @@ fun LibreRideMap(
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isLogoEnabled = false
             m.addOnMapLongClickListener { p -> longPress(p.latitude, p.longitude); true }
-            m.setStyle(Style.Builder().fromUri(STYLE_URL)) { loaded ->
-                addLayers(loaded)
-                handle.attach(
-                    owner = mapView,
-                    focus = { lat, lng, zoom ->
-                        m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), zoom), 600)
-                    },
-                    fit = { points ->
-                        val bounds = LatLngBounds.Builder()
-                            .apply { points.forEach { include(LatLng(it.lat, it.lng)) } }
-                            .build()
-                        val px = { dp: Dp -> with(density) { dp.roundToPx() } }
-                        val edge = px(40.dp)
-                        m.animateCamera(
-                            CameraUpdateFactory.newLatLngBounds(
-                                bounds,
-                                edge,
-                                px(currentPadding.calculateTopPadding()) + edge,
-                                edge,
-                                px(currentPadding.calculateBottomPadding()) + edge,
-                            ),
-                            600,
-                        )
-                    },
-                )
-                map = m
-                style = loaded
-            }
+            handle.attach(
+                owner = mapView,
+                focus = { lat, lng, zoom ->
+                    m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), zoom), 600)
+                },
+                fit = { points ->
+                    val bounds = LatLngBounds.Builder()
+                        .apply { points.forEach { include(LatLng(it.lat, it.lng)) } }
+                        .build()
+                    val px = { dp: Dp -> with(density) { dp.roundToPx() } }
+                    val edge = px(40.dp)
+                    m.animateCamera(
+                        CameraUpdateFactory.newLatLngBounds(
+                            bounds,
+                            edge,
+                            px(currentPadding.calculateTopPadding()) + edge,
+                            edge,
+                            px(currentPadding.calculateBottomPadding()) + edge,
+                        ),
+                        600,
+                    )
+                },
+                center = {
+                    m.cameraPosition.takeIf { it.zoom >= 6.0 }?.target?.let { Fix(it.latitude, it.longitude) }
+                },
+            )
+            map = m
+        }
+    }
+
+    // Light or dark tiles to match the app; reloading the style drops our layers, so re-add them.
+    LaunchedEffect(map, dark) {
+        val m = map ?: return@LaunchedEffect
+        style = null
+        m.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE_URL else STYLE_URL)) { loaded ->
+            addLayers(loaded)
+            style = loaded
         }
     }
 

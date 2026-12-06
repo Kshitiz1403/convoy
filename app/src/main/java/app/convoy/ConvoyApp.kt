@@ -21,6 +21,7 @@ class ConvoyApp : Application() {
         MapLibre.getInstance(this)
         Ride.init(this)
         MapChoice.init(Ride.prefs)
+        ThemeChoice.init(Ride.prefs)
         if (MapChoice.googleAvailable) {
             // The latest Google Maps renderer is needed for the dark map; falls back to legacy if unavailable.
             MapsInitializer.initialize(this, MapsInitializer.Renderer.LATEST) { Diag.log("maps renderer: $it") }
