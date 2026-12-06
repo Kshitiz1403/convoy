@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -62,8 +63,14 @@ private val LIGHT_SCRIM = AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF)
 private val DARK_SCRIM = AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** From the Join button on a ride invite: start riding as soon as the app opens. */
+        const val ACTION_JOIN_RIDE = "app.convoy.action.JOIN_RIDE"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleJoin(intent)
         enableEdgeToEdge()
         setContent {
             val mode by ThemeChoice.mode.collectAsStateWithLifecycle()
@@ -81,6 +88,19 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { AppRoot() }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleJoin(intent)
+    }
+
+    private fun handleJoin(intent: Intent?) {
+        if (intent?.action != ACTION_JOIN_RIDE) return
+        Notifs.clearInvite(this)
+        // The ride screen picks this up and starts the ride through the same path as Start ride,
+        // so a friend who has never ridden still gets the location permission prompt.
+        Ride.joinRequested.value = true
     }
 }
 

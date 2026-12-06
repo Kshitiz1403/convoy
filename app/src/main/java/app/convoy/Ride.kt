@@ -12,6 +12,7 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.Query
 import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,8 @@ object Ride {
     val myLocation = MutableStateFlow<Location?>(null)
     /** Written by the ride service. */
     val rideActive = MutableStateFlow(false)
+    /** Set when the rider tapped Join on an invite; the ride screen starts the ride (asking for permissions if needed). */
+    val joinRequested = MutableStateFlow(false)
 
     /** Halt ids the service has already reacted to; outlives service restarts within the process. */
     val handledHalts = mutableSetOf<String>()
@@ -161,6 +164,9 @@ object Ride {
         val me = _uid.value
         val g = groupRef()
         if (me != null && g != null) g.child("riders/$me").removeValue()
+        prefs.groupCode?.let { code ->
+            bestEffort { FirebaseMessaging.getInstance().unsubscribeFromTopic(RideInvites.topic(code)) }
+        }
         detach()
         prefs.groupCode = null
         _groupCode.value = null
@@ -217,6 +223,14 @@ object Ride {
         )
     }
 
+    /** Tells the group a ride has started; the Cloud Function turns this into invites. */
+    fun announceRide() {
+        val me = _uid.value ?: return
+        groupRef()?.child("ride")?.setValue(
+            mapOf("startedAt" to ServerValue.TIMESTAMP, "by" to me, "name" to prefs.name)
+        )
+    }
+
     fun cancelHalt(id: String) {
         groupRef()?.child("events/$id/cancelled")?.setValue(true)
     }
@@ -268,6 +282,8 @@ object Ride {
                 (event.key ?: "") to event.children.associate { (it.key ?: "") to (it.num("") ?: 0L).toLong() }
             }
         }
+        // Ride invites for this group arrive on its topic (idempotent, so fine on every app start).
+        bestEffort { FirebaseMessaging.getInstance().subscribeToTopic(RideInvites.topic(code)) }
         Log.i(TAG, "attached to group $code as $me")
     }
 

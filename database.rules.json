@@ -20,6 +20,10 @@
         "regroup": {
           ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
         },
+        "ride": {
+          ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && newData.child('by').val() === auth.uid",
+          ".validate": "newData.hasChildren(['startedAt', 'by', 'name'])"
+        },
         "events": {
           ".indexOn": ["ts"],
           "$id": {

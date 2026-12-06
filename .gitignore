@@ -8,3 +8,6 @@ captures/
 *.apk
 # Firebase client config: not a secret, but no reason to publish it either
 app/google-services.json
+functions/node_modules/
+.firebase/
+firebase-debug.log
