@@ -3,7 +3,10 @@ package app.convoy
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -46,7 +49,41 @@ object AppVisibility {
 object Notifs {
     const val CH_RIDE = "ride"
     const val CH_ALERTS = "alerts"
+    const val CH_INVITES = "invites"
     const val RIDE_ID = 1
+    /** One invite at a time: a newer one replaces it. */
+    const val INVITE_ID = 2
+
+    /** "Kshitiz started a ride · Join". Join opens Convoy and starts your ride. */
+    fun showInvite(context: Context, invite: Invite) {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val join = PendingIntent.getActivity(
+            context, 10,
+            Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_JOIN_RIDE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            flags,
+        )
+        val open = PendingIntent.getActivity(context, 11, Intent(context, MainActivity::class.java), flags)
+        val n = NotificationCompat.Builder(context, CH_INVITES)
+            .setSmallIcon(R.drawable.ic_stat_convoy)
+            .setContentTitle("${invite.name} started a ride")
+            .setContentText("Join to share your location and get halt calls.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(R.drawable.ic_play_arrow, "Join", join)
+            .setTimeoutAfter(RideInvites.MAX_AGE_MS)
+            .build()
+        try {
+            context.getSystemService(NotificationManager::class.java).notify(INVITE_ID, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: nothing to show.
+        }
+    }
+
+    fun clearInvite(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(INVITE_ID)
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -61,6 +98,11 @@ object Notifs {
                 // Convoy plays its own alarm tone and speech, so the notification itself stays quiet.
                 setSound(null, null)
                 enableVibration(false)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_INVITES, "Ride invites", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "When a friend starts a ride, with a button to join them"
             }
         )
     }

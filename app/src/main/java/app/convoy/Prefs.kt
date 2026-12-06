@@ -36,6 +36,10 @@ class Prefs(context: Context) {
         get() = sp.getString("theme", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         set(v) = sp.edit().putString("theme", v).apply()
 
+    var askedNotifications: Boolean
+        get() = sp.getBoolean("askedNotifications", false)
+        set(v) = sp.edit().putBoolean("askedNotifications", v).apply()
+
     var askedBattery: Boolean
         get() = sp.getBoolean("askedBattery", false)
         set(v) = sp.edit().putBoolean("askedBattery", v).apply()

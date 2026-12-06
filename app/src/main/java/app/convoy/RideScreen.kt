@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -284,6 +286,26 @@ fun RideScreen(code: String) {
                 onGoogleFailed = { Diag.error("Google place search failed; using OpenStreetMap for this search", it) },
             )
             override suspend fun placeName(lat: Double, lng: Double) = PlaceSearch.reverse(lat, lng)
+        }
+    }
+
+    // Tapped Join on a ride invite: start the ride the same way the Start button does.
+    val joinRequested by Ride.joinRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(joinRequested) {
+        if (joinRequested) {
+            Ride.joinRequested.value = false
+            if (!Ride.rideActive.value) actions.startRide()
+        }
+    }
+
+    // Invites are notifications. A friend who has never started a ride hasn't been asked yet.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !Ride.prefs.askedNotifications && !Ride.joinRequested.value &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Ride.prefs.askedNotifications = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 

@@ -90,7 +90,7 @@ class RideService : Service() {
             }
             ACTION_HALT -> if (running) Ride.sendHalt(Reason.HALT)
             // ACTION_START, or a null intent when Android restarts us after killing the process.
-            else -> if (!beginRide()) {
+            else -> if (!beginRide(userStarted = intent?.action == ACTION_START)) {
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -103,7 +103,8 @@ class RideService : Service() {
         super.onDestroy()
     }
 
-    private fun beginRide(): Boolean {
+    /** [userStarted]: the rider tapped Start or Join (not Android restarting the service). */
+    private fun beginRide(userStarted: Boolean): Boolean {
         if (running) return true
         // startForegroundService() obliges us to call startForeground() promptly, even if we then bail.
         try {
@@ -124,7 +125,13 @@ class RideService : Service() {
         val e = AlertEngine(startedAt = Ride.now(), handledHalts = Ride.handledHalts)
         engine = e
         Ride.rideActive.value = true
+        // First one out invites the rest (the Cloud Function pushes it to their phones).
+        if (userStarted && RideInvites.shouldAnnounce(Ride.riders.value, Ride.uid.value, Ride.now())) {
+            Ride.announceRide()
+            Diag.log("ride invite sent to the group")
+        }
         Ride.setRiding(true)
+        Notifs.clearInvite(this) // riding now: any invite is answered
         requestLocationUpdates()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Convoy:ride")
