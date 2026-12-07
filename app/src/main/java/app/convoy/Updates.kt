@@ -13,12 +13,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-/** A newer Convoy published on GitHub. */
-data class Release(val version: String, val notes: List<String>, val apkUrl: String, val apkBytes: Long)
+/** What one version added: the headlines of its release notes. */
+data class VersionNotes(val version: String, val headlines: List<String>)
+
+/**
+ * A newer Convoy published on GitHub. [changes]: what's new in it and in every version skipped since the
+ * installed one, newest first (updating from 0.9.0 to 0.11.0 also lists what 0.10.0 added).
+ */
+data class Release(val version: String, val changes: List<VersionNotes>, val apkUrl: String, val apkBytes: Long)
 
 sealed interface UpdateState {
     /** Not checked yet. */
@@ -41,8 +48,8 @@ sealed interface UpdateState {
  * app, so nobody else's build can replace it.
  */
 object Updates {
-    /** The newest published release; drafts and pre-releases are left out. The repo is public, so no token. */
-    private const val LATEST = "https://api.github.com/repos/Kshitiz1403/convoy/releases/latest"
+    /** Recent releases, newest first, with their notes. The repo is public, so no token. */
+    private const val RELEASES = "https://api.github.com/repos/Kshitiz1403/convoy/releases?per_page=30"
     private const val DIR = "updates"
     private const val RECHECK_MS = 60 * 60_000L
     private const val RETRY_MS = 60_000L
@@ -71,9 +78,10 @@ object Updates {
         val app = context.applicationContext
         scope.launch {
             _state.value = try {
-                val latest = LatestRelease.from(JSONObject(Http.get(LATEST, mapOf("Accept" to "application/vnd.github+json"))))
-                if (latest != null && Version.isNewer(latest.version, BuildConfig.VERSION_NAME)) {
-                    UpdateState.Available(latest)
+                val list = JSONArray(Http.get(RELEASES, mapOf("Accept" to "application/vnd.github+json")))
+                val newer = Releases.newerThan(list, BuildConfig.VERSION_NAME)
+                if (newer != null) {
+                    UpdateState.Available(newer)
                 } else {
                     File(app.cacheDir, DIR).deleteRecursively() // an installed update's APK
                     UpdateState.UpToDate
@@ -167,20 +175,34 @@ object Updates {
     private class UpdateProblem(message: String) : IOException(message)
 }
 
-/** Reads GitHub's "latest release" answer. */
-object LatestRelease {
-    /** The release, or null if it has no APK attached. */
-    fun from(json: JSONObject): Release? {
-        val version = json.optString("tag_name").removePrefix("v").ifBlank { return null }
-        val assets = json.optJSONArray("assets") ?: return null
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) } ?: return null
+/** Reads GitHub's list of releases. */
+object Releases {
+    /**
+     * The newest release (with an APK) that's newer than [current], carrying what's new in it and in every
+     * version between, newest first. Null if there's nothing newer. Drafts and pre-releases never count.
+     */
+    fun newerThan(list: JSONArray, current: String): Release? {
+        val newer = (0 until list.length()).map { list.getJSONObject(it) }
+            .filter { !it.optBoolean("draft") && !it.optBoolean("prerelease") }
+            .mapNotNull { r -> r.optString("tag_name").removePrefix("v").takeIf { Version.isNewer(it, current) }?.let { it to r } }
+            .sortedWith { a, b -> Version.compare(b.first, a.first) }
+        val (version, release) = newer.firstOrNull { apkOf(it.second) != null } ?: return null
+        val apk = apkOf(release)!!
         return Release(
             version = version,
-            notes = notes(json.optString("body")),
+            // A version newer than the one offered (no APK yet) isn't what's being installed: leave it out.
+            changes = newer.filterNot { Version.isNewer(it.first, version) }
+                .map { (v, r) -> VersionNotes(v, notes(r.optString("body"))) }
+                .filter { it.headlines.isNotEmpty() },
             apkUrl = apk.getString("browser_download_url"),
             apkBytes = apk.optLong("size"),
         )
+    }
+
+    private fun apkOf(release: JSONObject): JSONObject? {
+        val assets = release.optJSONArray("assets") ?: return null
+        return (0 until assets.length()).map { assets.getJSONObject(it) }
+            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
     }
 
     /** The headline of each point under "What's new" in the release notes ("Better names for dropped pins"). */
@@ -208,14 +230,19 @@ object LatestRelease {
 object Version {
     /** Whether [candidate] ("0.10.0", "v1.2") is later than [current]. A version that isn't plain numbers never is. */
     fun isNewer(candidate: String, current: String): Boolean {
-        val a = numbers(candidate) ?: return false
-        val b = numbers(current) ?: return false
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
+        if (numbers(candidate) == null || numbers(current) == null) return false
+        return compare(candidate, current) > 0
+    }
+
+    /** Orders plain-number versions ("0.9.0" < "0.10.0"); one that isn't plain numbers sorts first. */
+    fun compare(a: String, b: String): Int {
+        val x = numbers(a) ?: return if (numbers(b) == null) 0 else -1
+        val y = numbers(b) ?: return 1
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val c = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
+            if (c != 0) return c
         }
-        return false
+        return 0
     }
 
     private fun numbers(v: String): List<Int>? = v.trim().removePrefix("v").split('.').map { it.toIntOrNull() ?: return null }
