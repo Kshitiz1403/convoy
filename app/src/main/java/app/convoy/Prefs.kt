@@ -46,6 +46,21 @@ class Prefs(context: Context) {
         get() = sp.getFloat("lastRideStrongestG", 0f)
         set(v) = sp.edit().putFloat("lastRideStrongestG", v).apply()
 
+    /** SOS texts (opt-in): share your number with the group, and text an SOS nobody's phone confirms. */
+    var sosTexts: Boolean
+        get() = sp.getBoolean("sosTexts", false)
+        set(v) = sp.edit().putBoolean("sosTexts", v).apply()
+
+    /** Your own number, shared with the group for SOS texts. */
+    var phone: String
+        get() = sp.getString("phone", "") ?: ""
+        set(v) = sp.edit().putString("phone", v).apply()
+
+    /** Extra numbers to text on an SOS that doesn't get through: a [SosContacts] JSON array, kept on this phone. */
+    var sosContacts: String?
+        get() = sp.getString("sosContacts", null)
+        set(v) = sp.edit().putString("sosContacts", v).apply()
+
     var askedNotifications: Boolean
         get() = sp.getBoolean("askedNotifications", false)
         set(v) = sp.edit().putBoolean("askedNotifications", v).apply()

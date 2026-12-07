@@ -172,6 +172,14 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
   with her location. A pothole (jolt, then riding on) or a phone knocked over at a standstill doesn't count.
   The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
+- **SOS by text (opt-in: ⚙️ → SOS texts)**: if an SOS (yours, or from crash detection) hasn't reached any
+  friend's phone after 30 seconds, because there's no data on either side or nobody else is riding, Convoy texts it from your
+  SIM to the friends in the group who turned this on (their number is shared with the group while it's on)
+  and to any extra numbers you added (kept on your phone only). The text says when the SOS was sent and
+  where you are: "*SOS from Asha (Convoy) at 5:38 PM, 7 Dec: needs help. Location: https://maps.google.com/?q=…*".
+  Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes;
+  the time in the text tells the reader how old it is when it finally arrives. Cancelling a texted SOS
+  texts the same people that it's cancelled. Normal SMS charges apply.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
 - **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
@@ -215,7 +223,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -240,6 +248,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
 | `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
+| `SosTexts.kt`, `SmsOutbox.kt` | SOS by text: when an SOS needs texting, what it says and who gets it (pure logic, unit-tested), and sending with retries |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
 | `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |

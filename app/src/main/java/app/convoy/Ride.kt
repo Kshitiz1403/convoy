@@ -32,7 +32,7 @@ import kotlin.random.Random
  *
  * Database layout:
  *   groups/{code}/meta                  {createdAt, createdBy}
- *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding}
+ *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?}
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?, crash?}
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
@@ -192,6 +192,25 @@ object Ride {
         groupRef()?.child("riders/$me/name")?.setValue(name)
     }
 
+    /** Your own number, shared with the group (only while SOS texts are on) so their SOS texts reach you. */
+    fun setPhone(phone: String) {
+        prefs.phone = phone
+        publishPhone()
+    }
+
+    /** SOS texts on or off. Off also takes your number back from the group. */
+    fun setSosTexts(on: Boolean) {
+        prefs.sosTexts = on
+        publishPhone()
+    }
+
+    private fun sharedPhone(): String? = prefs.phone.takeIf { prefs.sosTexts && it.isNotBlank() }
+
+    private fun publishPhone() {
+        val me = _uid.value ?: return
+        groupRef()?.child("riders/$me/phone")?.setValue(sharedPhone())
+    }
+
     fun setBubble(on: Boolean) {
         prefs.bubble = on
         _bubbleEnabled.value = on
@@ -308,7 +327,7 @@ object Ride {
         _groupCode.value = code
         attach(code, me)
         db.getReference("groups/$code/riders/$me")
-            .updateChildren(mapOf("name" to prefs.name, "riding" to rideActive.value))
+            .updateChildren(mapOf("name" to prefs.name, "riding" to rideActive.value, "phone" to sharedPhone()))
     }
 
     private fun attach(code: String, me: String) {
@@ -377,6 +396,7 @@ object Ride {
             ts = s.num("ts")?.toLong() ?: 0L,
             stillSince = s.num("stillSince")?.toLong(),
             riding = s.child("riding").value == true,
+            phone = s.str("phone")?.takeIf { it.isNotBlank() },
         )
     }
 

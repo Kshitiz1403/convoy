@@ -55,6 +55,7 @@ class RideService : Service() {
         private const val ACTION_CRASH_SOS = "app.convoy.action.CRASH_SOS"
         private const val CRASH_COUNTDOWN_S = 30
         private const val CRASH_NOTIFICATION_ID = 7
+        private const val CANCEL_TAG = ":cancelled"
 
         fun start(context: Context) {
             Ride.prefs.rideActive = true
@@ -91,6 +92,12 @@ class RideService : Service() {
     private var crashDetector: CrashDetector? = null
     private var crashOverlay: CrashOverlay? = null
     private var crashCountdown: Job? = null
+
+    // SOS by text: when no friend's phone confirms an SOS in time, text it from this phone's SIM.
+    private var sosFallback: SosFallback? = null
+    private var outbox: SmsOutbox? = null
+    /** Who each texted SOS went to (by SOS id), so a cancellation reaches the same people. */
+    private val textedTo = mutableMapOf<String, List<String>>()
     private val accelListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val (x, y, z) = e.values
@@ -174,6 +181,15 @@ class RideService : Service() {
             .apply { acquire(12 * 60 * 60_000L) }
 
         alerts = Alerts(this)
+        sosFallback = SosFallback(startedAt = Ride.now())
+        outbox = SmsOutbox(
+            this,
+            onAllSent = { tag ->
+                Diag.log("SOS texts sent")
+                alerts?.say(if (tag.endsWith(CANCEL_TAG)) "Texted that your SOS is cancelled." else "Your SOS has been texted.")
+            },
+            onFirstFailure = { alerts?.say("No mobile network. Convoy will keep trying to text your SOS.") },
+        )
         bubble = HaltBubble(this, onHalt = { Ride.sendHalt(Reason.HALT) }, onOpen = ::openApp)
 
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -197,6 +213,11 @@ class RideService : Service() {
         s.launch {
             while (isActive) {
                 perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now()))
+                sosFallback?.let { f ->
+                    for (h in f.due(Ride.halts.value, Ride.acks.value, Ride.uid.value, Ride.now())) textSos(h)
+                    for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)
+                }
+                outbox?.retryDue()
                 crashDetector?.let { d ->
                     d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
@@ -229,6 +250,10 @@ class RideService : Service() {
         bubble = null
         stopCrashDetection()
         endCrashCountdown()
+        outbox?.close()
+        outbox = null
+        sosFallback = null
+        textedTo.clear()
         alerts?.shutdown()
         alerts = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -253,6 +278,48 @@ class RideService : Service() {
                 is AlertAction.Ack -> Ride.ack(action.haltId)
             }
         }
+    }
+
+    // --- SOS by text ---
+
+    /** Nobody has confirmed my SOS: text it, with its time and my location, to the group and my extra numbers. */
+    private fun textSos(h: Halt) {
+        val o = outbox ?: return
+        if (!Ride.prefs.sosTexts) {
+            Diag.log("SOS not confirmed by anyone; SOS texts are off")
+            return
+        }
+        val numbers = SosText.recipients(
+            Ride.riders.value.values, Ride.uid.value, Ride.prefs.phone, SosContacts.parse(Ride.prefs.sosContacts),
+        )
+        when {
+            numbers.isEmpty() -> {
+                Diag.log("SOS not confirmed by anyone, and no numbers to text")
+                alerts?.say("Your SOS hasn't reached anyone yet, and there are no numbers to text it to.")
+            }
+            !o.canSend() -> {
+                Diag.log("SOS not confirmed by anyone, and texting isn't allowed")
+                alerts?.say("Your SOS hasn't reached anyone yet, and Convoy isn't allowed to send texts.")
+            }
+            else -> {
+                val loc = Ride.myLocation.value
+                val body = SosText.message(
+                    Ride.prefs.name, h.crash, sosAt = h.ts,
+                    lat = loc?.latitude ?: h.lat, lng = loc?.longitude ?: h.lng, fixAt = loc?.time ?: h.ts,
+                )
+                textedTo[h.id] = numbers
+                o.send(h.id, numbers, body)
+                Diag.log("SOS not confirmed after ${SosFallback.WAIT_MS / 1000} s: texting ${numbers.size} number(s)")
+                val people = if (numbers.size == 1) "1 person" else "${numbers.size} people"
+                alerts?.confirm("Your SOS hasn't reached anyone's phone yet. Texting it to $people.")
+            }
+        }
+    }
+
+    private fun textSosCancelled(h: Halt) {
+        val numbers = textedTo[h.id] ?: return
+        outbox?.send(h.id + CANCEL_TAG, numbers, SosText.cancelled(Ride.prefs.name, at = Ride.now()))
+        Diag.log("SOS cancelled after texting: telling ${numbers.size} number(s)")
     }
 
     // --- crash detection ---

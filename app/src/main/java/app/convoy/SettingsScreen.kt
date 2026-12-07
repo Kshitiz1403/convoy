@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 /** Settings, as a full page over the map. Name changes are saved when you leave the page. */
@@ -59,12 +60,15 @@ fun SettingsScreen(
     rideActive: Boolean = false,
 ) {
     var name by remember { mutableStateOf(settings.name) }
+    var phone by remember { mutableStateOf(settings.phone) }
+    var newNumber by remember { mutableStateOf("") }
     var confirmLeave by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val signals = LocalSignals.current
 
     fun close() {
         name.trim().takeIf { it.isNotEmpty() && it != settings.name }?.let(actions::setName)
+        phone.trim().takeIf { it != settings.phone }?.let(actions::setPhone)
         onBack()
     }
     BackHandler { close() }
@@ -176,6 +180,71 @@ fun SettingsScreen(
                     Ic.settings, "Phone maker settings", "Autostart and battery options on Xiaomi, Oppo, Vivo…",
                     onClick = actions::openAppSettings,
                 )
+
+                Section("SOS texts")
+                SwitchRow_(
+                    Ic.person, "Text an SOS that doesn't get through",
+                    "If an SOS (yours, or from crash detection) hasn't reached any friend's phone in 30 seconds, Convoy texts it " +
+                        "from your SIM with the time and your location. Normal SMS charges apply.",
+                    settings.sosTexts, actions::setSosTexts,
+                )
+                if (settings.sosTexts) {
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it.take(20) },
+                        label = { Text("Your number") },
+                        supportingText = { Text("Shared with your group so their SOS texts reach you. Anyone with the group code can see it.") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("my_phone"),
+                    )
+                    Row_(
+                        Ic.regroup, "Friends in the group",
+                        if (settings.friendsWithNumbers.isEmpty()) "None have added their number yet"
+                        else "Texted: ${settings.friendsWithNumbers.joinToString(", ")}",
+                    )
+                    for (c in settings.sosContacts) {
+                        Row_(
+                            Ic.person, c.name.ifBlank { c.number }, if (c.name.isBlank()) "Also texted" else "${c.number} · also texted",
+                            trailing = {
+                                IconButton(onClick = { actions.removeSosContact(c) }, modifier = Modifier.testTag("sos_remove")) {
+                                    Icon(painterResource(Ic.close), "Remove")
+                                }
+                            },
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = newNumber,
+                            onValueChange = { newNumber = it.take(20) },
+                            label = { Text("Also text (family, anyone)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.weight(1f).testTag("sos_new_number"),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                actions.addSosContact(SosContact("", newNumber.trim()))
+                                newNumber = ""
+                            },
+                            enabled = newNumber.count { it.isDigit() } >= 3,
+                            modifier = Modifier.testTag("sos_add"),
+                        ) { Text("Add") }
+                    }
+                    TextButton(onClick = actions::pickSosContact, modifier = Modifier.padding(start = 8.dp).testTag("sos_pick")) {
+                        Icon(painterResource(Ic.person), null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pick from contacts")
+                    }
+                    if (!settings.canSendSms) {
+                        Row_(
+                            Ic.layers, "Needs permission", "Allow Convoy to send texts",
+                            iconTint = colors.error,
+                            trailing = { FilledTonalButton(onClick = actions::allowSms, modifier = Modifier.testTag("allow_sms")) { Text("Allow") } },
+                        )
+                    }
+                }
 
                 Section("Group")
                 Row_(

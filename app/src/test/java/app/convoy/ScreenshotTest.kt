@@ -128,6 +128,15 @@ class ScreenshotTest {
     @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
     @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
     @Test fun switchGroup() = ride("15_switch_group", Fake.riding.copy(linkedCode = "P4WN8Q"))
+    // Taller than a phone, to show the SOS texts part of Settings without scrolling.
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    @Test fun sosTexts() = ride(
+        "08d_settings_sos_texts", page = RidePage.SETTINGS,
+        settings = Fake.settings.copy(
+            sosTexts = true, phone = "+91 98765 00001", friendsWithNumbers = listOf("Meera", "Ravi"),
+            sosContacts = listOf(SosContact("Mum", "+91 99999 11111")), canSendSms = false,
+        ),
+    )
     @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
     @Test fun crashHaltReceived() = ride(
         "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),

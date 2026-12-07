@@ -15,6 +15,8 @@ data class Rider(
     val stillSince: Long?,
     /** True while they have a ride running. */
     val riding: Boolean,
+    /** Their own number, if they added it, so SOS texts can reach them. */
+    val phone: String? = null,
 )
 
 data class Place(

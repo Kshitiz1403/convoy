@@ -36,6 +36,12 @@ internal open class NoActions : RideActions {
     override fun setCrashDetection(on: Boolean) {}
     override fun crashOk() {}
     override fun crashSosNow() {}
+    override fun setSosTexts(on: Boolean) {}
+    override fun setPhone(phone: String) {}
+    override fun addSosContact(contact: SosContact) {}
+    override fun removeSosContact(contact: SosContact) {}
+    override fun pickSosContact() {}
+    override fun allowSms() {}
     override fun chooseMap(provider: MapProvider) {}
     override fun setTheme(mode: ThemeMode) {}
     override fun openOverlaySettings() {}

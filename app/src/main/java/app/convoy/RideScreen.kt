@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -113,6 +114,12 @@ data class SettingsUiState(
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
     val crashThresholdG: Double = CrashDetector.DEFAULT_IMPACT_G,
+    /** SOS texts: my own number (shared with the group), my extra numbers, friends who added theirs. */
+    val sosTexts: Boolean = false,
+    val phone: String = "",
+    val sosContacts: List<SosContact> = emptyList(),
+    val friendsWithNumbers: List<String> = emptyList(),
+    val canSendSms: Boolean = true,
 )
 
 /** Everything the ride screen can ask for. */
@@ -132,6 +139,16 @@ interface RideActions {
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
     fun setCrashDetection(on: Boolean)
+    /** SOS texts on or off (opt-in). */
+    fun setSosTexts(on: Boolean)
+    /** Your own number, for friends' SOS texts. */
+    fun setPhone(phone: String)
+    fun addSosContact(contact: SosContact)
+    fun removeSosContact(contact: SosContact)
+    /** Pick an extra SOS number from the phone's contacts. */
+    fun pickSosContact()
+    /** Ask Android to let Convoy send texts. */
+    fun allowSms()
     /** "I'm OK" during a crash countdown. */
     fun crashOk()
     /** Send the crash SOS now instead of waiting out the countdown. */
@@ -216,6 +233,29 @@ fun RideScreen(code: String) {
     val calls by Ride.calls.collectAsStateWithLifecycle()
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
+
+    // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
+    var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
+    var sosContacts by remember { mutableStateOf(SosContacts.parse(Ride.prefs.sosContacts)) }
+    fun saveSosContacts(list: List<SosContact>) {
+        sosContacts = list
+        Ride.prefs.sosContacts = SosContacts.toJson(list)
+    }
+    fun canSms() = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+    var smsAllowed by remember { mutableStateOf(canSms()) }
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { smsAllowed = it }
+    LaunchedEffect(resumes) { smsAllowed = canSms() } // e.g. allowed in Android's settings meanwhile
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        val picked = runCatching {
+            context.contentResolver.query(uri, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use { c ->
+                if (c.moveToFirst()) SosContact(c.getString(0) ?: "", c.getString(1) ?: "") else null
+            }
+        }.getOrNull()
+        if (picked != null && picked.number.isNotBlank() &&
+            sosContacts.none { SosText.clean(it.number) == SosText.clean(picked.number) }
+        ) saveSosContacts(sosContacts + picked)
+    }
     val crashThresholdG = remember {
         context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             ?.let { CrashDetector.thresholdFor(it.maximumRange) } ?: CrashDetector.DEFAULT_IMPACT_G
@@ -318,6 +358,24 @@ fun RideScreen(code: String) {
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
+            override fun setSosTexts(on: Boolean) {
+                sosTexts = on
+                Ride.setSosTexts(on)
+                if (on && !smsAllowed) smsPermission.launch(Manifest.permission.SEND_SMS)
+            }
+            override fun setPhone(phone: String) {
+                Ride.setPhone(phone)
+                if (phone.isNotBlank() && !smsAllowed) smsPermission.launch(Manifest.permission.SEND_SMS)
+            }
+            override fun addSosContact(contact: SosContact) {
+                if (sosContacts.none { SosText.clean(it.number) == SosText.clean(contact.number) }) saveSosContacts(sosContacts + contact)
+                if (!smsAllowed) smsPermission.launch(Manifest.permission.SEND_SMS)
+            }
+            override fun removeSosContact(contact: SosContact) = saveSosContacts(sosContacts - contact)
+            override fun pickSosContact() {
+                bestEffort { contactPicker.launch(Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE)) }
+            }
+            override fun allowSms() = smsPermission.launch(Manifest.permission.SEND_SMS)
             override fun crashOk() = RideService.crashOk(context)
             override fun crashSosNow() = RideService.crashSosNow(context)
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
@@ -392,6 +450,9 @@ fun RideScreen(code: String) {
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
+            sosTexts = sosTexts,
+            phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
+            friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, padding, onLongPress, onTap ->
