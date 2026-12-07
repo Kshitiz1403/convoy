@@ -19,6 +19,12 @@
         tools:ignore="BatteryLife" />
     <!-- In-app updates: hands a newer Convoy from GitHub Releases to Android's installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- SOS by text: when an SOS reaches no friend's phone, it's texted from this phone's SIM -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- ...but Convoy still installs on a phone without a SIM slot -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <application
         android:name=".ConvoyApp"
