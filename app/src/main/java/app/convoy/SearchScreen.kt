@@ -2,7 +2,7 @@ package app.convoy
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +34,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +82,14 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
 
+    // Places picked before: all of them before typing, then the ones whose name matches. Free and instant.
+    var historyChanged by remember { mutableIntStateOf(0) }
+    val recents = remember(query, historyChanged) {
+        if (query.isBlank()) session.history.all() else session.history.matching(query)
+    }
+    // A result that's already in the recents above it is left out.
+    val shownResults = results.filterNot { s -> recents.any { it.place.label.equals(s.label, ignoreCase = true) } }
+
     BackHandler(onBack = onBack)
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -110,16 +120,21 @@ fun SearchScreen(
         }
     }
 
+    fun picked(place: Place, fromGoogle: Boolean) {
+        session.history.add(place, fromGoogle)
+        onPick(place)
+    }
+
     // Google suggestions only have coordinates once picked: one more (cheap) request.
     fun pick(s: Suggestion) {
-        s.place?.let { onPick(it); return }
+        s.place?.let { picked(it, s.fromGoogle); return }
         if (busy) return
         busy = true
         message = null
         scope.launch {
             try {
                 val place = session.resolve(s)
-                if (place != null) onPick(place) else message = "Couldn't find where \"${s.title}\" is. Try another result."
+                if (place != null) picked(place, s.fromGoogle) else message = "Couldn't find where \"${s.title}\" is. Try another result."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -167,11 +182,50 @@ fun SearchScreen(
             message?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
             }
-            if (results.isEmpty() && message == null && !busy && near != null) {
+            if (results.isEmpty() && recents.isEmpty() && message == null && !busy && near != null) {
                 Hint(Ic.pin, "Places near you come first. You can also long-press anywhere on the map to drop a pin.")
             }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(results, key = { it.id }) { s ->
+                if (recents.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Recent",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+                itemsIndexed(recents, key = { _, r -> "recent ${r.place.label} ${r.place.lat},${r.place.lng}" }) { i, r ->
+                    ListItem(
+                        onClick = {
+                            session.history.pickedAgain(r)
+                            onPick(r.place)
+                        },
+                        supportingContent = {
+                            val distance = near?.let { Geo.shortDistance(Geo.distanceM(it.lat, it.lng, r.place.lat, r.place.lng)) }
+                            Text(
+                                listOfNotNull(r.subtitle.ifBlank { null }, distance).joinToString(" · "),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingContent = { Icon(painterResource(Ic.history), null, tint = colors.onSurfaceVariant) },
+                        trailingContent = {
+                            IconButton(
+                                onClick = {
+                                    session.history.forget(r)
+                                    historyChanged++
+                                },
+                                modifier = Modifier.testTag("forget_$i"),
+                            ) { Icon(painterResource(Ic.close), "Remove from recent", tint = colors.onSurfaceVariant) }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.testTag("recent_$i"),
+                    ) { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    HorizontalDivider(Modifier.padding(start = 56.dp))
+                }
+                items(shownResults, key = { it.id }) { s ->
                     ListItem(
                         onClick = { pick(s) },
                         supportingContent = {
@@ -187,16 +241,23 @@ fun SearchScreen(
                     ) { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     HorizontalDivider(Modifier.padding(start = 56.dp))
                 }
-                if (results.isNotEmpty()) item { Attribution(google = results.any { it.fromGoogle }) }
+                if (shownResults.isNotEmpty() || recents.isNotEmpty()) {
+                    item {
+                        Attribution(
+                            google = shownResults.any { it.fromGoogle } || recents.any { it.fromGoogle },
+                            osm = shownResults.any { !it.fromGoogle } || recents.any { !it.fromGoogle },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** Both services require credit where their results are shown. */
+/** Both services require credit where their results are shown (recents included). */
 @Composable
-private fun Attribution(google: Boolean) {
-    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
+private fun Attribution(google: Boolean, osm: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (google) {
             Image(
                 painterResource(
@@ -206,7 +267,8 @@ private fun Attribution(google: Boolean) {
                 contentDescription = "Results from Google Maps",
                 modifier = Modifier.testTag("google_attribution"),
             )
-        } else {
+        }
+        if (osm) {
             Text(
                 "Results © OpenStreetMap contributors",
                 style = MaterialTheme.typography.labelSmall,

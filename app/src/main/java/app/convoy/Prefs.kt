@@ -43,4 +43,10 @@ class Prefs(context: Context) {
     var askedBattery: Boolean
         get() = sp.getBoolean("askedBattery", false)
         set(v) = sp.edit().putBoolean("askedBattery", v).apply()
+
+    /** Places picked from search, for [SearchHistory]. */
+    val searchHistory = object : SearchHistory.Store {
+        override fun read() = sp.getString("searchHistory", null)
+        override fun write(json: String) = sp.edit().putString("searchHistory", json).apply()
+    }
 }

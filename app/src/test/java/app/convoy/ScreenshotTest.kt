@@ -86,6 +86,25 @@ class ScreenshotTest {
             initialQuery = "lonavala", initialResults = Fake.osmResults, autoFocus = false,
         )
     }
+    @Test fun searchRecents() = shoot("09c_search_recents") {
+        // Before typing: places picked before, newest first, no requests needed.
+        val history = SearchHistory.inMemory().apply {
+            add(Place(18.4537, 73.8020, "Sinhagad Fort, Thoptewadi, Maharashtra"), fromGoogle = true)
+            add(Place(18.5074, 73.8077, "DMart, Karve Nagar, Pune, Maharashtra"), fromGoogle = true)
+            add(Place(18.7546, 73.4062, "Lonavala, Maharashtra, India"), fromGoogle = true)
+        }
+        SearchScreen(
+            near = Fake.me, session = SearchSession(FakeSource(google = true), FakeSource(), history = history),
+            onPick = {}, onBack = {}, autoFocus = false,
+        )
+    }
+    @Test fun searchRecentWhileTyping() = shoot("09d_search_recent_while_typing") {
+        val history = SearchHistory.inMemory().apply { add(Place(18.7546, 73.4062, "Lonavala, Maharashtra, India"), fromGoogle = true) }
+        SearchScreen(
+            near = Fake.me, session = SearchSession(FakeSource(google = true), FakeSource(), history = history),
+            onPick = {}, onBack = {}, initialQuery = "lonavala", initialResults = Fake.googleResults, autoFocus = false,
+        )
+    }
     @Test fun pinDialog() = ride("10_pin_dialog", dialog = RideDialog.Pin(Place(18.75, 73.41, "Highway Food Court, Lonavala")))
     @Test fun placeMenu() = ride("11_place_menu", dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest))
     @Test fun endRide() = ride("12_end_ride", dialog = RideDialog.EndRide)

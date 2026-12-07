@@ -112,6 +112,10 @@ switched off, expired card), the app switches to OpenFreeMap and says so. Anyone
 OpenStreetMap instead and says so. Pin names too: if Google can't name a spot, OpenStreetMap does. On the
 OpenFreeMap map, pin names always come from OpenStreetMap (Google's terms only allow its results on its map).
 
+**Recent places:** places picked from search are listed when the search page opens (and while typing, if
+the name matches). Picking one again sends no request at all. They're kept on the phone only: the latest 12,
+and places that came from Google are forgotten after 30 days, as Google's terms require.
+
 ## 3. Build the APK
 
 Double-click `build.cmd`, or run it from a terminal in this folder:
@@ -190,7 +194,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -222,6 +226,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
+| `SearchHistory.kt` | Recent places picked from search, kept on the phone (Google ones for 30 days) |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
 | `UpdateUi.kt` | The "new version" banner and dialog (the Settings row is in `SettingsScreen.kt`) |
