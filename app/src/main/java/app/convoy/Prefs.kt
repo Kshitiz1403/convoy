@@ -36,6 +36,16 @@ class Prefs(context: Context) {
         get() = sp.getString("theme", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         set(v) = sp.edit().putString("theme", v).apply()
 
+    /** Crash detection (beta): off unless the rider turns it on. */
+    var crashDetection: Boolean
+        get() = sp.getBoolean("crashDetection", false)
+        set(v) = sp.edit().putBoolean("crashDetection", v).apply()
+
+    /** The hardest jolt (in g) crash detection saw on the last ride, for tuning its threshold. */
+    var lastRideStrongestG: Float
+        get() = sp.getFloat("lastRideStrongestG", 0f)
+        set(v) = sp.edit().putFloat("lastRideStrongestG", v).apply()
+
     var askedNotifications: Boolean
         get() = sp.getBoolean("askedNotifications", false)
         set(v) = sp.edit().putBoolean("askedNotifications", v).apply()

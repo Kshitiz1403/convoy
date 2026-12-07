@@ -33,6 +33,9 @@ internal open class NoActions : RideActions {
     override fun setName(name: String) {}
     override fun setTwoWheeler(on: Boolean) {}
     override fun setBubble(on: Boolean) {}
+    override fun setCrashDetection(on: Boolean) {}
+    override fun crashOk() {}
+    override fun crashSosNow() {}
     override fun chooseMap(provider: MapProvider) {}
     override fun setTheme(mode: ThemeMode) {}
     override fun openOverlaySettings() {}

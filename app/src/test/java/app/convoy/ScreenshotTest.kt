@@ -128,6 +128,14 @@ class ScreenshotTest {
     @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
     @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
     @Test fun switchGroup() = ride("15_switch_group", Fake.riding.copy(linkedCode = "P4WN8Q"))
+    @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
+    @Test fun crashHaltReceived() = ride(
+        "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),
+    )
+    @Test fun crashSetting() = ride(
+        "08c_settings_crash_detection", page = RidePage.SETTINGS,
+        settings = Fake.settings.copy(crashDetection = true, strongestJoltG = 3.4, crashThresholdG = 6.0, canOverlay = false),
+    )
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

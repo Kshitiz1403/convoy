@@ -146,6 +146,23 @@ fun SettingsScreen(
                         trailing = { FilledTonalButton(onClick = actions::openOverlaySettings) { Text("Allow") } },
                     )
                 }
+                SwitchRow_(
+                    Ic.of(Reason.SOS), "Crash detection (beta)",
+                    "After a hard jolt at speed and no movement, Convoy counts down 30 seconds out loud, then sends your group an SOS",
+                    settings.crashDetection, actions::setCrashDetection,
+                )
+                if (settings.crashDetection) {
+                    Text(
+                        buildString {
+                            append("A crash here is a jolt of ${"%.1f".format(settings.crashThresholdG)} g or more at 25+ km/h, then 20 seconds without riding on.")
+                            if (settings.strongestJoltG > 0) append(" Strongest jolt on your latest ride: ${"%.1f".format(settings.strongestJoltG)} g.")
+                            if (!settings.canOverlay) append(" Allow Convoy to display over other apps so the countdown shows over Google Maps.")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("crash_detection_info"),
+                    )
+                }
                 if (settings.batteryOk) {
                     Row_(Ic.battery, "Runs in the background", "Battery optimisation is off for Convoy", iconTint = signals.go)
                 } else {

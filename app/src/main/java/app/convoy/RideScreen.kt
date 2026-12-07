@@ -7,6 +7,8 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -92,6 +94,8 @@ data class RideUiState(
     val linkedCode: String? = null,
     /** Recent road calls, newest first. */
     val calls: List<Call> = emptyList(),
+    /** Seconds left before crash detection sends an SOS, while it counts down. */
+    val crashSecondsLeft: Int? = null,
 )
 
 /** What the settings page shows. */
@@ -105,6 +109,10 @@ data class SettingsUiState(
     val googleFailed: Boolean,
     val canOverlay: Boolean,
     val batteryOk: Boolean,
+    val crashDetection: Boolean = false,
+    /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
+    val strongestJoltG: Double = 0.0,
+    val crashThresholdG: Double = CrashDetector.DEFAULT_IMPACT_G,
 )
 
 /** Everything the ride screen can ask for. */
@@ -123,6 +131,11 @@ interface RideActions {
     fun setName(name: String)
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
+    fun setCrashDetection(on: Boolean)
+    /** "I'm OK" during a crash countdown. */
+    fun crashOk()
+    /** Send the crash SOS now instead of waiting out the countdown. */
+    fun crashSosNow()
     fun chooseMap(provider: MapProvider)
     fun setTheme(mode: ThemeMode)
     fun openOverlaySettings()
@@ -201,6 +214,12 @@ fun RideScreen(code: String) {
     val update by Updates.state.collectAsStateWithLifecycle()
     val linkedCode by Ride.linkedCode.collectAsStateWithLifecycle()
     val calls by Ride.calls.collectAsStateWithLifecycle()
+    val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
+    val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
+    val crashThresholdG = remember {
+        context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            ?.let { CrashDetector.thresholdFor(it.maximumRange) } ?: CrashDetector.DEFAULT_IMPACT_G
+    }
     LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
@@ -298,6 +317,9 @@ fun RideScreen(code: String) {
             }
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
+            override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
+            override fun crashOk() = RideService.crashOk(context)
+            override fun crashSosNow() = RideService.crashSosNow(context)
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
             override fun openAppSettings() = Sys.openAppSettings(context)
@@ -363,12 +385,13 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
+            crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, padding, onLongPress, onTap ->
@@ -609,6 +632,9 @@ fun RideContent(
             )
             RidePage.MAP -> Unit
         }
+
+        // Crash countdown: over everything, pages included.
+        state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
     }
 
     when (val d = dialog) {
@@ -898,7 +924,7 @@ private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavi
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text(h.reason.headline(h.name), style = MaterialTheme.typography.titleLarge)
+                    Text(h.headline(), style = MaterialTheme.typography.titleLarge)
                     Text(
                         listOfNotNull(Geo.describe(me, h.lat, h.lng), "${Geo.ago(now - h.ts)} ago").joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
@@ -922,6 +948,44 @@ private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavi
                     }
                 }
             }
+        }
+    }
+}
+
+/** Crash detected: the countdown to an SOS, with an I'm OK button big enough for gloves. */
+@Composable
+private fun CrashCountdown(secondsLeft: Int, onOk: () -> Unit, onSosNow: () -> Unit) {
+    val signals = LocalSignals.current
+    Surface(Modifier.fillMaxSize().testTag("crash_countdown"), color = signals.halt, contentColor = signals.onHalt) {
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(painterResource(Ic.of(Reason.SOS)), null, modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(16.dp))
+            Text("Crash detected", fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Sending an SOS to your group in",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Text("$secondsLeft", fontSize = 96.sp, fontWeight = FontWeight.Black)
+            Text("seconds", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(32.dp))
+            Button(
+                onClick = onOk,
+                modifier = Modifier.fillMaxWidth().height(112.dp).testTag("crash_ok"),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = signals.halt),
+            ) { Text("I'M OK", fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp) }
+            Spacer(Modifier.height(16.dp))
+            TextButton(
+                onClick = onSosNow,
+                colors = ButtonDefaults.textButtonColors(contentColor = signals.onHalt),
+                modifier = Modifier.testTag("crash_sos_now"),
+            ) { Text("Send SOS now", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
@@ -973,7 +1037,7 @@ private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCa
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(h.reason.mine(), style = MaterialTheme.typography.titleMedium)
+                    Text(h.mine(), style = MaterialTheme.typography.titleMedium)
                     val got = friends.count { it.uid in ackedBy }
                     Text(
                         when {

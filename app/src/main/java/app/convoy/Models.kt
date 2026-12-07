@@ -35,7 +35,18 @@ data class Halt(
     val lng: Double?,
     val ts: Long,
     val cancelled: Boolean,
-)
+    /** An SOS sent by crash detection, not by the rider. */
+    val crash: Boolean = false,
+) {
+    /** Card title when a friend sent it. */
+    fun headline(): String = if (crash) "$name may have crashed" else reason.headline(name)
+
+    /** What friends hear. Versions before 0.11.0 don't know about crashes and say the SOS line instead. */
+    fun spoken(): String = if (crash) "Emergency! $name may have crashed." else reason.spoken(name)
+
+    /** Card title when you sent it. */
+    fun mine(): String = if (crash) "Crash detected: SOS sent" else reason.mine()
+}
 
 enum class Reason(val label: String, val emoji: String) {
     HALT("Halt", "🛑"),
