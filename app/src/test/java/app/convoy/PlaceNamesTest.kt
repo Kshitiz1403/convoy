@@ -79,6 +79,71 @@ class PlaceNamesTest {
         assertEquals("Gawliwada, Lonavala", GeocodeLabel.from(r))
     }
 
+    @Test fun `a result stored only in Marathi is skipped for the next English one`() {
+        // Seen in Kothrud: language=en, yet the nearest result's parts were all in Devanagari.
+        val r = response(
+            result(
+                listOf("street_address"), part("बुध्द विहार", "establishment", "point_of_interest"), part("83/1/50", "premise"),
+                part("शास्त्री नगर", "political", "sublocality", "sublocality_level_2"),
+                part("कोथरूड", "political", "sublocality", "sublocality_level_1"), part("पुणे", "locality", "political"),
+            ),
+            result(
+                listOf("street_address", "subpremise"), part("B-7", "premise"), part("Cluster_pune (M Corp.) 215", "premise"),
+                part("Chintamani Paradise", "political", "sublocality", "sublocality_level_2"), kothrud, pune,
+            ),
+        )
+        assertEquals("Chintamani Paradise, Kothrud, Pune", GeocodeLabel.from(r))
+    }
+
+    @Test fun `a result naming only the town is passed over for one naming the spot`() {
+        val lonavala = part("Lonavala", "locality", "political")
+        val r = response(
+            result(listOf("establishment", "point_of_interest"), part("QC34+RFX", "plus_code"), lonavala, state),
+            result(listOf("route"), part("Old Mumbai - Pune Highway", "route"), part("Gawliwada", "political", "sublocality", "sublocality_level_1"), lonavala),
+        )
+        assertEquals("Old Mumbai - Pune Highway, Gawliwada, Lonavala", GeocodeLabel.from(r))
+    }
+
+    @Test fun `an address filed under the wrong town is skipped`() {
+        // Seen in Lonavala: a rooftop address 31 m away whose town was "Navi Mumbai", 60 km off. Google's own
+        // town result for the spot said Lonavala. A building "named" with a plus code isn't a name either.
+        val gawliwada = part("Gawliwada", "political", "sublocality", "sublocality_level_2")
+        val gavliwada = part("Gavliwada", "political", "sublocality", "sublocality_level_1")
+        val lonavala = part("Lonavala", "locality", "political")
+        val r = response(
+            result(
+                listOf("street_address"), part("1", "street_number"),
+                part("Ghansoli Gaon", "political", "sublocality", "sublocality_level_2"), gavliwada,
+                part("Navi Mumbai", "locality", "political"),
+            ),
+            result(listOf("premise", "street_address"), part("QC44+J9X", "premise"), gawliwada, gavliwada, lonavala),
+            result(listOf("locality", "political"), lonavala, part("Mawal", "administrative_area_level_4", "political")),
+        )
+        assertEquals("Gawliwada, Lonavala", GeocodeLabel.from(r))
+    }
+
+    @Test fun `a neighbourhood that is just the town's name doesn't count as naming the spot`() {
+        // Seen in Hinjewadi: early results' "neighbourhood" was "Hinjawadi", the town itself.
+        val hinjawadi = part("Hinjawadi", "locality", "political")
+        val r = response(
+            result(listOf("establishment"), part("Hinjawadi", "neighborhood", "political"), hinjawadi),
+            result(listOf("street_address"), part("Hinjawadi Phase 2 Road", "route"), hinjawadi),
+        )
+        assertEquals("Hinjawadi Phase 2 Road, Hinjawadi", GeocodeLabel.from(r))
+    }
+
+    @Test fun `only the town is known - the town`() {
+        val r = response(result(listOf("locality"), part("Pusane", "locality", "political"), state))
+        assertEquals("Pusane", GeocodeLabel.from(r))
+    }
+
+    @Test fun `a building name that is database junk is skipped`() {
+        val r = response(
+            result(listOf("premise"), part("Cluster_pune (M Corp.) 215", "premise"), part("Suraj Nagar Road", "route"), kothrud, pune),
+        )
+        assertEquals("Suraj Nagar Road, Kothrud, Pune", GeocodeLabel.from(r))
+    }
+
     @Test fun `out on a highway - unnamed road skipped, village and district`() {
         val r = response(
             result(

@@ -81,25 +81,44 @@ object GeocodeLabel {
             "ZERO_RESULTS" -> return null
             else -> throw IOException("Geocoding $status: ${response.optString("error_message")}")
         }
-        val results = response.optJSONArray("results") ?: return null
-        for (i in 0 until results.length()) {
-            val result = results.getJSONObject(i)
-            if (result.types().all { it == "plus_code" }) continue // just "GR22+42 Pune, Maharashtra, India"
-            label(result)?.let { return it }
+        val array = response.optJSONArray("results") ?: return null
+        val results = (0 until array.length()).map { array.getJSONObject(it) }
+            .filterNot { r -> r.types().all { it == "plus_code" } } // just "GR22+42 Pune, Maharashtra, India"
+        // Individual addresses are sometimes filed under the wrong town (an address in Lonavala listed in
+        // "Navi Mumbai", 60 km away). Google's own result for the town is reliable: skip addresses that disagree.
+        val town = results.firstOrNull { "locality" in it.types() }?.let { parts(it)["locality"] }
+
+        // Nearest first. Prefer the first result that names the spot itself (building, road, neighbourhood);
+        // only if none does, settle for the area or town ("Pusane" out on the highway).
+        var areaOnly: String? = null
+        for (result in results) {
+            val parts = parts(result)
+            val itsTown = parts["locality"]
+            if (town != null && itsTown != null && !sameName(itsTown, town)) continue
+            val (label, namesSpot) = label(parts) ?: continue
+            if (namesSpot) return label
+            if (areaOnly == null) areaOnly = label
         }
-        return null
+        return areaOnly
     }
 
-    private fun label(result: JSONObject): String? {
-        // Address part by type; the first part with a type wins (Google lists the most specific first).
+    /** A result's address parts by type; the first part with a type wins (Google lists the most specific first). */
+    private fun parts(result: JSONObject): Map<String, String> {
         val parts = mutableMapOf<String, String>()
-        val components = result.optJSONArray("address_components") ?: return null
+        val components = result.optJSONArray("address_components") ?: return parts
         for (i in 0 until components.length()) {
             val c = components.getJSONObject(i)
             val name = c.optString("long_name").trim()
-            if (name.isEmpty()) continue
+            // We ask for English, but some places are stored only in Marathi or Hindi: skip those parts, and a
+            // result with nothing else falls through to the next result.
+            if (name.isEmpty() || !isLatin(name)) continue
             for (type in c.types()) parts.putIfAbsent(type, name)
         }
+        return parts
+    }
+
+    /** The short name from a result's parts, and whether it names the spot itself rather than just the area or town. */
+    private fun label(parts: Map<String, String>): Pair<String, Boolean>? {
         fun first(vararg types: String) = types.firstNotNullOfOrNull { parts[it] }
 
         val spot = parts["premise"]?.takeIf(::isNamed)
@@ -111,11 +130,20 @@ object GeocodeLabel {
 
         val picked = mutableListOf<String>()
         for (p in listOfNotNull(spot, area, city)) if (picked.none { sameName(it, p) }) picked += p
-        return picked.joinToString(", ").ifEmpty { null }
+        if (picked.isEmpty()) return null
+        // A "neighbourhood" that's just the town's name ("Hinjawadi, Hinjawadi") doesn't name the spot.
+        val namesSpot = spot != null && listOfNotNull(area, city).none { sameName(it, spot) }
+        return picked.joinToString(", ") to namesSpot
     }
 
-    /** "Vibhav Co op Society" is a name; "118/12/12" or "A2" is just a number. */
-    private fun isNamed(s: String) = s.count { it.isLetter() } >= 3
+    /**
+     * "Vibhav Co op Society" is a name. "118/12/12" or "B-7" is just a number, "QC44+J9X" is a plus code,
+     * and "Cluster_pune (M Corp.) 215" is database junk.
+     */
+    private fun isNamed(s: String) = s.count { it.isLetter() } >= 3 && '_' !in s && '+' !in s
+
+    private fun isLatin(s: String) =
+        s.none { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }
 
     /** Google sometimes lists the same area twice with different spellings ("Gawliwada", "Gavliwada"). */
     internal fun sameName(a: String, b: String): Boolean {

@@ -63,38 +63,54 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
 
 ## 2. Google Maps key (optional, about 5 minutes)
 
-With an API key in the build, the map is Google Maps and place search uses Google Places. Without one, the
-map is OpenFreeMap and search uses OpenStreetMap (both free, no key).
+With an API key in the build, the map is Google Maps, place search uses Google Places and dropped pins are
+named by Google. Without one, the map is OpenFreeMap and search and pin names use OpenStreetMap (both free,
+no key).
 
 **Cost:** showing a Google map with markers is free and unlimited
 ([pricing](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)), but Google
 requires a billing account (a card on file) before the key works. Place search is free up to 10,000
 type-ahead requests and 10,000 picked places a month
 ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)); a handful of riders won't get
-near that. Convoy only fetches a picked place's coordinates (the cheapest tier), never its details.
+near that. Convoy only fetches a picked place's coordinates (the cheapest tier), never its details. Naming
+a dropped pin (Geocoding) is free up to 10,000 a month too.
+
+**The key is inside the APK**, so anyone with the APK can extract it. The restrictions below limit what a
+copied key can do, and the daily caps in step 5 limit what it can cost.
 
 Put the key in a **separate Google Cloud project**. Turning on billing for your Firebase project would move
 Firebase from the free Spark plan to pay-as-you-go Blaze.
 
 1. Go to <https://console.cloud.google.com>, create a project (e.g. `convoy-maps`) and link a billing account.
-2. **APIs & Services → Library**: enable **Maps SDK for Android** and **Places API (New)**.
+2. **APIs & Services → Library**: enable **Maps SDK for Android**, **Places API (New)** and **Geocoding API**.
 3. **APIs & Services → Credentials → Create credentials → API key**, then edit the key:
    - *Application restrictions*: **Android apps** → add package `app.convoy` with this SHA-1 fingerprint
      (this computer's signing key):
      `25:B2:E1:43:3F:EF:7A:E0:02:16:32:4C:5B:FB:EA:2A:E3:51:A9:A9`
-   - *API restrictions*: **Restrict key** → only **Maps SDK for Android** and **Places API (New)**.
+   - *API restrictions*: **Restrict key** → only **Maps SDK for Android**, **Places API (New)** and
+     **Geocoding API**.
 4. **Billing → Budgets & alerts**: create a budget of e.g. $1 so you get an email if anything is ever charged.
-5. Add the key to `local.properties` in this folder (keep the existing `sdk.dir` line). That file isn't committed:
+   A budget only warns; it doesn't stop charges. Step 5 does.
+5. **Cap daily use** (APIs & Services → the API → **Quotas**, edit each *per day* limit):
+   - **Places API (New)**: *Autocomplete* and *Get Place* requests per day → **330**. Every other request
+     type → **0**; Convoy doesn't use them, and some cost over 10× more.
+   - **Geocoding API**: *v3 requests* per day → **330**. The *v4* request types → **0**.
+
+   330 a day is far more than a few riders use, and stays at or just over the 10,000 free a month (31 days ×
+   330 = 10,230), so the most a copied key can cost is about $3 a month. When a cap is reached, search and
+   pin names switch to OpenStreetMap until the next day.
+6. Add the key to `local.properties` in this folder (keep the existing `sdk.dir` line). That file isn't committed:
    ```
    MAPS_API_KEY=AIza...
    ```
-6. Rebuild (next step).
+7. Rebuild (next step).
 
 **Fallback:** if Google Maps hasn't loaded 20 seconds after the phone comes online (wrong key, billing
 switched off, expired card), the app switches to OpenFreeMap and says so. Anyone can also pick the map in
 ⚙️ Settings; picking Google Maps again retries it. Search works the same way: if Google Places refuses
 (e.g. "Permission denied" because Places API (New) isn't enabled on the key), that search uses
-OpenStreetMap instead and says so.
+OpenStreetMap instead and says so. Pin names too: if Google can't name a spot, OpenStreetMap does. On the
+OpenFreeMap map, pin names always come from OpenStreetMap (Google's terms only allow its results on its map).
 
 ## 3. Build the APK
 
@@ -151,7 +167,8 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
 - **Services used**: Firebase (positions and halts; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
-  map tiles), and Photon by Komoot (place search). All are free at this scale.
+  map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
+  names). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
 
@@ -161,7 +178,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -193,6 +210,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
+| `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
