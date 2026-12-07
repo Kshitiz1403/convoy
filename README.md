@@ -167,6 +167,11 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
   announced.
+- **Crash detection (beta, off by default: ⚙️ → During a ride)**: a hard jolt at 25+ km/h followed by 20 seconds
+  without riding on starts a loud 30-second countdown with a big **I'M OK** button (over Google Maps too, if
+  Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
+  with her location. A pothole (jolt, then riding on) or a phone knocked over at a standstill doesn't count.
+  The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
 - **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
@@ -209,7 +214,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -233,6 +238,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `AlertEngine.kt` | Decides when to alert (halts, acks, stopped riders, gaps); pure logic, unit-tested |
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
+| `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
 | `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |

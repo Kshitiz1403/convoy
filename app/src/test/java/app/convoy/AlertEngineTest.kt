@@ -200,4 +200,15 @@ class AlertEngineTest {
         val before = call(id = "c2", sentAt = start - 5_000)
         assertTrue(e.onCalls(listOf(before), me, moving, connected = true, now = start + 1_000).isEmpty())
     }
+
+    // --- crash SOS ---
+
+    @Test fun `a crash SOS says the rider may have crashed, urgently`() {
+        val e = AlertEngine(start)
+        val crash = halt(reason = Reason.SOS).copy(crash = true)
+        val alarm = e.onHalts(listOf(crash), me, moving, connected = true)[1] as AlertAction.Alarm
+        assertEquals("Emergency! Ravi may have crashed. 1.1 kilometers behind you.", alarm.spoken)
+        assertTrue(alarm.urgent)
+        assertEquals("🆘 Ravi may have crashed", alarm.title)
+    }
 }

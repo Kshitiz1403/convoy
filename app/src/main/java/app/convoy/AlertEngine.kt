@@ -52,9 +52,9 @@ class AlertEngine(
                 add(AlertAction.Ack(h.id))
                 add(
                     AlertAction.Alarm(
-                        spoken = "${h.reason.spoken(h.name)} ${Geo.spoken(me, h.lat, h.lng)}".trim(),
+                        spoken = "${h.spoken()} ${Geo.spoken(me, h.lat, h.lng)}".trim(),
                         urgent = h.reason == Reason.SOS,
-                        title = "${h.reason.emoji} ${h.name}: ${h.reason.label}",
+                        title = if (h.crash) "${h.reason.emoji} ${h.headline()}" else "${h.reason.emoji} ${h.name}: ${h.reason.label}",
                         text = Geo.describe(me, h.lat, h.lng) ?: "Tap to open Convoy",
                     )
                 )

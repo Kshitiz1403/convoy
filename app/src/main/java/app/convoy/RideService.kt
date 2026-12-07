@@ -10,12 +10,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -26,6 +31,7 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -33,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 /**
  * Runs for the duration of a ride: shares GPS position, feeds group updates to [AlertEngine],
@@ -44,6 +51,10 @@ class RideService : Service() {
         private const val ACTION_START = "app.convoy.action.START"
         private const val ACTION_STOP = "app.convoy.action.STOP"
         private const val ACTION_HALT = "app.convoy.action.HALT"
+        private const val ACTION_CRASH_OK = "app.convoy.action.CRASH_OK"
+        private const val ACTION_CRASH_SOS = "app.convoy.action.CRASH_SOS"
+        private const val CRASH_COUNTDOWN_S = 30
+        private const val CRASH_NOTIFICATION_ID = 7
 
         fun start(context: Context) {
             Ride.prefs.rideActive = true
@@ -56,6 +67,16 @@ class RideService : Service() {
             Ride.prefs.rideActive = false
             context.startService(Intent(context, RideService::class.java).setAction(ACTION_STOP))
         }
+
+        /** "I'm OK" during a crash countdown: no SOS. */
+        fun crashOk(context: Context) {
+            context.startService(Intent(context, RideService::class.java).setAction(ACTION_CRASH_OK))
+        }
+
+        /** Skip the rest of the crash countdown and send the SOS. */
+        fun crashSosNow(context: Context) {
+            context.startService(Intent(context, RideService::class.java).setAction(ACTION_CRASH_SOS))
+        }
     }
 
     private lateinit var fused: FusedLocationProviderClient
@@ -65,6 +86,19 @@ class RideService : Service() {
     private var bubble: HaltBubble? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var running = false
+
+    // Crash detection: only while a ride runs, and only when turned on in Settings.
+    private var crashDetector: CrashDetector? = null
+    private var crashOverlay: CrashOverlay? = null
+    private var crashCountdown: Job? = null
+    private val accelListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val (x, y, z) = e.values
+            crashDetector?.onAcceleration(sqrt(x * x + y * y + z * z) / CrashDetector.G, SystemClock.elapsedRealtime())
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     /** Where we last "settled"; time spent within STILL_RADIUS_M of it counts as stopped. */
     private var anchor: Location? = null
@@ -89,6 +123,8 @@ class RideService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_HALT -> if (running) Ride.sendHalt(Reason.HALT)
+            ACTION_CRASH_OK -> crashOk()
+            ACTION_CRASH_SOS -> crashSosNow()
             // ACTION_START, or a null intent when Android restarts us after killing the process.
             else -> if (!beginRide(userStarted = intent?.action == ACTION_START)) {
                 stopSelf()
@@ -153,6 +189,7 @@ class RideService : Service() {
         }
         s.launch { Ride.dest.collect { perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix())) } }
         s.launch { Ride.regroup.collect { perform(e.onPlace(PlaceKind.REGROUP, it, Ride.uid.value, myFix())) } }
+        s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch {
             combine(AppVisibility.foreground, Ride.bubbleEnabled) { fg, on -> on && !fg }
                 .collect { show -> if (show) bubble?.show() else bubble?.hide() }
@@ -160,6 +197,10 @@ class RideService : Service() {
         s.launch {
             while (isActive) {
                 perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now()))
+                crashDetector?.let { d ->
+                    d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
+                    Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
+                }
                 updateRideNotification()
                 delay(5_000)
             }
@@ -186,6 +227,8 @@ class RideService : Service() {
         engine = null
         bubble?.hide()
         bubble = null
+        stopCrashDetection()
+        endCrashCountdown()
         alerts?.shutdown()
         alerts = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -212,6 +255,104 @@ class RideService : Service() {
         }
     }
 
+    // --- crash detection ---
+
+    private fun startCrashDetection() {
+        if (crashDetector != null) return
+        val sensors = getSystemService(SensorManager::class.java) ?: return
+        val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        val d = CrashDetector(CrashDetector.thresholdFor(accel.maximumRange))
+        crashDetector = d
+        Ride.prefs.lastRideStrongestG = 0f
+        sensors.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_GAME)
+        Diag.log("crash detection on: impact ${"%.1f".format(d.impactG)} g")
+    }
+
+    private fun stopCrashDetection() {
+        val d = crashDetector ?: return
+        getSystemService(SensorManager::class.java)?.unregisterListener(accelListener)
+        Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
+        crashDetector = null
+    }
+
+    /** A likely crash: count down out loud, with I'm OK on screen, then send an SOS. */
+    private fun onCrash(c: Crash) {
+        val s = scope ?: return
+        Diag.log("crash suspected: ${"%.1f".format(c.peakG)} g, then no movement")
+        crashCountdown?.cancel()
+        crashCountdown = s.launch {
+            for (left in CRASH_COUNTDOWN_S downTo 1) {
+                Ride.crashCountdown.value = left
+                showCrashPrompt(left)
+                when (left) {
+                    CRASH_COUNTDOWN_S -> alerts?.alarm(
+                        "Crash detected. Sending an SOS to your group in $left seconds. Tap I'm OK if you're fine.", urgent = true,
+                    )
+                    15 -> alerts?.alarm("SOS in $left seconds. Tap I'm OK if you're fine.", urgent = false)
+                }
+                delay(1_000)
+            }
+            endCrashCountdown()
+            Diag.log("crash SOS sent")
+            Ride.sendHalt(Reason.SOS, crash = true)
+        }
+    }
+
+    private fun crashOk() {
+        if (crashCountdown?.isActive != true) return
+        endCrashCountdown()
+        Diag.log("crash countdown cancelled: rider is OK")
+        alerts?.confirm("OK. No SOS sent.")
+    }
+
+    private fun crashSosNow() {
+        if (crashCountdown?.isActive != true) return
+        endCrashCountdown()
+        Diag.log("crash SOS sent early by the rider")
+        Ride.sendHalt(Reason.SOS, crash = true)
+    }
+
+    private fun endCrashCountdown() {
+        crashCountdown?.cancel()
+        crashCountdown = null
+        Ride.crashCountdown.value = null
+        crashOverlay?.hide()
+        crashOverlay = null
+        getSystemService(NotificationManager::class.java).cancel(CRASH_NOTIFICATION_ID)
+    }
+
+    /** The countdown where the rider can reach it: over other apps if Convoy isn't in front, and as a notification. */
+    private fun showCrashPrompt(secondsLeft: Int) {
+        if (AppVisibility.foreground.value) {
+            crashOverlay?.hide() // Convoy shows its own, bigger countdown
+            crashOverlay = null
+        } else {
+            val o = crashOverlay ?: CrashOverlay(this, onOk = ::crashOk, onSosNow = ::crashSosNow).also { crashOverlay = it }
+            o.show(secondsLeft)
+        }
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val ok = PendingIntent.getService(this, 3, Intent(this, RideService::class.java).setAction(ACTION_CRASH_OK), flags)
+        val sos = PendingIntent.getService(this, 4, Intent(this, RideService::class.java).setAction(ACTION_CRASH_SOS), flags)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
+        val n = NotificationCompat.Builder(this, Notifs.CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_convoy)
+            .setContentTitle("Crash detected")
+            .setContentText("Sending an SOS to your group in $secondsLeft s")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(0, "I'm OK", ok)
+            .addAction(0, "Send SOS now", sos)
+            .build()
+        try {
+            getSystemService(NotificationManager::class.java).notify(CRASH_NOTIFICATION_ID, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: the alarm, speech and the on-screen countdown still work.
+        }
+    }
+
     // --- location ---
 
     private fun myFix(): Fix? = Ride.myLocation.value?.toFix()
@@ -230,6 +371,7 @@ class RideService : Service() {
 
     private fun onLocation(loc: Location) {
         Ride.myLocation.value = loc
+        if (loc.hasSpeed()) crashDetector?.onSpeed(loc.speed.toDouble(), SystemClock.elapsedRealtime())
         // Ignore poor fixes for stop detection so GPS jitter doesn't look like movement.
         if (loc.accuracy <= 50f) {
             val a = anchor

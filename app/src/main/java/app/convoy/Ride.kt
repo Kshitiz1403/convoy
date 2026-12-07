@@ -34,7 +34,7 @@ import kotlin.random.Random
  *   groups/{code}/meta                  {createdAt, createdBy}
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding}
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
- *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?}
+ *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?, crash?}
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
  *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
@@ -80,6 +80,8 @@ object Ride {
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     private val _bubbleEnabled = MutableStateFlow(true)
     val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
+    private val _crashDetection = MutableStateFlow(false)
+    val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
 
     /** Written by the ride service (and once by the map screen for an initial position). */
     val myLocation = MutableStateFlow<Location?>(null)
@@ -87,6 +89,9 @@ object Ride {
     val rideActive = MutableStateFlow(false)
     /** Set when the rider tapped Join on an invite; the ride screen starts the ride (asking for permissions if needed). */
     val joinRequested = MutableStateFlow(false)
+
+    /** Seconds left before crash detection sends an SOS, while it counts down. Written by the ride service. */
+    val crashCountdown = MutableStateFlow<Int?>(null)
 
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
@@ -103,6 +108,7 @@ object Ride {
     fun init(context: Context) {
         prefs = Prefs(context.applicationContext)
         _bubbleEnabled.value = prefs.bubble
+        _crashDetection.value = prefs.crashDetection
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
             return
@@ -191,6 +197,11 @@ object Ride {
         _bubbleEnabled.value = on
     }
 
+    fun setCrashDetection(on: Boolean) {
+        prefs.crashDetection = on
+        _crashDetection.value = on
+    }
+
     fun publishLocation(loc: Location, stillSince: Long, battery: Int?) {
         val me = _uid.value ?: return
         val g = groupRef() ?: return
@@ -214,7 +225,8 @@ object Ride {
         groupRef()?.child("riders/$me/riding")?.setValue(active)
     }
 
-    fun sendHalt(reason: Reason) {
+    /** [crash]: sent by crash detection rather than the rider (always with [Reason.SOS]). */
+    fun sendHalt(reason: Reason, crash: Boolean = false) {
         val me = _uid.value ?: return
         val g = groupRef() ?: return
         val loc = myLocation.value
@@ -227,6 +239,7 @@ object Ride {
                 "lat" to loc?.latitude,
                 "lng" to loc?.longitude,
                 "ts" to ServerValue.TIMESTAMP,
+                "crash" to (if (crash) true else null),
             ).filterValues { it != null }
         )
     }
@@ -384,6 +397,7 @@ object Ride {
             lng = s.num("lng")?.toDouble(),
             ts = s.num("ts")?.toLong() ?: 0L,
             cancelled = s.child("cancelled").value == true,
+            crash = s.child("crash").value == true,
         )
     }
 
