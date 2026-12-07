@@ -72,9 +72,21 @@ fun UpdateDialog(release: Release, installAllowed: Boolean, onUpdate: () -> Unit
         title = { Text("Update to Convoy ${release.version}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (release.notes.isNotEmpty()) {
+                val changes = release.changes
+                if (changes.isNotEmpty()) {
                     Text("What's new", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-                    for (note in release.notes) Text("•  $note")
+                    for (v in changes) {
+                        // Skipped versions too, each under its number, so nothing they added goes unmentioned.
+                        if (changes.size > 1) {
+                            Text(
+                                v.version,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        for (h in v.headlines) Text("•  $h")
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
                 Text(

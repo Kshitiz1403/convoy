@@ -125,11 +125,14 @@ internal object Fake {
         googleAvailable = true, googleFailed = false, canOverlay = true, batteryOk = false,
     )
 
-    /** A newer Convoy on GitHub, with notes the way the releases write them. */
+    /** A newer Convoy on GitHub, two versions on: what each added, newest first. */
     val release = Release(
-        version = "0.6.0",
-        notes = listOf("Updates from inside Convoy", "Better names for dropped pins"),
-        apkUrl = "https://github.com/Kshitiz1403/convoy/releases/download/v0.6.0/Convoy-0.6.0.apk",
+        version = "0.11.0",
+        changes = listOf(
+            VersionNotes("0.11.0", listOf("Crash detection (beta)")),
+            VersionNotes("0.10.0", listOf("Heads-ups without stopping")),
+        ),
+        apkUrl = "https://github.com/Kshitiz1403/convoy/releases/download/v0.11.0/Convoy-0.11.0.apk",
         apkBytes = 41_994_826,
     )
 }

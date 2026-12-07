@@ -192,8 +192,9 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
   Convoy looks at most hourly, when it comes to the front; ⚙️ → **About** checks on demand.
 - **Publishing an update**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, and
   create a GitHub release tagged `v<versionName>` with the APK attached. The headlines of the
-  `- **Headline.** details` points under a `## What's new` heading show in the app's update dialog.
-  Drafts and pre-releases are never offered. Every phone is offered a release as soon as it's published.
+  `- **Headline.** details` points under a `## What's new` heading show in the app's update dialog, for
+  every version since the one installed (so someone skipping a release still sees what it added; from
+  0.12.0, older versions only show the newest release's). Drafts and pre-releases are never offered. Every phone is offered a release as soon as it's published.
 - **Keep the signing key**: builds are signed with this computer's debug key
   (`%USERPROFILE%\.android\debug.keystore`), and Android only installs an update signed with the same key.
   A build from another computer has a different key: Convoy refuses it with a message, and friends would

@@ -29,7 +29,11 @@ class UpdateBannerTest {
         override fun update() { updates++ }
     }
 
-    private val release = Release("0.6.0", listOf("Better names for dropped pins"), "https://example.invalid/Convoy-0.6.0.apk", 42_000_000)
+    private val release = Release(
+        "0.11.0",
+        listOf(VersionNotes("0.11.0", listOf("Crash detection (beta)")), VersionNotes("0.10.0", listOf("Heads-ups without stopping"))),
+        "https://example.invalid/Convoy-0.11.0.apk", 42_000_000,
+    )
 
     private fun show(state: RideUiState, page: RidePage = RidePage.MAP) {
         compose.mainClock.autoAdvance = false
@@ -45,7 +49,10 @@ class UpdateBannerTest {
     @Test fun `tapping the banner shows what's new, and Update starts it`() {
         show(Fake.notRiding.copy(update = UpdateState.Available(release)))
         tap("update_banner")
-        compose.onNodeWithText("Better names for dropped pins", substring = true).assertExists()
+        // Skipping 0.10.0: what it added is listed too, under its number.
+        compose.onNodeWithText("Crash detection (beta)", substring = true).assertExists()
+        compose.onNodeWithText("Heads-ups without stopping", substring = true).assertExists()
+        compose.onNodeWithText("0.10.0").assertExists()
         assertEquals("nothing downloads until the rider says so", 0, updates)
         tap("confirm_update")
         assertEquals(1, updates)
@@ -77,7 +84,7 @@ class UpdateBannerTest {
     }
 
     @Test fun `a downloaded update installs straight from the banner`() {
-        show(Fake.notRiding.copy(update = UpdateState.Ready(release, File("Convoy-0.6.0.apk"), opened = true)))
+        show(Fake.notRiding.copy(update = UpdateState.Ready(release, File("Convoy-0.11.0.apk"), opened = true)))
         tap("update_banner")
         assertEquals(1, updates)
     }
