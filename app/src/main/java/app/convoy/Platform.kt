@@ -10,6 +10,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.PowerManager
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -26,6 +27,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 /** Hands turn-by-turn navigation to Google Maps. */
 object Nav {
@@ -91,11 +93,17 @@ object PlaceSearch {
         }
     }
 
-    private fun httpGet(url: String): String {
+    private fun httpGet(url: String) = Http.get(url)
+}
+
+object Http {
+    /** A blocking GET (call it off the main thread); throws on network errors and non-2xx answers. */
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String {
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 10_000
         c.setRequestProperty("User-Agent", "Convoy-Android/${BuildConfig.VERSION_NAME}")
+        headers.forEach(c::setRequestProperty)
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
@@ -141,6 +149,23 @@ object Sys {
     }
 
     private const val CACHED_FIX_MAX_AGE_MS = 2 * 60_000L
+
+    /**
+     * SHA-1 of the certificate this build is signed with ("25B2E1…"), as Google's key restrictions
+     * expect it. Read at runtime so a build signed on another computer identifies itself correctly.
+     */
+    @SuppressLint("PackageManagerGetSignatures") // only identifies ourselves to Google; nothing trusts it
+    @Suppress("DEPRECATION") // GET_SIGNATURES is the only way before Android 9
+    fun signingSha1(context: Context): String? = runCatching {
+        val pm = context.packageManager
+        val certs = if (Build.VERSION.SDK_INT >= 28) {
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        } else {
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+        }
+        val cert = certs?.firstOrNull() ?: return@runCatching null
+        MessageDigest.getInstance("SHA-1").digest(cert.toByteArray()).joinToString("") { "%02X".format(it) }
+    }.getOrNull()
 
     fun batteryUnrestricted(context: Context) =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
