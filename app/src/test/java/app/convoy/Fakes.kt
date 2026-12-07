@@ -42,6 +42,7 @@ internal open class NoActions : RideActions {
     override suspend fun placeName(lat: Double, lng: Double): String? = null
     override fun checkForUpdate() {}
     override fun update() {}
+    override fun dismissLink() {}
 }
 
 /** A search source that answers from a script and records what it was asked. */

@@ -83,6 +83,9 @@ object Ride {
     /** Set when the rider tapped Join on an invite; the ride screen starts the ride (asking for permissions if needed). */
     val joinRequested = MutableStateFlow(false)
 
+    /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
+    val linkedCode = MutableStateFlow<String?>(null)
+
     /** Halt ids the service has already reacted to; outlives service restarts within the process. */
     val handledHalts = mutableSetOf<String>()
 

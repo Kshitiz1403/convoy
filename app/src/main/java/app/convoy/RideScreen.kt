@@ -88,6 +88,8 @@ data class RideUiState(
     val update: UpdateState = UpdateState.Unknown,
     /** Whether Android already lets Convoy install apps (else it asks during the first update). */
     val installAllowed: Boolean = true,
+    /** A group code from a link the rider opened (handled once, then cleared with [RideActions.dismissLink]). */
+    val linkedCode: String? = null,
 )
 
 /** What the settings page shows. */
@@ -131,6 +133,8 @@ interface RideActions {
     fun checkForUpdate()
     /** Download the newer Convoy, or open Android's installer once it's downloaded. */
     fun update()
+    /** Done with [RideUiState.linkedCode]. */
+    fun dismissLink()
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
@@ -191,6 +195,7 @@ fun RideScreen(code: String) {
 
     // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
     val update by Updates.state.collectAsStateWithLifecycle()
+    val linkedCode by Ride.linkedCode.collectAsStateWithLifecycle()
     LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
@@ -305,6 +310,7 @@ fun RideScreen(code: String) {
             override suspend fun placeName(lat: Double, lng: Double) =
                 PinNames.name(lat, lng, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
             override fun checkForUpdate() = Updates.check(context, force = true)
+            override fun dismissLink() { Ride.linkedCode.value = null }
             override fun update() {
                 // Installing restarts Convoy, which would end the ride.
                 if (!Ride.rideActive.value) Updates.proceed(context)
@@ -351,7 +357,7 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -647,13 +653,39 @@ fun RideContent(
         }
         null -> Unit
     }
+
+    // Opened a group link while in a group: the same group needs nothing; another one, ask first.
+    val linked = state.linkedCode
+    LaunchedEffect(linked) { if (linked == state.code) actions.dismissLink() }
+    if (linked != null && linked != state.code) {
+        SwitchGroupDialog(current = state.code, next = linked, riding = state.rideActive, onSwitch = actions::leaveGroup, onStay = actions::dismissLink)
+    }
+}
+
+/** Leaving one group to join another, from a link. The join screen then has the new code filled in. */
+@Composable
+private fun SwitchGroupDialog(current: String, next: String, riding: Boolean, onSwitch: () -> Unit, onStay: () -> Unit) {
+    AlertDialog(
+        modifier = DialogTags,
+        onDismissRequest = onStay,
+        icon = { Icon(painterResource(Ic.join), null) },
+        title = { Text("Switch to group $next?") },
+        text = {
+            Text(
+                "You're in group $current. Joining $next leaves it" +
+                    (if (riding) " and ends your ride." else ".") + " You can rejoin $current later with its code.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onSwitch, modifier = Modifier.testTag("switch_group")) { Text("Switch to $next") } },
+        dismissButton = { TextButton(onClick = onStay, modifier = Modifier.testTag("stay_in_group")) { Text("Stay in $current") } },
+    )
 }
 
 private fun shareCode(context: Context, code: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, "Join my Convoy ride group. Code: $code")
-    context.startActivity(Intent.createChooser(send, "Share group code"))
+        .putExtra(Intent.EXTRA_TEXT, JoinLinks.shareText(code))
+    context.startActivity(Intent.createChooser(send, "Share group link"))
 }
 
 private fun toast(context: Context, text: String, long: Boolean = true) =

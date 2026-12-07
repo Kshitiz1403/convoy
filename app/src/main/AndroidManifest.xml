@@ -47,6 +47,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Group links open Convoy directly: Android checks /.well-known/assetlinks.json on the host -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${JOIN_HOST}"
+                    android:pathPrefix="/join/" />
+            </intent-filter>
         </activity>
 
         <service

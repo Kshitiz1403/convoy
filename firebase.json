@@ -1,4 +1,14 @@
 {
   "database": { "rules": "database.rules.json" },
-  "functions": [{ "source": "functions", "codebase": "default", "ignore": ["node_modules", ".git"] }]
+  "functions": [{ "source": "functions", "codebase": "default", "ignore": ["node_modules", ".git"] }],
+  "hosting": {
+    "public": "hosting",
+    "ignore": ["firebase.json", "**/node_modules/**"],
+    "cleanUrls": true,
+    "rewrites": [{ "source": "/join/**", "destination": "/index.html" }],
+    "headers": [
+      { "source": "/.well-known/assetlinks.json", "headers": [{ "key": "Content-Type", "value": "application/json" }] },
+      { "source": "**/*.html", "headers": [{ "key": "Cache-Control", "value": "max-age=300" }] }
+    ]
+  }
 }

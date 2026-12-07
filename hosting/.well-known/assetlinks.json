@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.convoy",
+      "sha256_cert_fingerprints": [
+        "F9:2C:39:C6:0A:54:CE:44:5C:A5:38:56:22:AA:95:EF:B5:80:97:14:81:B1:E8:16:62:29:5E:D8:1C:A4:CF:D6"
+      ]
+    }
+  }
+]
