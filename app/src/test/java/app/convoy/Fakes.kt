@@ -40,6 +40,8 @@ internal open class NoActions : RideActions {
     override fun locateMe() {}
     override fun newSearch() = SearchSession(google = null, fallback = FakeSource())
     override suspend fun placeName(lat: Double, lng: Double): String? = null
+    override fun checkForUpdate() {}
+    override fun update() {}
 }
 
 /** A search source that answers from a script and records what it was asked. */
@@ -116,5 +118,13 @@ internal object Fake {
     val settings = SettingsUiState(
         name = "Asha", theme = ThemeMode.SYSTEM, twoWheeler = true, bubble = true, preferredMap = MapProvider.GOOGLE,
         googleAvailable = true, googleFailed = false, canOverlay = true, batteryOk = false,
+    )
+
+    /** A newer Convoy on GitHub, with notes the way the releases write them. */
+    val release = Release(
+        version = "0.6.0",
+        notes = listOf("Updates from inside Convoy", "Better names for dropped pins"),
+        apkUrl = "https://github.com/Kshitiz1403/convoy/releases/download/v0.6.0/Convoy-0.6.0.apk",
+        apkBytes = 41_994_826,
     )
 }

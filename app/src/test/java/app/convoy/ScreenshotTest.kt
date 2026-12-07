@@ -89,5 +89,17 @@ class ScreenshotTest {
     @Test fun pinDialog() = ride("10_pin_dialog", dialog = RideDialog.Pin(Place(18.75, 73.41, "Highway Food Court, Lonavala")))
     @Test fun placeMenu() = ride("11_place_menu", dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest))
     @Test fun endRide() = ride("12_end_ride", dialog = RideDialog.EndRide)
+
+    @Test fun updateAvailable() = ride("13_update_available", Fake.notRiding.copy(update = UpdateState.Available(Fake.release)))
+    @Test fun updateDialog() = ride(
+        "13b_update_dialog", Fake.notRiding.copy(update = UpdateState.Available(Fake.release), installAllowed = false),
+        dialog = RideDialog.Update,
+    )
+    @Test fun updateDownloading() = ride("13c_update_downloading", Fake.notRiding.copy(update = UpdateState.Downloading(Fake.release, 0.45f)))
+    @Test fun updateFailed() = ride(
+        "13d_update_failed",
+        Fake.notRiding.copy(update = UpdateState.Failed(Fake.release, "Convoy 0.6.0 didn't finish downloading. Check your connection.")),
+    )
+    @Test fun updateDark() = ride("13e_update_available_dark", Fake.notRiding.copy(update = UpdateState.Available(Fake.release)), dark = true)
 }
 

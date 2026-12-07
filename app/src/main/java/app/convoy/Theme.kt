@@ -188,6 +188,7 @@ object Ic {
     @DrawableRes val delete = R.drawable.ic_delete
     @DrawableRes val place = R.drawable.ic_location_on
     @DrawableRes val layers = R.drawable.ic_layers
+    @DrawableRes val update = R.drawable.ic_download
 
     @DrawableRes fun of(reason: Reason): Int = when (reason) {
         Reason.HALT -> R.drawable.ic_front_hand

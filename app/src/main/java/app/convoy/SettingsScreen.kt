@@ -18,9 +18,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -50,7 +50,14 @@ import androidx.compose.ui.unit.dp
 /** Settings, as a full page over the map. Name changes are saved when you leave the page. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(code: String, settings: SettingsUiState, actions: RideActions, onBack: () -> Unit) {
+fun SettingsScreen(
+    code: String,
+    settings: SettingsUiState,
+    actions: RideActions,
+    onBack: () -> Unit,
+    update: UpdateState = UpdateState.Unknown,
+    rideActive: Boolean = false,
+) {
     var name by remember { mutableStateOf(settings.name) }
     var confirmLeave by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -165,13 +172,8 @@ fun SettingsScreen(code: String, settings: SettingsUiState, actions: RideActions
                     tag = "leave_group",
                 )
 
-                HorizontalDivider(Modifier.padding(top = 16.dp))
-                Text(
-                    "Convoy ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
+                Section("About")
+                VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
             }
         }
     }
@@ -192,6 +194,40 @@ fun SettingsScreen(code: String, settings: SettingsUiState, actions: RideActions
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
         )
+    }
+}
+
+/** This version, and a newer one if there is one. Tapping checks again. */
+@Composable
+private fun VersionRow(update: UpdateState, rideActive: Boolean, onCheck: () -> Unit, onUpdate: () -> Unit) {
+    val title = "Convoy ${BuildConfig.VERSION_NAME}"
+    val newer = MaterialTheme.colorScheme.primary
+    fun action(label: String): @Composable () -> Unit = {
+        FilledTonalButton(onClick = onUpdate, enabled = !rideActive, modifier = Modifier.testTag("settings_update")) { Text(label) }
+    }
+    val afterRide = "Update after the ride: updating restarts Convoy"
+    when (update) {
+        UpdateState.Unknown -> Row_(Ic.update, title, "Tap to check for updates", onClick = onCheck, tag = "check_updates")
+        UpdateState.Checking -> Row_(
+            Ic.update, title, "Checking for updates…",
+            trailing = { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
+        )
+        UpdateState.UpToDate -> Row_(Ic.update, title, "Up to date", onClick = onCheck, tag = "check_updates")
+        UpdateState.CheckFailed -> Row_(
+            Ic.update, title, "Couldn't check for updates. Tap to try again.", onClick = onCheck, tag = "check_updates",
+        )
+        is UpdateState.Available -> Row_(
+            Ic.update, title, if (rideActive) afterRide else "Convoy ${update.release.version} is out",
+            iconTint = newer, trailing = action("Update"),
+        )
+        is UpdateState.Downloading -> Row_(
+            Ic.update, title, "Downloading Convoy ${update.release.version}… ${percent(update.progress)}%", iconTint = newer,
+        )
+        is UpdateState.Ready -> Row_(
+            Ic.update, title, if (rideActive) afterRide else "Convoy ${update.release.version} is downloaded",
+            iconTint = newer, trailing = action("Install"),
+        )
+        is UpdateState.Failed -> Row_(Ic.update, title, update.message, iconTint = MaterialTheme.colorScheme.error, trailing = action("Retry"))
     }
 }
 
