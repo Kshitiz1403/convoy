@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = sp.getString("theme", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         set(v) = sp.edit().putString("theme", v).apply()
 
+    /** Draw each rider's path on the map. */
+    var trails: Boolean
+        get() = sp.getBoolean("trails", true)
+        set(v) = sp.edit().putBoolean("trails", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

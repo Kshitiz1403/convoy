@@ -97,6 +97,8 @@ data class RideUiState(
     val calls: List<Call> = emptyList(),
     /** Seconds left before crash detection sends an SOS, while it counts down. */
     val crashSecondsLeft: Int? = null,
+    /** Everyone's recent path, by uid. */
+    val trails: Map<String, Trail> = emptyMap(),
 )
 
 /** What the settings page shows. */
@@ -110,6 +112,7 @@ data class SettingsUiState(
     val googleFailed: Boolean,
     val canOverlay: Boolean,
     val batteryOk: Boolean,
+    val showTrails: Boolean = true,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -138,6 +141,7 @@ interface RideActions {
     fun setName(name: String)
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
+    fun setShowTrails(on: Boolean)
     fun setCrashDetection(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
@@ -184,8 +188,8 @@ sealed interface RideDialog {
     data class Rider(val uid: String) : RideDialog
 }
 
-/** Draws the map: (camera handle, riders, places, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
-typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
+/** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
+typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
 
 /** The ride screen wired to live data, the ride service and system settings. */
 @Composable
@@ -233,6 +237,8 @@ fun RideScreen(code: String) {
     val calls by Ride.calls.collectAsStateWithLifecycle()
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
+    val trails by Ride.trails.collectAsStateWithLifecycle()
+    val showTrails by Ride.showTrails.collectAsStateWithLifecycle()
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
@@ -357,6 +363,7 @@ fun RideScreen(code: String) {
             }
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
+            override fun setShowTrails(on: Boolean) = Ride.setShowTrails(on)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
             override fun setSosTexts(on: Boolean) {
                 sosTexts = on
@@ -443,20 +450,21 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft, trails = trails,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
+            showTrails = showTrails,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
         ),
         actions = actions,
-        map = { handle, riderPoints, placePoints, padding, onLongPress, onTap ->
-            RideMap(handle, riderPoints, placePoints, padding, onLongPress, onTap, Modifier.fillMaxSize())
+        map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->
+            RideMap(handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap, Modifier.fillMaxSize())
         },
     )
 
@@ -526,6 +534,12 @@ fun RideContent(
             add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", mine, isMe = true, icon = Ic.navigate, rotation = it.bearing ?: 0f))
         }
     }
+    // Everyone's recent path in their colour (mine too): shows who took a different road.
+    val trailLines = if (!settings.showTrails) emptyList() else state.trails.mapNotNull { (uid, segments) ->
+        val r = state.riders[uid] ?: return@mapNotNull null
+        val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
+        MapTrail(uid, riderColor(uid, ids), segments, opacity = if (faded) 0.35 else 0.75)
+    }
     val placePoints = buildList {
         state.dest?.let { add(MapPoint("dest", it.lat, it.lng, it.label, DEST_COLOR, icon = Ic.flag)) }
         state.regroup?.let { add(MapPoint("regroup", it.lat, it.lng, it.label, REGROUP_COLOR, icon = Ic.regroup)) }
@@ -537,7 +551,7 @@ fun RideContent(
     }
 
     Box(Modifier.fillMaxSize()) {
-        map(mapHandle, riderPoints, placePoints, mapPadding, { lat, lng ->
+        map(mapHandle, riderPoints, placePoints, trailLines, mapPadding, { lat, lng ->
             dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
         }) { id ->
             // A friend, or the destination or regroup point: the same as tapping them in the panels.

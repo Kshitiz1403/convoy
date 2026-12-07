@@ -27,6 +27,9 @@ data class MapPoint(
     val rotation: Float = 0f,
 )
 
+/** A rider's recent path, drawn under the markers in their colour. */
+data class MapTrail(val id: String, val color: String, val segments: Trail, val opacity: Double = 0.75)
+
 enum class MapProvider(val label: String) {
     GOOGLE("Google Maps"),
     OPENFREEMAP("OpenFreeMap"),
@@ -151,6 +154,7 @@ fun RideMap(
     handle: MapHandle,
     riders: List<MapPoint>,
     places: List<MapPoint>,
+    trails: List<MapTrail>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
     onTap: (id: String) -> Unit,
@@ -159,10 +163,10 @@ fun RideMap(
     val provider by MapChoice.effective.collectAsStateWithLifecycle()
     when (provider) {
         MapProvider.GOOGLE -> GoogleRideMap(
-            handle, riders, places, padding, onLongPress, onTap,
+            handle, riders, places, trails, padding, onLongPress, onTap,
             onLoadFailed = MapChoice::markGoogleFailed,
             modifier = modifier,
         )
-        MapProvider.OPENFREEMAP -> LibreRideMap(handle, riders, places, padding, onLongPress, onTap, modifier)
+        MapProvider.OPENFREEMAP -> LibreRideMap(handle, riders, places, trails, padding, onLongPress, onTap, modifier)
     }
 }

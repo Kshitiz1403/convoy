@@ -80,6 +80,12 @@ object Ride {
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     private val _bubbleEnabled = MutableStateFlow(true)
     val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
+    /** Everyone's recent path, by uid, built on this phone from the positions it receives. */
+    private val trailRecorder = TrailRecorder()
+    private val _trails = MutableStateFlow<Map<String, Trail>>(emptyMap())
+    val trails: StateFlow<Map<String, Trail>> = _trails.asStateFlow()
+    private val _showTrails = MutableStateFlow(true)
+    val showTrails: StateFlow<Boolean> = _showTrails.asStateFlow()
     private val _crashDetection = MutableStateFlow(false)
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
 
@@ -109,6 +115,7 @@ object Ride {
         prefs = Prefs(context.applicationContext)
         _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
+        _showTrails.value = prefs.trails
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
             return
@@ -214,6 +221,11 @@ object Ride {
     fun setBubble(on: Boolean) {
         prefs.bubble = on
         _bubbleEnabled.value = on
+    }
+
+    fun setShowTrails(on: Boolean) {
+        prefs.trails = on
+        _showTrails.value = on
     }
 
     fun setCrashDetection(on: Boolean) {
@@ -335,6 +347,9 @@ object Ride {
         val g = db.getReference("groups/$code")
         watch(g.child("riders")) { s ->
             _riders.value = s.children.mapNotNull(::parseRider).associateBy { it.uid }
+            // Only positions from a ride: a rider who isn't riding doesn't move on the map.
+            for (r in _riders.value.values) if (r.riding && r.lat != null && r.lng != null) trailRecorder.add(r.uid, r.lat, r.lng, r.ts)
+            _trails.value = trailRecorder.trails()
         }
         watch(g.child("dest")) { _dest.value = parsePlace(it) }
         watch(g.child("regroup")) { _regroup.value = parsePlace(it) }
@@ -358,6 +373,8 @@ object Ride {
         attached.forEach { (q, l) -> q.removeEventListener(l) }
         attached.clear()
         _riders.value = emptyMap()
+        trailRecorder.clear()
+        _trails.value = emptyMap()
         _dest.value = null
         _regroup.value = null
         _halts.value = emptyList()

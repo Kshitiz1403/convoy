@@ -30,7 +30,7 @@ class RiderCardTest {
 
     /** A map that records where it centres and hands out its marker-tap callback. */
     private var tapMarker: (String) -> Unit = {}
-    private val map: MapSlot = { handle, _, _, _, _, onTap ->
+    private val map: MapSlot = { handle, _, _, _, _, _, onTap ->
         tapMarker = onTap
         DisposableEffect(handle) {
             val owner = Any()

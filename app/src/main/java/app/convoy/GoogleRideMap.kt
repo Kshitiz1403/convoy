@@ -40,9 +40,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.RoundCap
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
@@ -50,6 +52,7 @@ import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MarkerComposable
+import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.delay
@@ -73,6 +76,7 @@ fun GoogleRideMap(
     handle: MapHandle,
     riders: List<MapPoint>,
     places: List<MapPoint>,
+    trails: List<MapTrail>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
     onTap: (id: String) -> Unit,
@@ -146,6 +150,22 @@ fun GoogleRideMap(
         contentPadding = padding,
         mapColorScheme = if (dark) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT,
     ) {
+        // Trails first, so the markers sit on top of them.
+        val trailWidth = with(density) { 5.dp.toPx() }
+        for (t in trails) {
+            t.segments.forEachIndexed { i, segment ->
+                if (segment.size >= 2) key(t.id, i) {
+                    Polyline(
+                        points = segment.map { LatLng(it.lat, it.lng) },
+                        color = Color(AndroidColor.parseColor(t.color)).copy(alpha = t.opacity.toFloat()),
+                        width = trailWidth,
+                        jointType = JointType.ROUND,
+                        startCap = RoundCap(),
+                        endCap = RoundCap(),
+                    )
+                }
+            }
+        }
         for (p in places) key(p.id) { PointMarker(p) { tap(p.id) } }
         for (p in riders) key(p.id) { PointMarker(p) { tap(p.id) } }
     }

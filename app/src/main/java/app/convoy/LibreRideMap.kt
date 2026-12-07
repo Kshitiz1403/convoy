@@ -19,6 +19,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -27,6 +28,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.PropertyValue
@@ -34,6 +36,7 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 /** Free OpenStreetMap vector tiles, no API key: https://openfreemap.org */
@@ -41,6 +44,7 @@ private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 private const val SRC_RIDERS = "riders"
 private const val SRC_PLACES = "places"
+private const val SRC_TRAILS = "trails"
 
 /** The fallback map: MapLibre rendering OpenFreeMap tiles. */
 @Composable
@@ -48,6 +52,7 @@ fun LibreRideMap(
     handle: MapHandle,
     riders: List<MapPoint>,
     places: List<MapPoint>,
+    trails: List<MapTrail>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
     onTap: (id: String) -> Unit,
@@ -64,6 +69,16 @@ fun LibreRideMap(
     val longPress by rememberUpdatedState(onLongPress)
     val tap by rememberUpdatedState(onTap)
     val currentPadding by rememberUpdatedState(padding)
+
+    // Centred in the part of the map the panels leave visible, as Google Maps does with its content padding.
+    fun centred(lat: Double, lng: Double, zoom: Double): CameraPosition {
+        val px = { dp: Dp -> with(density) { dp.toPx().toDouble() } }
+        return CameraPosition.Builder()
+            .target(LatLng(lat, lng))
+            .zoom(zoom)
+            .padding(0.0, px(currentPadding.calculateTopPadding()), 0.0, px(currentPadding.calculateBottomPadding()))
+            .build()
+    }
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -105,7 +120,7 @@ fun LibreRideMap(
             handle.attach(
                 owner = mapView,
                 focus = { lat, lng, zoom ->
-                    m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), zoom), 600)
+                    m.animateCamera(CameraUpdateFactory.newCameraPosition(centred(lat, lng, zoom)), 600)
                 },
                 fit = { points ->
                     val bounds = LatLngBounds.Builder()
@@ -142,12 +157,13 @@ fun LibreRideMap(
         }
     }
 
-    LaunchedEffect(style, riders, places) {
+    LaunchedEffect(style, riders, places, trails) {
         val s = style ?: return@LaunchedEffect
+        s.getSourceAs<GeoJsonSource>(SRC_TRAILS)?.setGeoJson(trails.toLines())
         s.getSourceAs<GeoJsonSource>(SRC_RIDERS)?.setGeoJson(riders.toFeatures())
         s.getSourceAs<GeoJsonSource>(SRC_PLACES)?.setGeoJson(places.toFeatures())
         initialCamera.next(riders)?.let {
-            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), 14.0))
+            map?.moveCamera(CameraUpdateFactory.newCameraPosition(centred(it.lat, it.lng, 14.0)))
         }
     }
 
@@ -155,6 +171,17 @@ fun LibreRideMap(
 }
 
 private fun addLayers(s: Style) {
+    // Trails first, so everything else is drawn on top of them.
+    s.addSource(GeoJsonSource(SRC_TRAILS))
+    s.addLayer(
+        LineLayer("trails-line", SRC_TRAILS).withProperties(
+            PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
+            PropertyFactory.lineOpacity(Expression.get("opacity")),
+            PropertyFactory.lineWidth(4f),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+        )
+    )
     s.addSource(GeoJsonSource(SRC_PLACES))
     s.addSource(GeoJsonSource(SRC_RIDERS))
     s.addLayer(
@@ -200,6 +227,17 @@ private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.f
             addStringProperty("color", p.color)
             addNumberProperty("opacity", p.opacity)
             addNumberProperty("radius", if (p.isMe) 11.0 else 9.0)
+        }
+    }
+)
+
+private fun List<MapTrail>.toLines(): FeatureCollection = FeatureCollection.fromFeatures(
+    flatMap { t ->
+        t.segments.filter { it.size >= 2 }.map { segment ->
+            Feature.fromGeometry(LineString.fromLngLats(segment.map { Point.fromLngLat(it.lng, it.lat) })).apply {
+                addStringProperty("color", t.color)
+                addNumberProperty("opacity", t.opacity)
+            }
         }
     }
 )
