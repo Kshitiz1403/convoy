@@ -75,6 +75,36 @@ enum class Reason(val label: String, val emoji: String) {
     }
 }
 
+/**
+ * A heads-up while riding: everyone hears it, nobody has to stop. Unlike a [Reason], there's no alarm,
+ * no "got it" and nothing to cancel.
+ */
+enum class RoadCall(val label: String, private val phrase: String) {
+    SLOW("Slow down", "slow down"),
+    WAIT("Wait up", "wait for me"),
+    ROAD("Bad road", "bad road"),
+    POLICE("Police", "police");
+
+    /** "Ravi: police." The distance is added by the caller, from where it was sent. */
+    fun spoken(name: String) = "$name: $phrase."
+
+    companion object {
+        fun of(name: String?): RoadCall? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/** A [RoadCall] someone sent. [sentAt] is when they tapped it (server clock), [ts] when it reached the server. */
+data class Call(
+    val id: String,
+    val uid: String,
+    val name: String,
+    val kind: RoadCall,
+    val lat: Double?,
+    val lng: Double?,
+    val ts: Long,
+    val sentAt: Long,
+)
+
 enum class PlaceKind(val key: String, val label: String, val spoken: String) {
     DEST("dest", "Destination", "destination"),
     REGROUP("regroup", "Regroup", "regroup point"),
@@ -94,4 +124,8 @@ object Thresholds {
     const val GAP_REARM_M = 1_000.0
     /** Halts older than this drop off the screen. */
     const val HALT_VISIBLE_MS = 15 * 60_000L
+    /** Road calls are announced only this soon after they were tapped: "slow down" from a dead zone 10 minutes ago is noise. */
+    const val CALL_FRESH_MS = 2 * 60_000L
+    /** ...and shown on the map this long. */
+    const val CALL_VISIBLE_MS = 60_000L
 }

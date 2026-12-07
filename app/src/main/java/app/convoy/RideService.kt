@@ -146,6 +146,9 @@ class RideService : Service() {
             Ride.halts.collect { perform(e.onHalts(it, Ride.uid.value, myFix(), Ride.connected.value)) }
         }
         s.launch {
+            Ride.calls.collect { perform(e.onCalls(it, Ride.uid.value, myFix(), Ride.connected.value, Ride.now())) }
+        }
+        s.launch {
             Ride.acks.collect { perform(e.onAcks(Ride.halts.value, it, Ride.riders.value, Ride.uid.value)) }
         }
         s.launch { Ride.dest.collect { perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix())) } }

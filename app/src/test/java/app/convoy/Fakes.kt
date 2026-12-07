@@ -23,6 +23,7 @@ internal open class NoActions : RideActions {
     override fun startRide() {}
     override fun endRide() {}
     override fun halt(reason: Reason) {}
+    override fun call(kind: RoadCall) {}
     override fun cancelHalt(id: String) {}
     override fun setPlace(kind: PlaceKind, place: Place) {}
     override fun clearPlace(kind: PlaceKind) {}

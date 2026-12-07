@@ -35,6 +35,8 @@ import kotlin.random.Random
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding}
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?}
+ *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
+ *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
  */
 object Ride {
@@ -68,6 +70,9 @@ object Ride {
     /** Recent halts, newest first. */
     private val _halts = MutableStateFlow<List<Halt>>(emptyList())
     val halts: StateFlow<List<Halt>> = _halts.asStateFlow()
+    /** Recent road calls, newest first. */
+    private val _calls = MutableStateFlow<List<Call>>(emptyList())
+    val calls: StateFlow<List<Call>> = _calls.asStateFlow()
     /** eventId -> (uid -> ack time) */
     private val _acks = MutableStateFlow<Map<String, Map<String, Long>>>(emptyMap())
     val acks: StateFlow<Map<String, Map<String, Long>>> = _acks.asStateFlow()
@@ -226,6 +231,30 @@ object Ride {
         )
     }
 
+    /** A heads-up to the group. A second tap of the same call within a few seconds is ignored. */
+    fun sendCall(kind: RoadCall) {
+        val me = _uid.value ?: return
+        val g = groupRef() ?: return
+        val now = now()
+        if (lastCall?.let { it.first == kind && now - it.second < CALL_REPEAT_MS } == true) return
+        lastCall = kind to now
+        val loc = myLocation.value
+        g.child("calls").push().setValue(
+            mapOf(
+                "kind" to kind.name,
+                "uid" to me,
+                "name" to prefs.name,
+                "lat" to loc?.latitude,
+                "lng" to loc?.longitude,
+                "ts" to ServerValue.TIMESTAMP,
+                "sentAt" to now,
+            ).filterValues { it != null }
+        )
+    }
+
+    private var lastCall: Pair<RoadCall, Long>? = null
+    private const val CALL_REPEAT_MS = 5_000L
+
     /** Tells the group a ride has started; the Cloud Function turns this into invites. */
     fun announceRide() {
         val me = _uid.value ?: return
@@ -280,6 +309,9 @@ object Ride {
         watch(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s ->
             _halts.value = s.children.mapNotNull(::parseHalt).sortedByDescending { it.ts }
         }
+        watch(g.child("calls").orderByChild("ts").startAt((now() - Thresholds.CALL_FRESH_MS).toDouble())) { s ->
+            _calls.value = s.children.mapNotNull(::parseCall).sortedByDescending { it.ts }
+        }
         watch(g.child("acks")) { s ->
             _acks.value = s.children.associate { event ->
                 (event.key ?: "") to event.children.associate { (it.key ?: "") to (it.num("") ?: 0L).toLong() }
@@ -297,6 +329,7 @@ object Ride {
         _dest.value = null
         _regroup.value = null
         _halts.value = emptyList()
+        _calls.value = emptyList()
         _acks.value = emptyMap()
     }
 
@@ -351,6 +384,20 @@ object Ride {
             lng = s.num("lng")?.toDouble(),
             ts = s.num("ts")?.toLong() ?: 0L,
             cancelled = s.child("cancelled").value == true,
+        )
+    }
+
+    private fun parseCall(s: DataSnapshot): Call? {
+        val ts = s.num("ts")?.toLong() ?: return null
+        return Call(
+            id = s.key ?: return null,
+            uid = s.str("uid") ?: return null,
+            name = s.str("name") ?: "?",
+            kind = RoadCall.of(s.str("kind")) ?: return null, // a kind from a newer version: skip it
+            lat = s.num("lat")?.toDouble(),
+            lng = s.num("lng")?.toDouble(),
+            ts = ts,
+            sentAt = s.num("sentAt")?.toLong() ?: ts,
         )
     }
 
