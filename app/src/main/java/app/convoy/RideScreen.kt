@@ -90,6 +90,8 @@ data class RideUiState(
     val installAllowed: Boolean = true,
     /** A group code from a link the rider opened (handled once, then cleared with [RideActions.dismissLink]). */
     val linkedCode: String? = null,
+    /** Recent road calls, newest first. */
+    val calls: List<Call> = emptyList(),
 )
 
 /** What the settings page shows. */
@@ -110,6 +112,8 @@ interface RideActions {
     fun startRide()
     fun endRide()
     fun halt(reason: Reason)
+    /** A heads-up to the group (no stop). */
+    fun call(kind: RoadCall)
     fun cancelHalt(id: String)
     fun setPlace(kind: PlaceKind, place: Place)
     fun clearPlace(kind: PlaceKind)
@@ -196,6 +200,7 @@ fun RideScreen(code: String) {
     // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
     val update by Updates.state.collectAsStateWithLifecycle()
     val linkedCode by Ride.linkedCode.collectAsStateWithLifecycle()
+    val calls by Ride.calls.collectAsStateWithLifecycle()
     LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
@@ -272,6 +277,7 @@ fun RideScreen(code: String) {
             }
             override fun endRide() = RideService.stop(context)
             override fun halt(reason: Reason) = Ride.sendHalt(reason)
+            override fun call(kind: RoadCall) = Ride.sendCall(kind)
             override fun cancelHalt(id: String) = Ride.cancelHalt(id)
             override fun setPlace(kind: PlaceKind, place: Place) = Ride.setPlace(kind, place)
             override fun clearPlace(kind: PlaceKind) = Ride.clearPlace(kind)
@@ -357,7 +363,7 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -513,6 +519,12 @@ fun RideContent(
                     )
                 }
             }
+            // Friends' road calls, briefly: they're spoken too, so this is just a reminder of who said what.
+            if (state.rideActive) {
+                for (c in state.calls.filter { it.uid != state.myId && it.id !in dismissed && now - it.sentAt in 0..Thresholds.CALL_VISIBLE_MS }.take(2)) {
+                    CallCard(c, me, now, onDismiss = { dismissed += c.id })
+                }
+            }
         }
 
         // --- bottom: map buttons, then the panel ---
@@ -559,7 +571,9 @@ fun RideContent(
                     onSetDestination = { page = RidePage.SEARCH },
                 )
                 if (state.rideActive) {
-                    HaltControls(connected = state.connected, onHalt = actions::halt, onEnd = { dialog = RideDialog.EndRide })
+                    HaltControls(
+                        connected = state.connected, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
+                    )
                 } else {
                     StartRide(onStart = actions::startRide)
                 }
@@ -912,6 +926,34 @@ private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavi
     }
 }
 
+/** A friend's road call, for a minute after it was spoken. */
+@Composable
+private fun CallCard(c: Call, me: Fix?, now: Long, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+        shadowElevation = 4.dp,
+        modifier = Modifier.fillMaxWidth().testTag("call_card"),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(colors.secondary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(Ic.of(c.kind)), null, tint = colors.onSecondary, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${c.name}: ${c.kind.label}", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    listOfNotNull(Geo.describe(me, c.lat, c.lng), "${Geo.ago(now - c.sentAt)} ago").joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.testTag("call_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCancel: () -> Unit, onHide: () -> Unit) {
@@ -1073,10 +1115,26 @@ private fun PlaceRow(
 }
 
 @Composable
-private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onEnd: () -> Unit) {
+private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit) {
     val signals = LocalSignals.current
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Heads-ups first: they're for riding on, the stop calls below are for pulling over.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in RoadCall.entries) {
+                OutlinedButton(
+                    onClick = { onCall(c) },
+                    modifier = Modifier.weight(1f).height(56.dp).testTag("call_${c.name}"),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(4.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(Ic.of(c)), null, modifier = Modifier.size(20.dp))
+                        Text(c.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                }
+            }
+        }
         Button(
             onClick = { onHalt(Reason.HALT) },
             modifier = Modifier.fillMaxWidth().height(80.dp).testTag("halt"),

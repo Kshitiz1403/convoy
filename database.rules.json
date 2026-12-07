@@ -33,6 +33,13 @@
             }
           }
         },
+        "calls": {
+          ".indexOn": ["ts"],
+          "$id": {
+            ".write": "auth != null && !data.exists() && root.child('groups/' + $code + '/meta').exists() && newData.child('uid').val() === auth.uid",
+            ".validate": "newData.hasChildren(['kind', 'uid', 'name', 'ts'])"
+          }
+        },
         "acks": {
           "$id": {
             "$uid": {

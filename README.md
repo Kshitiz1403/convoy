@@ -163,6 +163,10 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
+- **Heads-ups without stopping**: **Slow down**, **Wait up**, **Bad road** and **Police**, above HALT.
+  Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
+  and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
+  announced.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
 - **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
@@ -205,7 +209,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 

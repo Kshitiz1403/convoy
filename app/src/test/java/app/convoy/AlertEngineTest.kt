@@ -159,4 +159,45 @@ class AlertEngineTest {
         e.checkRiders(near, me, moving, start)
         assertEquals(1, e.checkRiders(far, me, moving, start).size)
     }
+
+    // --- road calls ---
+
+    private fun call(
+        id: String = "c1",
+        uid: String = "ravi",
+        kind: RoadCall = RoadCall.POLICE,
+        sentAt: Long = start + 10_000,
+        lat: Double? = 18.51, // ~1.1 km north: ahead of me
+    ) = Call(id, uid, if (uid == me) "Me" else "Ravi", kind, lat, 73.80, ts = sentAt + 300, sentAt = sentAt)
+
+    @Test fun `a friend's road call chimes once, with where it was sent from`() {
+        val e = AlertEngine(start)
+        val actions = e.onCalls(listOf(call()), me, moving, connected = true, now = start + 12_000)
+        val chime = actions.single() as AlertAction.Chime
+        assertEquals("Ravi: police. 1.1 kilometers ahead of you.", chime.spoken)
+        assertEquals("Ravi: Police", chime.title)
+        assertTrue(e.onCalls(listOf(call()), me, moving, connected = true, now = start + 15_000).isEmpty())
+    }
+
+    @Test fun `each kind of road call says what it means`() {
+        assertEquals("Asha: slow down.", RoadCall.SLOW.spoken("Asha"))
+        assertEquals("Asha: wait for me.", RoadCall.WAIT.spoken("Asha"))
+        assertEquals("Asha: bad road.", RoadCall.ROAD.spoken("Asha"))
+    }
+
+    @Test fun `my own road call is confirmed, with a warning when offline`() {
+        val e = AlertEngine(start)
+        val sent = e.onCalls(listOf(call(uid = me, kind = RoadCall.SLOW)), me, moving, connected = true, now = start + 11_000)
+        assertEquals(listOf(AlertAction.Say("Slow down sent.", vibrate = true)), sent)
+        val offline = e.onCalls(listOf(call(id = "c2", uid = me)), me, moving, connected = false, now = start + 11_000)
+        assertTrue((offline.single() as AlertAction.Say).spoken.contains("No signal"))
+    }
+
+    @Test fun `a road call that arrives late, or from before the ride, is not announced`() {
+        val e = AlertEngine(start)
+        val late = call(sentAt = start + 10_000)
+        assertTrue(e.onCalls(listOf(late), me, moving, connected = true, now = start + 10_000 + Thresholds.CALL_FRESH_MS + 1).isEmpty())
+        val before = call(id = "c2", sentAt = start - 5_000)
+        assertTrue(e.onCalls(listOf(before), me, moving, connected = true, now = start + 1_000).isEmpty())
+    }
 }

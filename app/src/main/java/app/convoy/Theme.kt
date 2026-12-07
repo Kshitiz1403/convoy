@@ -198,4 +198,11 @@ object Ic {
         Reason.ISSUE -> R.drawable.ic_build
         Reason.SOS -> R.drawable.ic_sos
     }
+
+    @DrawableRes fun of(call: RoadCall): Int = when (call) {
+        RoadCall.SLOW -> R.drawable.ic_slow_down
+        RoadCall.WAIT -> R.drawable.ic_schedule
+        RoadCall.ROAD -> R.drawable.ic_warning
+        RoadCall.POLICE -> R.drawable.ic_shield
+    }
 }

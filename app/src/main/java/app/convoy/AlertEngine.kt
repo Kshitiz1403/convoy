@@ -64,6 +64,32 @@ class AlertEngine(
         }
     }
 
+    private val callsHandled = mutableSetOf<String>()
+
+    /**
+     * Road calls: a chime and the call, with how far away it was sent ("Ravi: police. 800 meters ahead
+     * of you."). One that arrives late (sent from a dead zone a while ago) is dropped rather than
+     * announced as if it were happening now.
+     */
+    fun onCalls(calls: List<Call>, myId: String?, me: Fix?, connected: Boolean, now: Long): List<AlertAction> = buildList {
+        for (c in calls.sortedBy { it.ts }) {
+            if (!callsHandled.add(c.id)) continue
+            if (c.sentAt < startedAt || now - c.sentAt > Thresholds.CALL_FRESH_MS) continue
+            if (c.uid == myId) {
+                val queued = if (connected) "" else " No signal: it goes out if you're back online soon."
+                add(AlertAction.Say("${c.kind.label} sent.$queued", vibrate = true))
+                continue
+            }
+            add(
+                AlertAction.Chime(
+                    spoken = "${c.kind.spoken(c.name)} ${Geo.spoken(me, c.lat, c.lng)}".trim(),
+                    title = "${c.name}: ${c.kind.label}",
+                    text = Geo.describe(me, c.lat, c.lng) ?: "Tap to open Convoy",
+                )
+            )
+        }
+    }
+
     /** Tells the rider who called a halt as each friend's phone receives it. */
     fun onAcks(
         halts: List<Halt>,
