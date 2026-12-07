@@ -20,7 +20,10 @@ data class Suggestion(
     val distanceM: Double?,
     val fromGoogle: Boolean,
     val place: Place? = null,
-)
+) {
+    /** "Title, subtitle": the name a picked place gets. */
+    val label: String get() = listOf(title, subtitle).filter { it.isNotBlank() }.joinToString(", ")
+}
 
 /** Where search results come from. */
 interface PlaceSource {
@@ -87,8 +90,7 @@ class GooglePlacesSource(private val client: PlacesClient) : PlaceSource {
             .build()
         session = AutocompleteSessionToken.newInstance() // this call ends the session
         val location = client.fetchPlace(request).await().place.location ?: return null
-        val label = listOf(s.title, s.subtitle).filter { it.isNotBlank() }.joinToString(", ")
-        return Place(location.latitude, location.longitude, label)
+        return Place(location.latitude, location.longitude, s.label)
     }
 
     private companion object {
@@ -109,6 +111,8 @@ class GooglePlacesSource(private val client: PlacesClient) : PlaceSource {
 class SearchSession(
     private val google: PlaceSource?,
     private val fallback: PlaceSource,
+    /** Places picked before, offered again without searching. */
+    val history: SearchHistory = SearchHistory.inMemory(),
     private val onGoogleFailed: (Exception) -> Unit = {},
 ) {
     /** Google search is configured for this build. */

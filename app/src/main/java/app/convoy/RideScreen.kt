@@ -300,6 +300,7 @@ fun RideScreen(code: String) {
                 google = GoogleSearch.client?.let(::GooglePlacesSource),
                 fallback = PhotonSource(),
                 onGoogleFailed = { Diag.error("Google place search failed; using OpenStreetMap for this search", it) },
+                history = SearchHistory(Ride.prefs.searchHistory),
             )
             override suspend fun placeName(lat: Double, lng: Double) =
                 PinNames.name(lat, lng, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
