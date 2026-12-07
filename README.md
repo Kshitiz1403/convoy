@@ -60,6 +60,14 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
      accepted the billing account for Cloud Storage yet; Google Cloud billing support can fix that.
 
    Without this step everything else works; friends just start their rides themselves.
+6. **Group links (optional).** Share sends a link like `https://<project-id>.web.app/join/K7QX2M`.
+   Tapping it opens Convoy with the code filled in. On a phone without Convoy, the link is a page with the
+   code and a download button. The page is in [`hosting/`](hosting) and is free on Firebase Hosting:
+   - Set `joinHost` in `app/build.gradle.kts` to your project's `<project-id>.web.app`.
+   - Put your signing key's **SHA-256** in `hosting/.well-known/assetlinks.json`, so Android opens the
+     links straight in Convoy. Get it from a built APK with
+     `apksigner verify --print-certs Convoy.apk` (in the Android SDK's `build-tools`), written with colons.
+   - `firebase deploy --only hosting --project <your-project-id>`
 
 ## 2. Google Maps key (optional, about 5 minutes)
 
@@ -133,8 +141,9 @@ The APK ends up at `Convoy.apk` in this folder.
    yourself, step 3). Send it to each phone (Google Drive, Telegram, USB cable…) and open it there.
 2. Allow **Install unknown apps** for the app you opened it from. If Play Protect warns about an
    unknown developer, choose **Install anyway**. This is expected for an app that isn't from the Play Store.
-3. Open Convoy and enter your name. One person taps **Create a new group** and shares the 6-letter code
-   (tap the group name at the top). Everyone else taps **Join group**.
+3. Open Convoy and enter your name. One person taps **Create a new group** and shares the group link
+   (the share button at the top). Everyone else taps the link and then **Join group**, or types the
+   6-letter code.
 4. Tap **Start ride** and allow location (**Precise**, *While using the app*) and notifications.
 5. When asked, let Convoy run **unrestricted** in the background. Some phone makers also need:
    - **Xiaomi / Redmi / POCO**: App info → *Autostart* on, *Battery saver* → **No restrictions**
@@ -184,9 +193,11 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
   `app/src/main/java/app/convoy/Models.kt`.
 - **Services used**: Firebase (positions and halts; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
-  names), and GitHub Releases (updates). All are free at this scale.
+  names), GitHub Releases (updates), and Firebase Hosting (the group link page). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
+  Its SHA-256 also goes in `hosting/.well-known/assetlinks.json`, or group links open the web page
+  instead of Convoy.
 
 ## Checking changes (development)
 
@@ -194,7 +205,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -233,5 +244,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, HTTP, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
+| `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
 | `functions/index.js` | The only server code: turns "ride started" in the database into a push to the group |
+| `hosting/` | The group link page and `assetlinks.json` (`firebase deploy --only hosting`) |
 | `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |

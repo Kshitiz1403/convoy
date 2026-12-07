@@ -21,6 +21,10 @@ val mapsApiKey: String = Properties().run {
     getProperty("MAPS_API_KEY", "").trim()
 }
 
+// Group links (https://<host>/join/K7QX2M) open Convoy. The host is the Firebase project's Hosting site,
+// which serves the page and /.well-known/assetlinks.json (see hosting/). Another project: change both.
+val joinHost = "convoy-57bb8.web.app"
+
 android {
     namespace = "app.convoy"
     compileSdk {
@@ -31,12 +35,14 @@ android {
         applicationId = "app.convoy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.9.0"
         // Real phones are ARM; dropping x86 (emulator-only) map libraries roughly halves the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        manifestPlaceholders["JOIN_HOST"] = joinHost
+        buildConfigField("String", "JOIN_HOST", "\"$joinHost\"")
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotEmpty().toString())
         // The Places SDK takes the key in code (the Maps SDK reads it from the manifest).
         buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")

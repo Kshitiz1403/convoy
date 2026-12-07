@@ -48,6 +48,9 @@ class ScreenshotTest {
 
     @Test fun join() = shoot("01_join") { JoinContent("Asha", "", busy = false, error = null, {}, {}, {}, {}) }
     @Test fun joinDark() = shoot("01_join_dark", dark = true) { JoinContent("Asha", "K7QX2M", false, null, {}, {}, {}, {}) }
+    @Test fun joinFromLink() = shoot("01b_join_from_link") {
+        JoinContent("Ravi", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
+    }
     @Test fun setupNeeded() = shoot("02_setup_needed") {
         SetupNeededScreen("Firebase isn't configured: app/google-services.json was missing when this APK was built.")
     }
@@ -124,5 +127,6 @@ class ScreenshotTest {
     @Test fun riderCard() = ride("14_rider_card", dialog = RideDialog.Rider("ravi"))
     @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
     @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
+    @Test fun switchGroup() = ride("15_switch_group", Fake.riding.copy(linkedCode = "P4WN8Q"))
 }
 

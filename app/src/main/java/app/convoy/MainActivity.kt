@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,6 +99,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleJoin(intent: Intent?) {
+        // A group link: the join screen fills in the code, or the ride screen offers to switch groups.
+        if (intent?.action == Intent.ACTION_VIEW) {
+            JoinLinks.codeFrom(intent.dataString)?.let { Ride.linkedCode.value = it }
+            return
+        }
         if (intent?.action != ACTION_JOIN_RIDE) return
         Notifs.clearInvite(this)
         // The ride screen picks this up and starts the ride through the same path as Start ride,
@@ -155,6 +161,17 @@ private fun JoinScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     val authError by Ride.authError.collectAsStateWithLifecycle()
 
+    // Opened from a group link: fill in its code.
+    var fromLink by rememberSaveable { mutableStateOf(false) }
+    val linked by Ride.linkedCode.collectAsStateWithLifecycle()
+    LaunchedEffect(linked) {
+        linked?.let {
+            code = it
+            fromLink = true
+            Ride.linkedCode.value = null
+        }
+    }
+
     fun run(action: suspend () -> Unit) {
         Ride.prefs.name = name.trim()
         busy = true
@@ -176,13 +193,17 @@ private fun JoinScreen() {
         busy = busy,
         error = error ?: authError,
         onNameChange = { name = it.take(20) },
-        onCodeChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() }.take(6) },
+        onCodeChange = { v ->
+            code = v.uppercase().filter { it.isLetterOrDigit() }.take(6)
+            fromLink = false
+        },
         onCreate = { run { Ride.createGroup() } },
         onJoin = { run { Ride.joinGroup(code) } },
+        fromLink = fromLink,
     )
 }
 
-/** The join screen as a pure function of its inputs. */
+/** The join screen as a pure function of its inputs. [fromLink]: [code] came from a group link. */
 @Composable
 fun JoinContent(
     name: String,
@@ -193,6 +214,7 @@ fun JoinContent(
     onCodeChange: (String) -> Unit,
     onCreate: () -> Unit,
     onJoin: () -> Unit,
+    fromLink: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val nameOk = name.isNotBlank()
@@ -209,6 +231,17 @@ fun JoinContent(
             style = MaterialTheme.typography.bodyLarge,
             color = colors.onSurfaceVariant,
         )
+        if (fromLink) {
+            Spacer(Modifier.height(20.dp))
+            Surface(shape = MaterialTheme.shapes.medium, color = colors.primaryContainer, modifier = Modifier.testTag("link_note")) {
+                Text(
+                    "You opened a link to group $code. ${if (nameOk) "Tap" else "Enter your name, then tap"} Join group below.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(32.dp))
 
         OutlinedTextField(
@@ -221,7 +254,9 @@ fun JoinContent(
             modifier = Modifier.fillMaxWidth().testTag("name_input"),
         )
         Spacer(Modifier.height(16.dp))
-        Button(
+        // From a link, joining is the point: Join group is the bold button, not Start a new group.
+        ProminentButton(
+            prominent = !fromLink,
             onClick = onCreate,
             enabled = nameOk && !busy,
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("create_group"),
@@ -253,7 +288,8 @@ fun JoinContent(
             modifier = Modifier.fillMaxWidth().testTag("code_input"),
         )
         Spacer(Modifier.height(12.dp))
-        FilledTonalButton(
+        ProminentButton(
+            prominent = fromLink,
             onClick = onJoin,
             enabled = nameOk && code.length == 6 && !busy,
             modifier = Modifier.fillMaxWidth().height(56.dp).testTag("join_group"),
@@ -272,4 +308,17 @@ fun JoinContent(
             Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** A filled button when [prominent], else a tonal one. */
+@Composable
+private fun ProminentButton(
+    prominent: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (prominent) Button(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
+    else FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
 }

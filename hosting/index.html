@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Convoy</title>
+<meta name="description" content="Ride together: call halts, see where everyone is, and share where you're headed.">
+<style>
+  :root { color-scheme: light dark; --orange: #D84315; --bg: #FAF8FF; --fg: #1B1B21; --muted: #5D5E67; --card: #FFFFFF; --line: #E3E1EC; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121318; --fg: #E4E1E9; --muted: #A9AAB4; --card: #1E1F25; --line: #34353C; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 26rem; margin: 0 auto; padding: 2.5rem 1.5rem 3rem; }
+  .badge { width: 4.5rem; height: 4.5rem; border-radius: 50%; background: var(--orange); display: grid; place-items: center; }
+  .badge svg { width: 2.6rem; height: 2.6rem; }
+  h1 { font-size: 2rem; margin: 1.25rem 0 .25rem; }
+  p { margin: .5rem 0; color: var(--muted); }
+  .code { font: 700 2rem/1.2 ui-monospace, "Roboto Mono", monospace; letter-spacing: .3em; color: var(--fg);
+          background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: .9rem 1rem .9rem 1.3rem;
+          margin: 1.25rem 0; text-align: center; }
+  .button { display: block; text-align: center; text-decoration: none; font-weight: 600; border-radius: 2rem;
+            padding: 1rem; margin: .75rem 0; }
+  .primary { background: var(--orange); color: #fff; }
+  .secondary { border: 1px solid var(--line); color: var(--fg); background: var(--card); }
+  ol { color: var(--muted); padding-left: 1.25rem; margin: 1.5rem 0 0; }
+  li { margin: .4rem 0; }
+  .hidden { display: none; }
+  footer { margin-top: 2rem; font-size: .8rem; color: var(--muted); }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <div class="badge" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path fill="#fff" d="M12,2L4.5,20.29L5.21,21L12,18L18.79,21L19.5,20.29Z"/></svg>
+  </div>
+
+  <section id="join" class="hidden">
+    <h1>Join the ride</h1>
+    <p>Your friends shared a Convoy group. Open it in Convoy to join them.</p>
+    <div class="code" id="code" aria-label="Group code"></div>
+    <a class="button primary" id="open" href="#">Open in Convoy</a>
+    <a class="button secondary download" href="https://github.com/Kshitiz1403/convoy/releases/latest">Download Convoy</a>
+    <ol>
+      <li>No Convoy yet? Download it and open the file. Allow <em>Install unknown apps</em> if your phone asks.</li>
+      <li>Come back here and tap <strong>Open in Convoy</strong>, or type the code above in Convoy.</li>
+    </ol>
+  </section>
+
+  <section id="home" class="hidden">
+    <h1>Convoy</h1>
+    <p>Ride together. Call halts, see where everyone is, and share where you're headed. For Android.</p>
+    <a class="button primary download" href="https://github.com/Kshitiz1403/convoy/releases/latest">Download Convoy</a>
+  </section>
+
+  <footer>Convoy is open source: <a href="https://github.com/Kshitiz1403/convoy">github.com/Kshitiz1403/convoy</a></footer>
+</main>
+<script>
+  // /join/K7QX2M: a group link. Codes are 6 letters and digits, so nothing else from the address is shown.
+  const match = location.pathname.match(/^\/join\/([A-Za-z0-9]{6})\/?$/);
+  const code = match ? match[1].toUpperCase() : null;
+  document.getElementById(code ? "join" : "home").classList.remove("hidden");
+
+  if (code) {
+    document.title = "Join " + code + " on Convoy";
+    document.getElementById("code").textContent = code;
+    // Opens Convoy if it's installed (even before Android has verified these links), else the download.
+    const link = location.host + "/join/" + code;
+    const fallback = encodeURIComponent("https://github.com/Kshitiz1403/convoy/releases/latest");
+    document.getElementById("open").href =
+      "intent://" + link + "#Intent;scheme=https;package=app.convoy;S.browser_fallback_url=" + fallback + ";end";
+  }
+
+  // Point Download straight at the newest APK rather than the releases page.
+  fetch("https://api.github.com/repos/Kshitiz1403/convoy/releases/latest")
+    .then(r => r.ok ? r.json() : null)
+    .then(release => {
+      const apk = release && (release.assets || []).find(a => /\.apk$/i.test(a.name));
+      if (!apk) return;
+      for (const a of document.querySelectorAll("a.download")) {
+        a.href = apk.browser_download_url;
+        a.textContent = "Download Convoy " + release.tag_name.replace(/^v/, "");
+      }
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>
