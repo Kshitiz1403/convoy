@@ -142,10 +142,12 @@ sealed interface RideDialog {
     data object EndRide : RideDialog
     /** What's new in the version on offer ([RideUiState.update]). */
     data object Update : RideDialog
+    /** A friend: where they are, and Navigate. Shows them live, by [uid]. */
+    data class Rider(val uid: String) : RideDialog
 }
 
-/** Draws the map: (camera handle, riders, places, padding covered by panels, on long-press). */
-typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, PaddingValues, (Double, Double) -> Unit) -> Unit
+/** Draws the map: (camera handle, riders, places, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
+typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
 
 /** The ride screen wired to live data, the ride service and system settings. */
 @Composable
@@ -356,8 +358,8 @@ fun RideScreen(code: String) {
             canOverlay = canOverlay, batteryOk = batteryOk,
         ),
         actions = actions,
-        map = { handle, riderPoints, placePoints, padding, onLongPress ->
-            RideMap(handle, riderPoints, placePoints, padding, onLongPress, Modifier.fillMaxSize())
+        map = { handle, riderPoints, placePoints, padding, onLongPress, onTap ->
+            RideMap(handle, riderPoints, placePoints, padding, onLongPress, onTap, Modifier.fillMaxSize())
         },
     )
 
@@ -438,8 +440,15 @@ fun RideContent(
     }
 
     Box(Modifier.fillMaxSize()) {
-        map(mapHandle, riderPoints, placePoints, mapPadding) { lat, lng ->
+        map(mapHandle, riderPoints, placePoints, mapPadding, { lat, lng ->
             dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
+        }) { id ->
+            // A friend, or the destination or regroup point: the same as tapping them in the panels.
+            when (id) {
+                PlaceKind.DEST.key -> state.dest?.let { dialog = RideDialog.PlaceMenu(PlaceKind.DEST, it) }
+                PlaceKind.REGROUP.key -> state.regroup?.let { dialog = RideDialog.PlaceMenu(PlaceKind.REGROUP, it) }
+                else -> friends.firstOrNull { it.uid == id }?.let { dialog = RideDialog.Rider(it.uid) }
+            }
         }
 
         // --- top: group bar, notices, friends, halt cards ---
@@ -474,8 +483,10 @@ fun RideContent(
                         if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update()
                     }
                 }
+                // Centres on them behind their card, so closing it leaves them in view.
                 FriendStrip(friends, me, now, ids, onShare = actions::shareCode) { r ->
                     if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng)
+                    dialog = RideDialog.Rider(r.uid)
                 }
             }
             for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
@@ -617,6 +628,19 @@ fun RideContent(
                 installAllowed = state.installAllowed,
                 onUpdate = { dialog = null; actions.update() },
                 onLater = { dialog = null; updateHidden = true },
+                onDismiss = { dialog = null },
+            )
+        }
+        is RideDialog.Rider -> state.riders[d.uid]?.let { r ->
+            RiderDialog(
+                r = r,
+                color = parse(riderColor(r.uid, ids)),
+                me = me,
+                now = now,
+                onNavigate = {
+                    dialog = null
+                    if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
+                },
                 onDismiss = { dialog = null },
             )
         }
@@ -1188,6 +1212,57 @@ private fun PlaceMenuDialog(
         },
     )
 }
+
+/** A friend's card: how far and how they're doing, and Navigate to where they are now. */
+@Composable
+private fun RiderDialog(r: Rider, color: Color, me: Fix?, now: Long, onNavigate: () -> Unit, onDismiss: () -> Unit) {
+    val status = friendStatus(r, me, now)
+    val located = r.lat != null && r.lng != null
+    val age = now - r.ts
+    val fresh = r.riding && r.ts > 0 && age <= Thresholds.STALE_MS
+    val details = listOfNotNull(
+        // The chip's status only gives the distance while they're riding with a signal.
+        Geo.describe(me, r.lat, r.lng)?.takeUnless { fresh },
+        if (located && r.ts > 0 && !r.riding) "location from ${Geo.ago(age)} ago" else null, // riding: the status says it
+        r.battery?.takeIf { fresh }?.let { "battery $it%" },
+    )
+    AlertDialog(
+        modifier = DialogTags,
+        onDismissRequest = onDismiss,
+        icon = { Avatar(r.name, color, 48.dp, faded = status.faded) },
+        title = { Text(r.name, modifier = Modifier.testTag("rider_card")) },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    status.text,
+                    textAlign = TextAlign.Center,
+                    color = if (status.alarming) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
+                if (details.isNotEmpty()) Text(details.joinToString(" · ").replaceFirstChar { it.uppercase() }, textAlign = TextAlign.Center)
+                val note = when {
+                    !located -> "${r.name}'s location isn't known yet."
+                    // Google Maps gets a fixed point; it can't follow someone who's moving.
+                    fresh && r.speed >= MOVING_M_S -> "Navigate takes you to where ${r.name} is now. It won't follow them as they ride."
+                    else -> null
+                }
+                note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onNavigate, enabled = located, modifier = Modifier.testTag("rider_navigate")) {
+                Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Navigate")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("rider_close")) { Text("Close") } },
+    )
+}
+
+/** Faster than walking pace: about 7 km/h. */
+private const val MOVING_M_S = 2.0
 
 @Composable
 private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {

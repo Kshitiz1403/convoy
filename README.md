@@ -151,6 +151,8 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
+- **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
+  then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
 - **End ride** when you're done. Location is only shared during a ride.
 
 Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery.

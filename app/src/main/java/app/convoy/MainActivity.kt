@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -116,17 +118,12 @@ private fun AppRoot() {
     }
 }
 
+/** The app icon, as on the home screen: a white navigation arrow on orange. */
 @Composable
 private fun AppBadge(size: Int = 72) {
-    Box(
-        Modifier.size(size.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(Ic.bike), null,
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size((size * 0.55f).dp),
-        )
+    Box(Modifier.size(size.dp).background(colorResource(R.color.ic_launcher_background), CircleShape)) {
+        // The launcher glyph already sits in its safe zone, so it fills the whole badge.
+        Icon(painterResource(R.drawable.ic_launcher_foreground), null, tint = Color.White, modifier = Modifier.fillMaxSize())
     }
 }
 

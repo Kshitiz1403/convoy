@@ -101,5 +101,9 @@ class ScreenshotTest {
         Fake.notRiding.copy(update = UpdateState.Failed(Fake.release, "Convoy 0.6.0 didn't finish downloading. Check your connection.")),
     )
     @Test fun updateDark() = ride("13e_update_available_dark", Fake.notRiding.copy(update = UpdateState.Available(Fake.release)), dark = true)
+
+    @Test fun riderCard() = ride("14_rider_card", dialog = RideDialog.Rider("ravi"))
+    @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
+    @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
 }
 

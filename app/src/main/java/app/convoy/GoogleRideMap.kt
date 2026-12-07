@@ -75,6 +75,7 @@ fun GoogleRideMap(
     places: List<MapPoint>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
+    onTap: (id: String) -> Unit,
     onLoadFailed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +86,7 @@ fun GoogleRideMap(
     val initialCamera = remember { InitialCamera() }
     val connected by Ride.connected.collectAsStateWithLifecycle()
     val longPress by rememberUpdatedState(onLongPress)
+    val tap by rememberUpdatedState(onTap)
     val loadFailed by rememberUpdatedState(onLoadFailed)
 
     LaunchedEffect(loaded, connected) {
@@ -144,8 +146,8 @@ fun GoogleRideMap(
         contentPadding = padding,
         mapColorScheme = if (dark) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT,
     ) {
-        for (p in places) key(p.id) { PointMarker(p) }
-        for (p in riders) key(p.id) { PointMarker(p) }
+        for (p in places) key(p.id) { PointMarker(p) { tap(p.id) } }
+        for (p in riders) key(p.id) { PointMarker(p) { tap(p.id) } }
     }
 }
 
@@ -163,7 +165,7 @@ private suspend fun CameraPositionState.animateSafely(update: CameraUpdate) {
  */
 @Composable
 @GoogleMapComposable
-private fun PointMarker(p: MapPoint) {
+private fun PointMarker(p: MapPoint, onClick: () -> Unit) {
     val size = if (p.isMe || p.icon != null) BADGE else DOT
     val showLabel = !p.isMe
     val total = if (showLabel) size + LABEL_GAP + LABEL_HEIGHT else size
@@ -178,7 +180,7 @@ private fun PointMarker(p: MapPoint) {
             p.icon != null -> 2f
             else -> 1f
         },
-        onClick = { true }, // label is always visible; no info window
+        onClick = { onClick(); true }, // true: no info window (the label is always visible)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
