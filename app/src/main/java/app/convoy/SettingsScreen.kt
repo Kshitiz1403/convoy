@@ -263,6 +263,15 @@ fun SettingsScreen(
                     tag = "leave_group",
                 )
 
+                settings.lastRide?.let { last ->
+                    Section("Rides")
+                    Row_(
+                        Ic.map, "Last ride",
+                        "${RideText.distance(last.distanceM)} · ${RideText.when_(last)}",
+                        onClick = actions::openLastRide, tag = "last_ride",
+                    )
+                }
+
                 Section("About")
                 VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
             }

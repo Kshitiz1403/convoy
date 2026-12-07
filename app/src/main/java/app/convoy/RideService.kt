@@ -93,6 +93,11 @@ class RideService : Service() {
     private var crashOverlay: CrashOverlay? = null
     private var crashCountdown: Job? = null
 
+    // The ride summary: this phone's ride, added up fix by fix, plus who rode along.
+    private var recorder: RideRecorder? = null
+    private val ridersSeen = mutableSetOf<String>()
+    private var ticks = 0
+
     // SOS by text: when no friend's phone confirms an SOS in time, text it from this phone's SIM.
     private var sosFallback: SosFallback? = null
     private var outbox: SmsOutbox? = null
@@ -181,6 +186,10 @@ class RideService : Service() {
             .apply { acquire(12 * 60 * 60_000L) }
 
         alerts = Alerts(this)
+        // Android restarting Convoy mid-ride carries on the same ride; tapping Start begins a new one.
+        recorder = RideFiles.inProgress(this)?.takeIf { !userStarted && System.currentTimeMillis() - it.startedAt < 12 * 60 * 60_000L }
+            ?: RideRecorder(System.currentTimeMillis())
+        ridersSeen.clear()
         sosFallback = SosFallback(startedAt = Ride.now())
         outbox = SmsOutbox(
             this,
@@ -218,6 +227,11 @@ class RideService : Service() {
                     for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)
                 }
                 outbox?.retryDue()
+                val myId = Ride.uid.value
+                for (r in Ride.riders.value.values) {
+                    if (r.uid != myId && r.riding && Ride.now() - r.ts < Thresholds.STALE_MS) ridersSeen += r.name
+                }
+                if (++ticks % 6 == 0) recorder?.let { r -> bestEffort { RideFiles.saveInProgress(this@RideService, r) } }
                 crashDetector?.let { d ->
                     d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
@@ -231,6 +245,7 @@ class RideService : Service() {
     }
 
     private fun endRide() {
+        finishSummary()
         if (running) Ride.setRiding(false)
         Ride.prefs.rideActive = false
         cleanup()
@@ -250,6 +265,7 @@ class RideService : Service() {
         bubble = null
         stopCrashDetection()
         endCrashCountdown()
+        recorder = null
         outbox?.close()
         outbox = null
         sosFallback = null
@@ -278,6 +294,20 @@ class RideService : Service() {
                 is AlertAction.Ack -> Ride.ack(action.haltId)
             }
         }
+    }
+
+    // --- ride summary ---
+
+    /** The ride is over (the rider ended it): add it up, keep it as the last ride, and show it if it was a real ride. */
+    private fun finishSummary() {
+        val r = recorder ?: return
+        val end = System.currentTimeMillis()
+        val halts = Ride.halts.value.count { !it.cancelled && it.ts in r.startedAt..end }
+        val s = r.summary(end, halts, ridersSeen.sorted())
+        bestEffort { RideFiles.saveLast(this, s) }
+        bestEffort { RideFiles.clearInProgress(this) }
+        Diag.log("ride summary: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}")
+        if (!s.trivial) Ride.rideSummary.value = s
     }
 
     // --- SOS by text ---
@@ -438,6 +468,12 @@ class RideService : Service() {
 
     private fun onLocation(loc: Location) {
         Ride.myLocation.value = loc
+        recorder?.onFix(
+            loc.latitude, loc.longitude,
+            speedMs = if (loc.hasSpeed()) loc.speed.toDouble() else null,
+            accuracyM = if (loc.hasAccuracy()) loc.accuracy else null,
+            at = loc.time,
+        )
         if (loc.hasSpeed()) crashDetector?.onSpeed(loc.speed.toDouble(), SystemClock.elapsedRealtime())
         // Ignore poor fixes for stop detection so GPS jitter doesn't look like movement.
         if (loc.accuracy <= 50f) {

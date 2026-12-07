@@ -2,9 +2,11 @@ package app.convoy
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
 import android.content.pm.PackageManager
 import android.os.Build
 import android.hardware.Sensor
@@ -29,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -47,12 +51,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
@@ -99,6 +105,8 @@ data class RideUiState(
     val crashSecondsLeft: Int? = null,
     /** Everyone's recent path, by uid. */
     val trails: Map<String, Trail> = emptyMap(),
+    /** A finished ride's summary to show, over everything else. */
+    val summary: RideSummary? = null,
 )
 
 /** What the settings page shows. */
@@ -113,6 +121,8 @@ data class SettingsUiState(
     val canOverlay: Boolean,
     val batteryOk: Boolean,
     val showTrails: Boolean = true,
+    /** The last ride's summary, if there was one. */
+    val lastRide: RideSummary? = null,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -142,6 +152,12 @@ interface RideActions {
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
     fun setShowTrails(on: Boolean)
+    /** Done with the ride summary. */
+    fun closeSummary()
+    /** Send a ride summary image to the share sheet. */
+    fun shareRideImage(image: ImageBitmap)
+    /** Show the last ride's summary again. */
+    fun openLastRide()
     fun setCrashDetection(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
@@ -238,6 +254,7 @@ fun RideScreen(code: String) {
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
     val trails by Ride.trails.collectAsStateWithLifecycle()
+    val rideSummary by Ride.rideSummary.collectAsStateWithLifecycle()
     val showTrails by Ride.showTrails.collectAsStateWithLifecycle()
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
@@ -364,6 +381,9 @@ fun RideScreen(code: String) {
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
             override fun setShowTrails(on: Boolean) = Ride.setShowTrails(on)
+            override fun closeSummary() { Ride.rideSummary.value = null }
+            override fun openLastRide() { Ride.rideSummary.value = RideFiles.lastRide(context) }
+            override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
             override fun setSosTexts(on: Boolean) {
                 sosTexts = on
@@ -450,13 +470,14 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft, trails = trails,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft, trails = trails, summary = rideSummary,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails,
+            lastRide = remember(resumes, rideSummary) { RideFiles.lastRide(context) },
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
@@ -708,6 +729,9 @@ fun RideContent(
             RidePage.MAP -> Unit
         }
 
+        // A finished ride's summary: over the map and pages (but under a crash countdown).
+        state.summary?.let { RideSummaryScreen(it, onShare = actions::shareRideImage, onClose = actions::closeSummary) }
+
         // Crash countdown: over everything, pages included.
         state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
     }
@@ -794,6 +818,19 @@ private fun SwitchGroupDialog(current: String, next: String, riding: Boolean, on
         confirmButton = { TextButton(onClick = onSwitch, modifier = Modifier.testTag("switch_group")) { Text("Switch to $next") } },
         dismissButton = { TextButton(onClick = onStay, modifier = Modifier.testTag("stay_in_group")) { Text("Stay in $current") } },
     )
+}
+
+/** A ride summary image to the share sheet, through the app's file provider. */
+private fun shareImage(context: Context, image: ImageBitmap) {
+    bestEffort {
+        val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "convoy-ride.png")
+        file.outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = ClipData.newRawUri(null, uri) } // lets the share sheet show a preview
+        context.startActivity(Intent.createChooser(send, "Share your ride"))
+    }
 }
 
 private fun shareCode(context: Context, code: String) {

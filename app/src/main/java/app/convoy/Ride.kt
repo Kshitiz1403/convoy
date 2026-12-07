@@ -99,6 +99,9 @@ object Ride {
     /** Seconds left before crash detection sends an SOS, while it counts down. Written by the ride service. */
     val crashCountdown = MutableStateFlow<Int?>(null)
 
+    /** A finished ride's summary, waiting to be shown. Written by the ride service when the ride ends. */
+    val rideSummary = MutableStateFlow<RideSummary?>(null)
+
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
 
