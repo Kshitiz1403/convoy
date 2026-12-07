@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files other apps may be given access to: downloaded updates, for Android's installer -->
+<!-- Files other apps may be given access to: downloaded updates (for Android's installer) and shared images -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- A ride summary image, for the share sheet -->
+    <cache-path name="share" path="share/" />
 </paths>

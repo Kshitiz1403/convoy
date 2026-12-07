@@ -137,6 +137,8 @@ class ScreenshotTest {
             sosContacts = listOf(SosContact("Mum", "+91 99999 11111")), canSendSms = false,
         ),
     )
+    @Test fun rideSummary() = ride("19_ride_summary", Fake.notRiding.copy(summary = Fake.rideSummary))
+    @Test fun rideSummaryDark() = ride("19b_ride_summary_dark", Fake.notRiding.copy(summary = Fake.rideSummary), dark = true)
     @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
     @Test fun crashHaltReceived() = ride(
         "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),

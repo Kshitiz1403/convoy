@@ -34,6 +34,9 @@ internal open class NoActions : RideActions {
     override fun setTwoWheeler(on: Boolean) {}
     override fun setBubble(on: Boolean) {}
     override fun setShowTrails(on: Boolean) {}
+    override fun closeSummary() {}
+    override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
+    override fun openLastRide() {}
     override fun setCrashDetection(on: Boolean) {}
     override fun crashOk() {}
     override fun crashSosNow() {}
@@ -131,6 +134,19 @@ internal object Fake {
         name = "Asha", theme = ThemeMode.SYSTEM, twoWheeler = true, bubble = true, preferredMap = MapProvider.GOOGLE,
         googleAvailable = true, googleFailed = false, canOverlay = true, batteryOk = false,
     )
+
+    /** A morning ride: a 42 km loop out of Pune and back, with two friends and two halts. */
+    val rideSummary: RideSummary by lazy {
+        val start = NOW - 3 * 3_600_000L
+        val loop = (0..48).map { i ->
+            val a = i / 48.0 * 2 * Math.PI
+            TrailPoint(18.52 + 0.06 * kotlin.math.sin(a) * (1 + 0.3 * kotlin.math.cos(3 * a)), 73.85 + 0.08 * (1 - kotlin.math.cos(a)), start + i * 220_000L)
+        }
+        RideSummary(
+            startedAt = start, endedAt = NOW, distanceM = 42_310.0, movingMs = (2.4 * 3_600_000).toLong(),
+            stoppedMs = (0.6 * 3_600_000).toLong(), topSpeedMs = 27.3, route = loop, halts = 2, with = listOf("Meera", "Ravi"),
+        )
+    }
 
     /** A newer Convoy on GitHub, two versions on: what each added, newest first. */
     val release = Release(
