@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -96,9 +98,30 @@ object PlaceSearch {
     private fun httpGet(url: String) = Http.get(url)
 }
 
+/** Blocking HTTP (call it off the main thread). Both throw on network errors and non-2xx answers. */
 object Http {
-    /** A blocking GET (call it off the main thread); throws on network errors and non-2xx answers. */
-    fun get(url: String, headers: Map<String, String> = emptyMap()): String {
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+        request(url, headers) { c -> c.inputStream.bufferedReader().use { it.readText() } }
+
+    /** Saves [url] to [to], reporting (bytes so far, total bytes or -1). Follows redirects (GitHub's downloads redirect). */
+    fun download(url: String, to: File, onProgress: (done: Long, total: Long) -> Unit) = request(url, emptyMap()) { c ->
+        val total = c.contentLengthLong
+        c.inputStream.use { input ->
+            to.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var done = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    done += n
+                    onProgress(done, total)
+                }
+            }
+        }
+    }
+
+    private fun <T> request(url: String, headers: Map<String, String>, read: (HttpURLConnection) -> T): T {
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 10_000
@@ -106,7 +129,7 @@ object Http {
         headers.forEach(c::setRequestProperty)
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
+            return read(c)
         } finally {
             c.disconnect()
         }
@@ -154,14 +177,21 @@ object Sys {
      * SHA-1 of the certificate this build is signed with ("25B2E1…"), as Google's key restrictions
      * expect it. Read at runtime so a build signed on another computer identifies itself correctly.
      */
-    @SuppressLint("PackageManagerGetSignatures") // only identifies ourselves to Google; nothing trusts it
+    fun signingSha1(context: Context): String? =
+        signerSha1 { flags -> context.packageManager.getPackageInfo(context.packageName, flags) }
+
+    /** The same for a downloaded APK: a mismatch means Android would refuse it as an update. */
+    fun archiveSigningSha1(context: Context, apk: File): String? =
+        signerSha1 { flags -> context.packageManager.getPackageArchiveInfo(apk.path, flags) }
+
+    // Identifies ourselves to Google and catches a wrong download early; Android itself enforces the real check.
+    @SuppressLint("PackageManagerGetSignatures")
     @Suppress("DEPRECATION") // GET_SIGNATURES is the only way before Android 9
-    fun signingSha1(context: Context): String? = runCatching {
-        val pm = context.packageManager
+    private fun signerSha1(packageInfo: (flags: Int) -> PackageInfo?): String? = runCatching {
         val certs = if (Build.VERSION.SDK_INT >= 28) {
-            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+            packageInfo(PackageManager.GET_SIGNING_CERTIFICATES)?.signingInfo?.apkContentsSigners
         } else {
-            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+            packageInfo(PackageManager.GET_SIGNATURES)?.signatures
         }
         val cert = certs?.firstOrNull() ?: return@runCatching null
         MessageDigest.getInstance("SHA-1").digest(cert.toByteArray()).joinToString("") { "%02X".format(it) }

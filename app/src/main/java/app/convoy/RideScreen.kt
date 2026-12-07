@@ -85,6 +85,9 @@ data class RideUiState(
     val mapProvider: MapProvider,
     val googleFailed: Boolean,
     val now: Long,
+    val update: UpdateState = UpdateState.Unknown,
+    /** Whether Android already lets Convoy install apps (else it asks during the first update). */
+    val installAllowed: Boolean = true,
 )
 
 /** What the settings page shows. */
@@ -124,6 +127,10 @@ interface RideActions {
     /** A fresh place search, one per visit to the search page (one Google billing session). */
     fun newSearch(): SearchSession
     suspend fun placeName(lat: Double, lng: Double): String?
+    /** Look for a newer Convoy now (Settings). */
+    fun checkForUpdate()
+    /** Download the newer Convoy, or open Android's installer once it's downloaded. */
+    fun update()
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
@@ -133,6 +140,8 @@ sealed interface RideDialog {
     data class Pin(val place: Place) : RideDialog
     data class PlaceMenu(val kind: PlaceKind, val place: Place) : RideDialog
     data object EndRide : RideDialog
+    /** What's new in the version on offer ([RideUiState.update]). */
+    data object Update : RideDialog
 }
 
 /** Draws the map: (camera handle, riders, places, padding covered by panels, on long-press). */
@@ -176,6 +185,11 @@ fun RideScreen(code: String) {
     }
     val canOverlay = remember(resumes) { Settings.canDrawOverlays(context) }
     val batteryOk = remember(resumes) { Sys.batteryUnrestricted(context) }
+    val installAllowed = remember(resumes) { context.packageManager.canRequestPackageInstalls() }
+
+    // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
+    val update by Updates.state.collectAsStateWithLifecycle()
+    LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
     val view = LocalView.current
@@ -287,7 +301,26 @@ fun RideScreen(code: String) {
             )
             override suspend fun placeName(lat: Double, lng: Double) =
                 PinNames.name(lat, lng, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
+            override fun checkForUpdate() = Updates.check(context, force = true)
+            override fun update() {
+                // Installing restarts Convoy, which would end the ride.
+                if (!Ride.rideActive.value) Updates.proceed(context)
+            }
         }
+    }
+
+    // A finished download goes straight to Android's installer, once. [update] only changes while Convoy
+    // is on screen, so a download that finishes in the background waits for the rider to come back.
+    LaunchedEffect(update, rideActive) {
+        val u = update
+        if (u is UpdateState.Ready && !u.opened && !rideActive) actions.update()
+    }
+    // The first update stops at Android's "allow installs from this source". Turning that on brings the
+    // rider back to Convoy, not to the installer (Android 16), so reopen it for them.
+    var wasAllowed by remember { mutableStateOf(installAllowed) }
+    LaunchedEffect(installAllowed) {
+        if (installAllowed && !wasAllowed && update is UpdateState.Ready && !rideActive) actions.update()
+        wasAllowed = installAllowed
     }
 
     // Tapped Join on a ride invite: start the ride the same way the Start button does.
@@ -315,6 +348,7 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
+            update = update, installAllowed = installAllowed,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -360,6 +394,7 @@ fun RideContent(
     var bottomPanelPx by remember { mutableIntStateOf(0) }
     val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
     var fallbackNoticeHidden by remember { mutableStateOf(false) }
+    var updateHidden by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(initialDialog) }
     var page by remember { mutableStateOf(initialPage) }
     val dismissed = remember { mutableStateListOf<String>() }
@@ -432,6 +467,12 @@ fun RideContent(
                         Ic.map,
                         onClick = { fallbackNoticeHidden = true },
                     )
+                }
+                // Not during a ride: installing restarts Convoy.
+                if (!state.rideActive && !updateHidden) {
+                    UpdateBanner(state.update) {
+                        if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update()
+                    }
                 }
                 FriendStrip(friends, me, now, ids, onShare = actions::shareCode) { r ->
                     if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng)
@@ -529,6 +570,8 @@ fun RideContent(
             RidePage.SETTINGS -> SettingsScreen(
                 code = state.code,
                 settings = settings,
+                update = state.update,
+                rideActive = state.rideActive,
                 actions = actions,
                 onBack = { page = RidePage.MAP },
             )
@@ -568,6 +611,15 @@ fun RideContent(
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Keep riding") } },
         )
+        RideDialog.Update -> (state.update as? UpdateState.Available)?.let {
+            UpdateDialog(
+                release = it.release,
+                installAllowed = state.installAllowed,
+                onUpdate = { dialog = null; actions.update() },
+                onLater = { dialog = null; updateHidden = true },
+                onDismiss = { dialog = null },
+            )
+        }
         null -> Unit
     }
 }

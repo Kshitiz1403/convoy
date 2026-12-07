@@ -161,14 +161,24 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
   and sent when you're back online (you'll hear "No signal").
 - **Alerts only reach phones with a ride running.** Ride invites are the exception: they arrive even
   with Convoy closed (as long as notifications are allowed for it).
-- **Updates**: build again and install the new APK over the old one. Builds are signed with this
-  computer's debug key (`%USERPROFILE%\.android\debug.keystore`), so keep that file. A build from another
-  computer has a different key, and friends would need to uninstall the old version first.
+- **Updates** (from 0.6.0): when a newer version is on the repo's **Releases** page, Convoy shows
+  "*Convoy 0.7.0 is out*" on the map. Tap it, then **Update**: Convoy downloads it and Android asks
+  "*Do you want to update this app?*". The first time, Android first asks to allow installs from Convoy
+  (**Allow from this source**). Updates aren't offered during a ride, because installing restarts the app.
+  Convoy looks at most hourly, when it comes to the front; ⚙️ → **About** checks on demand.
+- **Publishing an update**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, and
+  create a GitHub release tagged `v<versionName>` with the APK attached. The headlines of the
+  `- **Headline.** details` points under a `## What's new` heading show in the app's update dialog.
+  Drafts and pre-releases are never offered. Every phone is offered a release as soon as it's published.
+- **Keep the signing key**: builds are signed with this computer's debug key
+  (`%USERPROFILE%\.android\debug.keystore`), and Android only installs an update signed with the same key.
+  A build from another computer has a different key: Convoy refuses it with a message, and friends would
+  need to uninstall the old version first.
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
 - **Services used**: Firebase (positions and halts; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
-  names). All are free at this scale.
+  names), and GitHub Releases (updates). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
 
@@ -178,7 +188,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, stopped riders, gaps (`AlertEngineTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -211,7 +221,9 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
-| `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, permission/settings helpers |
+| `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
+| `UpdateUi.kt` | The "new version" banner and dialog (the Settings row is in `SettingsScreen.kt`) |
+| `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, HTTP, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
 | `functions/index.js` | The only server code: turns "ride started" in the database into a push to the group |
