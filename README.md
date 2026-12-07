@@ -181,6 +181,10 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
   the time in the text tells the reader how old it is when it finally arrives. Cancelling a texted SOS
   texts the same people that it's cancelled. Normal SMS charges apply.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
+- **Ride trails**: everyone's path from the last 3 hours is drawn in their colour, so you can see who took a
+  different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
+  extra is stored and friends on older versions show up too. A trail starts when your Convoy started
+  receiving, and is gone if Convoy is closed.
 - **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
 - **End ride** when you're done. Location is only shared during a ride.
@@ -223,7 +227,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); ride trails (`TrailsTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -253,6 +257,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
 | `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
+| `Trails.kt` | Ride trails: each rider's recent path, built from the positions this phone receives (pure logic, unit-tested) |
 | `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |

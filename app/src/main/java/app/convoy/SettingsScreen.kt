@@ -133,6 +133,11 @@ fun SettingsScreen(
                     Row_(Ic.map, "OpenFreeMap", "Google Maps needs an API key in the build (see README)")
                 }
                 SwitchRow_(
+                    Ic.map, "Ride trails",
+                    "Each rider's path on the map in their colour, so you can see who took a different road",
+                    settings.showTrails, actions::setShowTrails,
+                )
+                SwitchRow_(
                     Ic.bike, "Two-wheeler routing",
                     "Google Maps navigation uses motorcycle routes where it can",
                     settings.twoWheeler, actions::setTwoWheeler,
