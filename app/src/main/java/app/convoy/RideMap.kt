@@ -153,15 +153,16 @@ fun RideMap(
     places: List<MapPoint>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
+    onTap: (id: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val provider by MapChoice.effective.collectAsStateWithLifecycle()
     when (provider) {
         MapProvider.GOOGLE -> GoogleRideMap(
-            handle, riders, places, padding, onLongPress,
+            handle, riders, places, padding, onLongPress, onTap,
             onLoadFailed = MapChoice::markGoogleFailed,
             modifier = modifier,
         )
-        MapProvider.OPENFREEMAP -> LibreRideMap(handle, riders, places, padding, onLongPress, modifier)
+        MapProvider.OPENFREEMAP -> LibreRideMap(handle, riders, places, padding, onLongPress, onTap, modifier)
     }
 }

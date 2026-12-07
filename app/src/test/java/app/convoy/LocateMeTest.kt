@@ -29,7 +29,7 @@ class LocateMeTest {
     }
 
     /** A map that only records where it was asked to centre. */
-    private val recordingMap: MapSlot = { handle, _, _, _, _ ->
+    private val recordingMap: MapSlot = { handle, _, _, _, _, _ ->
         DisposableEffect(handle) {
             val owner = Any()
             handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null })

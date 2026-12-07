@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 /* Shared test data: fake riders and places, a stand-in map, and actions that do nothing. */
 
 /** Stand-in for the map, which needs a real device to render. */
-internal val FakeMap: MapSlot = { _, _, _, _, _ ->
+internal val FakeMap: MapSlot = { _, _, _, _, _, _ ->
     val dark = LocalDarkTheme.current
     Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF2B2D31) else Color(0xFFE9E5DC)), contentAlignment = Alignment.Center) {
         Text("map renders on device", color = Color(0xFF9E9A90))

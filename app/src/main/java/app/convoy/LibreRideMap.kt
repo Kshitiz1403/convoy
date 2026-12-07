@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.graphics.RectF
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +50,7 @@ fun LibreRideMap(
     places: List<MapPoint>,
     padding: PaddingValues,
     onLongPress: (lat: Double, lng: Double) -> Unit,
+    onTap: (id: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -60,6 +62,7 @@ fun LibreRideMap(
     val initialCamera = remember { InitialCamera() }
     val dark = LocalDarkTheme.current
     val longPress by rememberUpdatedState(onLongPress)
+    val tap by rememberUpdatedState(onTap)
     val currentPadding by rememberUpdatedState(padding)
 
     DisposableEffect(lifecycle, mapView) {
@@ -90,6 +93,15 @@ fun LibreRideMap(
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isLogoEnabled = false
             m.addOnMapLongClickListener { p -> longPress(p.latitude, p.longitude); true }
+            // Markers are drawn into the map, so find the one under the finger (with some slack for fat fingers).
+            val slack = with(density) { 16.dp.toPx() }
+            m.addOnMapClickListener { p ->
+                val at = m.projection.toScreenLocation(p)
+                val near = RectF(at.x - slack, at.y - slack, at.x + slack, at.y + slack)
+                val id = m.queryRenderedFeatures(near, "riders-dot", "places-dot").firstNotNullOfOrNull { it.getStringProperty("id") }
+                id?.let(tap)
+                id != null
+            }
             handle.attach(
                 owner = mapView,
                 focus = { lat, lng, zoom ->
@@ -183,6 +195,7 @@ private fun labelStyle(): Array<PropertyValue<*>> = arrayOf(
 private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.fromFeatures(
     map { p ->
         Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
+            addStringProperty("id", p.id)
             addStringProperty("label", p.label)
             addStringProperty("color", p.color)
             addNumberProperty("opacity", p.opacity)
