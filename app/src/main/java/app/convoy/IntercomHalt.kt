@@ -37,7 +37,7 @@ class PausePlay {
 
     enum class NotIt(val text: String) {
         NEW_SONG("the song changed"),
-        OTHER_SOUND("another app made a sound just then"),
+        OTHER_SOUND("something else made a sound just then"),
     }
 
     private class Press(val at: Long, val track: String?, val positionMs: Long)
@@ -88,6 +88,9 @@ class PausePlay {
             otherSoundAt != null && otherSoundAt >= first.at - OTHER_SOUND_MS -> NotIt.OTHER_SOUND
             else -> null
         }
+        // Only one of them may have been a press: music restarting after an alarm, then the rider's pause.
+        // That pause can still be the first of a real pair.
+        if (why != null) last = second
         return Gesture(wasPlaying = playing == true, gapMs = second.at - first.at, why = why)
     }
 }

@@ -22,7 +22,7 @@ class IntercomSettingsTest {
     private val actions = object : NoActions() {
         override fun setIntercomHalt(on: Boolean) { did += "intercom $on" }
         override fun allowMediaAccess() { did += "allow" }
-        override fun openAppSettings() { did += "app settings" }
+        override fun openAppsList() { did += "apps list" }
         override fun cancelHaltCountdown() { did += "cancel" }
     }
 
@@ -45,7 +45,7 @@ class IntercomSettingsTest {
         compose.onNodeWithText("Convoy is set up not to receive any", substring = true).assertExists()
         compose.onNodeWithTag("allow_media").performClick()
         compose.onNodeWithTag("restricted_setting").performClick()
-        assertEquals(listOf("allow", "app settings"), did)
+        assertEquals(listOf("allow", "apps list"), did)
     }
 
     @Test fun `on with access - how to use it`() {

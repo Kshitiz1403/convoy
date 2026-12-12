@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.media.session.PlaybackState
 import app.convoy.PausePlay.Gesture
 import app.convoy.PausePlay.NotIt
 import org.junit.Assert.assertEquals
@@ -91,6 +92,16 @@ class IntercomHaltTest {
         assertEquals("just before it", NotIt.OTHER_SOUND, checkAfter(2_000, otherSoundAt = 9_500)?.why)
     }
 
+    @Test fun `pressing right after an alarm made the music restart still works`() {
+        val alarmOver = 9_900L
+        music.reset(playing = false)
+        music.onState(true, 60_000, at = 10_000) // the alarm is over: the music restarts by itself
+        music.onState(false, 62_000, at = 12_000) // the rider: pause...
+        assertEquals(NotIt.OTHER_SOUND, music.check(now = 12_450, otherSoundAt = alarmOver)?.why)
+        music.onState(true, 62_000, at = 13_000) // ...then play
+        assertEquals(Gesture(wasPlaying = true, gapMs = 1_000), music.check(now = 13_450, otherSoundAt = alarmOver))
+    }
+
     @Test fun `directions spoken a while ago don't matter`() {
         pausePlay(1_000)
         assertEquals(Gesture(true, 1_000), checkAfter(1_000, otherSoundAt = 8_000))
@@ -104,6 +115,18 @@ class IntercomHaltTest {
     }
 
     // --- no music app open: the presses themselves ---
+
+    @Test fun `an app that holds a media session without any music isn't an open music app`() {
+        fun open(state: Int?, hasPlayed: Boolean = false) = IntercomButtons.isOpen(state, hasPlayed)
+        assertFalse("the Google app", open(PlaybackState.STATE_NONE))
+        assertFalse("Android 13's Bluetooth service", open(PlaybackState.STATE_ERROR))
+        assertFalse("says nothing at all", open(null))
+        assertFalse("opened, but nothing played yet", open(PlaybackState.STATE_STOPPED))
+        assertTrue(open(PlaybackState.STATE_PLAYING))
+        assertTrue("between songs", open(PlaybackState.STATE_BUFFERING))
+        assertTrue(open(PlaybackState.STATE_PAUSED))
+        assertTrue("says stopped when the rider paused it", open(PlaybackState.STATE_STOPPED, hasPlayed = true))
+    }
 
     @Test fun `two presses call a halt, one on its own asks where everyone is`() {
         val b = ButtonPresses()
