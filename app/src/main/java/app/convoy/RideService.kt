@@ -500,6 +500,8 @@ class RideService : Service() {
             alerts?.confirm("Calling a halt in $HALT_COUNTDOWN_S seconds. Press play to cancel.")
             for (left in HALT_COUNTDOWN_S downTo 1) {
                 if (alreadyCalled()) break
+                // Always a full 3 seconds to press after hearing how, even if Convoy had other things to say first.
+                if (left == 3) alerts?.awaitQuiet()
                 Ride.haltCountdown.value = left
                 bubble?.countdown(left)
                 if (left <= 3) alerts?.tick()

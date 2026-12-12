@@ -81,9 +81,9 @@ class Alerts(context: Context) {
         confirm(spoken)
     }
 
-    /** Waits until Convoy has nothing left to say. */
+    /** Waits until Convoy has nothing left to say (no wait on a phone that can't speak). */
     suspend fun awaitQuiet() {
-        withTimeoutOrNull(10_000) { while (speaking > 0 || pending.isNotEmpty()) delay(100) }
+        withTimeoutOrNull(10_000) { while (speaking > 0) delay(50) }
     }
 
     /** A countdown's last seconds. On the media channel, so it's in the helmet, not from the phone's speaker. */
