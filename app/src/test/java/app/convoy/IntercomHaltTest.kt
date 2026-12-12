@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.media.session.PlaybackState
 import app.convoy.PausePlay.Gesture
 import app.convoy.PausePlay.NotIt
 import org.junit.Assert.assertEquals
@@ -114,6 +115,18 @@ class IntercomHaltTest {
     }
 
     // --- no music app open: the presses themselves ---
+
+    @Test fun `an app that holds a media session without any music isn't an open music app`() {
+        fun open(state: Int?, hasPlayed: Boolean = false) = IntercomButtons.isOpen(state, hasPlayed)
+        assertFalse("the Google app", open(PlaybackState.STATE_NONE))
+        assertFalse("Android 13's Bluetooth service", open(PlaybackState.STATE_ERROR))
+        assertFalse("says nothing at all", open(null))
+        assertFalse("opened, but nothing played yet", open(PlaybackState.STATE_STOPPED))
+        assertTrue(open(PlaybackState.STATE_PLAYING))
+        assertTrue("between songs", open(PlaybackState.STATE_BUFFERING))
+        assertTrue(open(PlaybackState.STATE_PAUSED))
+        assertTrue("says stopped when the rider paused it", open(PlaybackState.STATE_STOPPED, hasPlayed = true))
+    }
 
     @Test fun `two presses call a halt, one on its own asks where everyone is`() {
         val b = ButtonPresses()

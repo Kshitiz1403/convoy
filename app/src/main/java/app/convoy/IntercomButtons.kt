@@ -58,25 +58,36 @@ class IntercomButtons(
     /** One press on its own, with no music app open. */
     private val onAsk: () -> Unit,
 ) {
-    private companion object {
+    companion object {
+        /** Playing, or loading the next song. */
+        internal fun isPlaying(state: Int?): Boolean = state != null && state !in SILENT
+
+        /**
+         * Whether this is music the rider has going, so the button should stay with it. Other apps keep a media
+         * session around with nothing in it: the Google app does, and so does Android 13's Bluetooth service.
+         * [hasPlayed]: during this ride. Some music apps say "stopped" when they're only paused.
+         */
+        internal fun isOpen(state: Int?, hasPlayed: Boolean): Boolean =
+            hasPlayed || isPlaying(state) || state == PlaybackState.STATE_PAUSED
+
         /** A music app gets this long to go quiet by itself before Convoy presses pause in it. */
-        const val QUIET_WAIT_MS = 1_000L
+        private const val QUIET_WAIT_MS = 1_000L
         /** ...and this long to start again by itself before Convoy presses play in it. */
-        const val RESUME_WAIT_MS = 1_500L
+        private const val RESUME_WAIT_MS = 1_500L
         /** After a countdown, the music starting again isn't the rider's doing. */
-        const val AFTERMATH_MS = 3_000L
+        private const val AFTERMATH_MS = 3_000L
 
         /** Sounds that make a music app pause for a moment: calls, alarms, notifications, directions, assistants. */
-        val INTERRUPTING = setOf(
+        private val INTERRUPTING = setOf(
             AudioAttributes.USAGE_VOICE_COMMUNICATION, AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
             AudioAttributes.USAGE_ALARM, AudioAttributes.USAGE_NOTIFICATION, AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
             AudioAttributes.USAGE_NOTIFICATION_EVENT, AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY,
             AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioAttributes.USAGE_ASSISTANT,
         )
-        val SILENT = setOf(
+        private val SILENT = setOf(
             PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR,
         )
-        val PLAY_PAUSE_KEYS = setOf(
+        private val PLAY_PAUSE_KEYS = setOf(
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
         )
     }
@@ -142,7 +153,7 @@ class IntercomButtons(
         audio.registerAudioPlaybackCallback(onSounds, handler)
         interrupting = audio.activePlaybackConfigurations.count { it.audioAttributes.usage in INTERRUPTING }
         follow(open, atStart = true)
-        Diag.log("intercom halt on: ${players.size} music app(s) open")
+        Diag.log("intercom halt on: ${players.values.count { it.open }} music app(s) open")
         return true
     }
 
@@ -180,7 +191,7 @@ class IntercomButtons(
         if (!running || holding || button != null || now() < quietUntil || audio.mode != AudioManager.MODE_NORMAL) return
         // Never while music plays: its app would lose the button.
         if (audio.isMusicActive || players.values.any { it.playing }) return
-        val nobody = players.values.none { it.controller.playbackState != null } ||
+        val nobody = players.values.none { it.open } ||
             // Open, but the button has stopped reaching it.
             (Build.VERSION.SDK_INT >= 33 && runCatching { sessions.mediaKeyEventSessionPackageName }.getOrNull() == "")
         if (nobody) takeButton()
@@ -191,6 +202,8 @@ class IntercomButtons(
         private val gesture = PausePlay()
         var playing = isPlaying(controller.playbackState)
             private set
+        private var hasPlayed = playing
+        val open get() = isOpen(controller.playbackState?.state, hasPlayed)
 
         init {
             gesture.onTrack(track(controller.metadata))
@@ -205,6 +218,7 @@ class IntercomButtons(
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             playing = isPlaying(state)
+            if (playing) hasPlayed = true
             if (holding) {
                 gesture.reset(playing)
                 if (held?.player === this) {
@@ -242,8 +256,7 @@ class IntercomButtons(
         }
     }
 
-    /** Playing, or loading the next song. */
-    private fun isPlaying(s: PlaybackState?): Boolean = s != null && s.state !in SILENT
+    private fun isPlaying(s: PlaybackState?): Boolean = isPlaying(s?.state)
 
     private fun position(s: PlaybackState?): Long = s?.position ?: -1
 

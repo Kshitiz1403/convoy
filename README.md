@@ -179,8 +179,8 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
     starting or finishing a sentence when you press, Convoy can't tell the two apart and ignores it: press again.
   - It needs **notification access**, which is how Android lets an app see whether music is playing or paused.
     Android warns that it covers reading your notifications; Convoy is set up to receive none (`MediaAccess` in
-    the manifest). For apps from outside the Play Store, Android 13+ blocks it at first: App info → ⋮ →
-    **Allow restricted settings**, then allow it.
+    the manifest). For apps from outside the Play Store, Android 13+ blocks it at first. Then: Settings →
+    Apps → Convoy → ⋮ → **Allow restricted settings**, and allow it again.
   - Intercoms differ. Settings shows the latest presses Convoy noticed and what it made of them. The intercom's
     own FM radio, or music shared from a friend's intercom, doesn't go through your phone, so it can't work there.
 - **Heads-ups without stopping**: **Slow down**, **Wait up**, **Bad road** and **Police**, above HALT.

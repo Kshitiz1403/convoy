@@ -237,6 +237,18 @@ object Sys {
         bestEffort { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
+    /**
+     * Android's list of apps. Convoy's own page ([openAppSettings]) looks the same either way, but on Android 13
+     * it only has the menu with "Allow restricted settings" when it's opened from this list.
+     */
+    fun openAppsList(context: Context) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            openAppSettings(context)
+        }
+    }
+
     /** The app's system page, where phone-maker-specific battery/autostart settings live. */
     fun openAppSettings(context: Context) {
         bestEffort {

@@ -204,9 +204,9 @@ fun SettingsScreen(
                     if (Build.VERSION.SDK_INT >= 33) {
                         Row_(
                             Ic.settings, "Android doesn't let you?",
-                            "It blocks this at first for apps from outside the Play Store. Once it has said so, tap here, then ⋮ at the " +
-                                "top, then Allow restricted settings. Then tap Allow above again.",
-                            onClick = actions::openAppSettings, tag = "restricted_setting",
+                            "It blocks this at first for apps from outside the Play Store. Once it has said so, tap here, choose " +
+                                "Convoy, then ⋮ at the top, then Allow restricted settings. Then tap Allow above again.",
+                            onClick = actions::openAppsList, tag = "restricted_setting",
                         )
                     }
                 }

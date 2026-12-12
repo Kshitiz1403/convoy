@@ -184,6 +184,8 @@ interface RideActions {
     fun setIntercomHalt(on: Boolean)
     /** Open Android's page for letting Convoy see the music (notification access). */
     fun allowMediaAccess()
+    /** Open Android's list of apps, where a restricted setting can be allowed for Convoy. */
+    fun openAppsList()
     /** Stop a halt called from the intercom while it's still counting down. */
     fun cancelHaltCountdown()
     fun chooseMap(provider: MapProvider)
@@ -423,6 +425,7 @@ fun RideScreen(code: String) {
             override fun crashSosNow() = RideService.crashSosNow(context)
             override fun setIntercomHalt(on: Boolean) = Ride.setIntercomHalt(on)
             override fun allowMediaAccess() = Sys.openNotificationAccess(context)
+            override fun openAppsList() = Sys.openAppsList(context)
             override fun cancelHaltCountdown() = RideService.cancelHaltCountdown(context)
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
