@@ -88,6 +88,8 @@ object Ride {
     val showTrails: StateFlow<Boolean> = _showTrails.asStateFlow()
     private val _crashDetection = MutableStateFlow(false)
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
+    private val _intercomHalt = MutableStateFlow(false)
+    val intercomHalt: StateFlow<Boolean> = _intercomHalt.asStateFlow()
 
     /** Written by the ride service (and once by the map screen for an initial position). */
     val myLocation = MutableStateFlow<Location?>(null)
@@ -98,6 +100,9 @@ object Ride {
 
     /** Seconds left before crash detection sends an SOS, while it counts down. Written by the ride service. */
     val crashCountdown = MutableStateFlow<Int?>(null)
+
+    /** Seconds left before a halt called from the intercom goes out, while it counts down. Written by the ride service. */
+    val haltCountdown = MutableStateFlow<Int?>(null)
 
     /** A finished ride's summary, waiting to be shown. Written by the ride service when the ride ends. */
     val rideSummary = MutableStateFlow<RideSummary?>(null)
@@ -118,6 +123,7 @@ object Ride {
         prefs = Prefs(context.applicationContext)
         _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
+        _intercomHalt.value = prefs.intercomHalt
         _showTrails.value = prefs.trails
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
@@ -234,6 +240,11 @@ object Ride {
     fun setCrashDetection(on: Boolean) {
         prefs.crashDetection = on
         _crashDetection.value = on
+    }
+
+    fun setIntercomHalt(on: Boolean) {
+        prefs.intercomHalt = on
+        _intercomHalt.value = on
     }
 
     fun publishLocation(loc: Location, stillSince: Long, battery: Int?) {

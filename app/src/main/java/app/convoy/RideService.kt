@@ -53,7 +53,9 @@ class RideService : Service() {
         private const val ACTION_HALT = "app.convoy.action.HALT"
         private const val ACTION_CRASH_OK = "app.convoy.action.CRASH_OK"
         private const val ACTION_CRASH_SOS = "app.convoy.action.CRASH_SOS"
+        private const val ACTION_CANCEL_HALT = "app.convoy.action.CANCEL_HALT"
         private const val CRASH_COUNTDOWN_S = 30
+        private const val HALT_COUNTDOWN_S = 5
         private const val CRASH_NOTIFICATION_ID = 7
         private const val CANCEL_TAG = ":cancelled"
 
@@ -78,6 +80,11 @@ class RideService : Service() {
         fun crashSosNow(context: Context) {
             context.startService(Intent(context, RideService::class.java).setAction(ACTION_CRASH_SOS))
         }
+
+        /** Stop a halt called from the intercom while it's still counting down. */
+        fun cancelHaltCountdown(context: Context) {
+            context.startService(Intent(context, RideService::class.java).setAction(ACTION_CANCEL_HALT))
+        }
     }
 
     private lateinit var fused: FusedLocationProviderClient
@@ -92,6 +99,10 @@ class RideService : Service() {
     private var crashDetector: CrashDetector? = null
     private var crashOverlay: CrashOverlay? = null
     private var crashCountdown: Job? = null
+
+    // Halt from the intercom: only while a ride runs, and only when turned on in Settings.
+    private var intercom: IntercomButtons? = null
+    private var haltCountdown: Job? = null
 
     // The ride summary: this phone's ride, added up fix by fix, plus who rode along.
     private var recorder: RideRecorder? = null
@@ -137,6 +148,7 @@ class RideService : Service() {
             ACTION_HALT -> if (running) Ride.sendHalt(Reason.HALT)
             ACTION_CRASH_OK -> crashOk()
             ACTION_CRASH_SOS -> crashSosNow()
+            ACTION_CANCEL_HALT -> cancelHaltCountdown()
             // ACTION_START, or a null intent when Android restarts us after killing the process.
             else -> if (!beginRide(userStarted = intent?.action == ACTION_START)) {
                 stopSelf()
@@ -199,7 +211,9 @@ class RideService : Service() {
             },
             onFirstFailure = { alerts?.say("No mobile network. Convoy will keep trying to text your SOS.") },
         )
-        bubble = HaltBubble(this, onHalt = { Ride.sendHalt(Reason.HALT) }, onOpen = ::openApp)
+        bubble = HaltBubble(
+            this, onHalt = { Ride.sendHalt(Reason.HALT) }, onOpen = ::openApp, onCancelCountdown = ::cancelHaltCountdown,
+        )
 
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = s
@@ -215,6 +229,7 @@ class RideService : Service() {
         s.launch { Ride.dest.collect { perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix())) } }
         s.launch { Ride.regroup.collect { perform(e.onPlace(PlaceKind.REGROUP, it, Ride.uid.value, myFix())) } }
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
+        s.launch { Ride.intercomHalt.collect { checkIntercom() } }
         s.launch {
             combine(AppVisibility.foreground, Ride.bubbleEnabled) { fg, on -> on && !fg }
                 .collect { show -> if (show) bubble?.show() else bubble?.hide() }
@@ -236,6 +251,7 @@ class RideService : Service() {
                     d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
                 }
+                checkIntercom()
                 updateRideNotification()
                 delay(5_000)
             }
@@ -265,6 +281,9 @@ class RideService : Service() {
         bubble = null
         stopCrashDetection()
         endCrashCountdown()
+        endHaltCountdown()
+        intercom?.stop()
+        intercom = null
         recorder = null
         outbox?.close()
         outbox = null
@@ -376,6 +395,7 @@ class RideService : Service() {
     private fun onCrash(c: Crash) {
         val s = scope ?: return
         Diag.log("crash suspected: ${"%.1f".format(c.peakG)} g, then no movement")
+        endHaltCountdown()
         crashCountdown?.cancel()
         crashCountdown = s.launch {
             for (left in CRASH_COUNTDOWN_S downTo 1) {
@@ -448,6 +468,77 @@ class RideService : Service() {
         } catch (_: SecurityException) {
             // Notifications not allowed: the alarm, speech and the on-screen countdown still work.
         }
+    }
+
+    // --- halt from the intercom ---
+
+    /** Starts or stops listening to the intercom's button: the setting or Android's permission may have changed. */
+    private fun checkIntercom() {
+        if (!Ride.intercomHalt.value || !MediaAccess.allowed(this)) {
+            if (intercom != null) endHaltCountdown()
+            intercom?.stop()
+            intercom = null
+            return
+        }
+        val i = intercom ?: IntercomButtons(
+            this, onHalt = ::startHaltCountdown, onPress = ::onIntercomPress,
+            onAsk = { alerts?.say(WhereIsEveryone.spoken(Ride.riders.value.values, Ride.uid.value, myFix(), Ride.now())) },
+        ).also { intercom = it }
+        if (i.start()) i.tidy()
+    }
+
+    /** Count down out loud, with the music silent, then call a halt. */
+    private fun startHaltCountdown() {
+        val s = scope ?: return
+        if (haltCountdown?.isActive == true || crashCountdown?.isActive == true) return
+        val since = Ride.now()
+        // Called by hand meanwhile (the bubble, the app): no second one.
+        fun alreadyCalled() = Ride.halts.value.any { it.uid == Ride.uid.value && !it.cancelled && it.ts >= since }
+        intercom?.hold()
+        Diag.log("halt countdown")
+        haltCountdown = s.launch {
+            alerts?.confirm("Calling a halt in $HALT_COUNTDOWN_S seconds. Press play to cancel.")
+            for (left in HALT_COUNTDOWN_S downTo 1) {
+                if (alreadyCalled()) break
+                // Always a full 3 seconds to press after hearing how, even if Convoy had other things to say first.
+                if (left == 3) alerts?.awaitQuiet()
+                Ride.haltCountdown.value = left
+                bubble?.countdown(left)
+                if (left <= 3) alerts?.tick()
+                // The first second is longer: the sentence takes a moment to start.
+                delay(if (left == HALT_COUNTDOWN_S) 2_000 else 1_000)
+            }
+            Ride.haltCountdown.value = null
+            bubble?.countdown(null)
+            if (!alreadyCalled()) {
+                Diag.log("halt sent from the intercom")
+                Ride.sendHalt(Reason.HALT)
+            }
+            // The music waits for "Halt call sent."
+            delay(500)
+            alerts?.awaitQuiet()
+            intercom?.letGo()
+        }
+    }
+
+    /** Any press during the countdown cancels it. After it, the rider just wants the music back. */
+    private fun onIntercomPress() {
+        if (Ride.haltCountdown.value != null) cancelHaltCountdown() else endHaltCountdown()
+    }
+
+    private fun cancelHaltCountdown() {
+        if (Ride.haltCountdown.value == null) return
+        endHaltCountdown()
+        Diag.log("halt countdown cancelled")
+        alerts?.cutIn("Halt cancelled.")
+    }
+
+    private fun endHaltCountdown() {
+        haltCountdown?.cancel()
+        haltCountdown = null
+        Ride.haltCountdown.value = null
+        bubble?.countdown(null)
+        intercom?.letGo()
     }
 
     // --- location ---

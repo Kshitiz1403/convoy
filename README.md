@@ -14,6 +14,7 @@ A small Android app for riding in a group of 2–3 friends:
 Ways to call a halt without fiddling with your phone:
 - a floating red **HALT bubble** over Google Maps (press and hold it),
 - the **HALT** button in the ride notification,
+- your helmet **intercom**'s play button: pause, then play (opt-in),
 - the big button in the app, plus Fuel / Break / Issue / SOS.
 
 Follows the phone's light/dark setting, map included.
@@ -163,6 +164,20 @@ The halt tone follows the phone's **alarm** volume and speech follows **media** 
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
+- **Halt from your intercom (beta, opt-in: ⚙️ → During a ride)**: press pause, then play, about a second apart, on
+  your Bluetooth intercom. Convoy silences the music and says "*Calling a halt in 5 seconds. Press play to cancel.*"
+  Press once to cancel, or do nothing and the halt goes out. Either way the music carries on where it was.
+  - With no music app open, the same two presses work, and one press on its own answers "where is everyone?"
+    ("*Ravi: 1.1 kilometers behind you.*"). During a ride that replaces starting music from the intercom, and
+    afterwards the button needs music started once from the phone before it controls it again.
+  - Skipping songs, a normal pause, and directions or calls interrupting the music don't count. If Maps is just
+    starting or finishing a sentence when you press, Convoy can't tell the two apart and ignores it: press again.
+  - It needs **notification access**, which is how Android lets an app see whether music is playing or paused.
+    Android warns that it covers reading your notifications; Convoy is set up to receive none (`MediaAccess` in
+    the manifest). For apps from outside the Play Store, Android 13+ blocks it at first: App info → ⋮ →
+    **Allow restricted settings**, then allow it.
+  - Intercoms differ. Settings shows the latest presses Convoy noticed and what it made of them. The intercom's
+    own FM radio, or music shared from a friend's intercom, doesn't go through your phone, so it can't work there.
 - **Heads-ups without stopping**: **Slow down**, **Wait up**, **Bad road** and **Police**, above HALT.
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
@@ -231,7 +246,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS, and its summary (`RideSummaryTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS, and its summary (`RideSummaryTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -256,6 +271,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Alerts.kt` | Alarm tone, vibration, text-to-speech, notifications |
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
 | `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
+| `IntercomHalt.kt`, `IntercomButtons.kt` | Halt from the intercom: spotting pause-then-play (pure logic, unit-tested), and watching the music, silencing it and taking the button for the countdown |
 | `SosTexts.kt`, `SmsOutbox.kt` | SOS by text: when an SOS needs texting, what it says and who gets it (pure logic, unit-tested), and sending with retries |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |

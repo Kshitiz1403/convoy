@@ -3,6 +3,7 @@ package app.convoy
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -217,6 +218,23 @@ object Sys {
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
             )
         }
+    }
+
+    /** Where Android lets Convoy see whether music is playing (see [MediaAccess]): Convoy's own page if there is one. */
+    fun openNotificationAccess(context: Context) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val listener = ComponentName(context, MediaAccess::class.java).flattenToString()
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener)
+                )
+                return
+            } catch (_: ActivityNotFoundException) {
+                // The list of every such app, then.
+            }
+        }
+        bestEffort { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
     /** The app's system page, where phone-maker-specific battery/autostart settings live. */

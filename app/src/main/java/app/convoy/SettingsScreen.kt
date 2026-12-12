@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Column
@@ -171,6 +172,43 @@ fun SettingsScreen(
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("crash_detection_info"),
                     )
+                }
+                SwitchRow_(
+                    Ic.intercom, "Halt from your intercom (beta)",
+                    "Press pause, then play, about a second apart. Convoy pauses your music, counts down 5 seconds out loud, " +
+                        "then calls a halt. Press play to cancel.",
+                    settings.intercomHalt, actions::setIntercomHalt,
+                )
+                if (settings.intercomHalt && settings.mediaAccess) {
+                    Text(
+                        buildString {
+                            append("Works with or without music. With no music app open, pressing once tells you where everyone is ")
+                            append("instead of starting music. Intercoms differ, so try it at home first.")
+                            if (settings.intercomLatest.isNotEmpty()) append(" Latest noticed: ${settings.intercomLatest}.")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("intercom_info"),
+                    )
+                }
+                if (settings.intercomHalt && !settings.mediaAccess) {
+                    Row_(
+                        Ic.layers, "Needs notification access",
+                        "It's how Android lets Convoy see whether your music is playing or paused. Android will warn that it also opens " +
+                            "your notifications. Convoy is set up not to receive any.",
+                        iconTint = colors.error,
+                        trailing = {
+                            FilledTonalButton(onClick = actions::allowMediaAccess, modifier = Modifier.testTag("allow_media")) { Text("Allow") }
+                        },
+                    )
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        Row_(
+                            Ic.settings, "Android doesn't let you?",
+                            "It blocks this at first for apps from outside the Play Store. Once it has said so, tap here, then ⋮ at the " +
+                                "top, then Allow restricted settings. Then tap Allow above again.",
+                            onClick = actions::openAppSettings, tag = "restricted_setting",
+                        )
+                    }
                 }
                 if (settings.batteryOk) {
                     Row_(Ic.battery, "Runs in the background", "Battery optimisation is off for Convoy", iconTint = signals.go)

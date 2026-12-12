@@ -103,6 +103,8 @@ data class RideUiState(
     val calls: List<Call> = emptyList(),
     /** Seconds left before crash detection sends an SOS, while it counts down. */
     val crashSecondsLeft: Int? = null,
+    /** Seconds left before a halt called from the intercom goes out, while it counts down. */
+    val haltSecondsLeft: Int? = null,
     /** Everyone's recent path, by uid. */
     val trails: Map<String, Trail> = emptyMap(),
     /** A finished ride's summary to show, over everything else. */
@@ -133,6 +135,11 @@ data class SettingsUiState(
     val sosContacts: List<SosContact> = emptyList(),
     val friendsWithNumbers: List<String> = emptyList(),
     val canSendSms: Boolean = true,
+    /** Halt from the intercom, and whether Android lets Convoy see the music (it needs to). */
+    val intercomHalt: Boolean = false,
+    val mediaAccess: Boolean = true,
+    /** The latest presses it noticed, e.g. "pause, then play after 1.1 s". */
+    val intercomLatest: String = "",
 )
 
 /** Everything the ride screen can ask for. */
@@ -173,6 +180,12 @@ interface RideActions {
     fun crashOk()
     /** Send the crash SOS now instead of waiting out the countdown. */
     fun crashSosNow()
+    /** Halt from the intercom on or off (opt-in). */
+    fun setIntercomHalt(on: Boolean)
+    /** Open Android's page for letting Convoy see the music (notification access). */
+    fun allowMediaAccess()
+    /** Stop a halt called from the intercom while it's still counting down. */
+    fun cancelHaltCountdown()
     fun chooseMap(provider: MapProvider)
     fun setTheme(mode: ThemeMode)
     fun openOverlaySettings()
@@ -246,6 +259,7 @@ fun RideScreen(code: String) {
     val canOverlay = remember(resumes) { Settings.canDrawOverlays(context) }
     val batteryOk = remember(resumes) { Sys.batteryUnrestricted(context) }
     val installAllowed = remember(resumes) { context.packageManager.canRequestPackageInstalls() }
+    val mediaAccess = remember(resumes) { MediaAccess.allowed(context) }
 
     // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
     val update by Updates.state.collectAsStateWithLifecycle()
@@ -253,6 +267,8 @@ fun RideScreen(code: String) {
     val calls by Ride.calls.collectAsStateWithLifecycle()
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
+    val haltSecondsLeft by Ride.haltCountdown.collectAsStateWithLifecycle()
+    val intercomHalt by Ride.intercomHalt.collectAsStateWithLifecycle()
     val trails by Ride.trails.collectAsStateWithLifecycle()
     val rideSummary by Ride.rideSummary.collectAsStateWithLifecycle()
     val showTrails by Ride.showTrails.collectAsStateWithLifecycle()
@@ -405,6 +421,9 @@ fun RideScreen(code: String) {
             override fun allowSms() = smsPermission.launch(Manifest.permission.SEND_SMS)
             override fun crashOk() = RideService.crashOk(context)
             override fun crashSosNow() = RideService.crashSosNow(context)
+            override fun setIntercomHalt(on: Boolean) = Ride.setIntercomHalt(on)
+            override fun allowMediaAccess() = Sys.openNotificationAccess(context)
+            override fun cancelHaltCountdown() = RideService.cancelHaltCountdown(context)
             override fun openOverlaySettings() = Sys.openOverlaySettings(context)
             override fun requestBatteryUnrestricted() = Sys.requestBatteryUnrestricted(context)
             override fun openAppSettings() = Sys.openAppSettings(context)
@@ -470,7 +489,8 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft, trails = trails, summary = rideSummary,
+            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
+            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -482,6 +502,7 @@ fun RideScreen(code: String) {
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
+            intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->
@@ -621,6 +642,7 @@ fun RideContent(
                     dialog = RideDialog.Rider(r.uid)
                 }
             }
+            state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
             for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
                 if (h.uid == state.myId) {
                     MyHaltCard(
@@ -1126,6 +1148,34 @@ private fun CallCard(c: Call, me: Fix?, now: Long, onDismiss: () -> Unit) {
                 )
             }
             IconButton(onClick = onDismiss, modifier = Modifier.testTag("call_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
+        }
+    }
+}
+
+/** A halt called from the intercom, about to go out. */
+@Composable
+private fun HaltCountdownCard(secondsLeft: Int, onCancel: () -> Unit) {
+    val signals = LocalSignals.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = signals.halt,
+        contentColor = signals.onHalt,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().testTag("halt_countdown"),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("$secondsLeft", style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Calling a halt", style = MaterialTheme.typography.titleMedium)
+                Text("Press play on your intercom to cancel", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.width(12.dp))
+            Button(
+                onClick = onCancel,
+                colors = ButtonDefaults.buttonColors(containerColor = signals.onHalt, contentColor = signals.halt),
+                modifier = Modifier.heightIn(min = 56.dp).testTag("halt_countdown_cancel"),
+            ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
