@@ -1,5 +1,6 @@
 package app.convoy
 
+import android.annotation.SuppressLint
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import kotlin.math.ceil
@@ -24,6 +25,7 @@ class Loudness(private val audio: AudioManager) {
         fun target(now: Int, max: Int, headset: Boolean): Int =
             maxOf(now, ceil(max * (if (headset) HEADSET else SPEAKER)).toInt())
 
+        @SuppressLint("InlinedApi") // plain numbers: an older phone just never reports the newer kinds
         private val HEADSETS = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
