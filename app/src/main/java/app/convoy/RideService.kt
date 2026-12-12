@@ -197,7 +197,7 @@ class RideService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Convoy:ride")
             .apply { acquire(12 * 60 * 60_000L) }
 
-        alerts = Alerts(this)
+        alerts = Alerts(this, turnUp = { Ride.prefs.loudHalts })
         // Android restarting Convoy mid-ride carries on the same ride; tapping Start begins a new one.
         recorder = RideFiles.inProgress(this)?.takeIf { !userStarted && System.currentTimeMillis() - it.startedAt < 12 * 60 * 60_000L }
             ?: RideRecorder(System.currentTimeMillis())

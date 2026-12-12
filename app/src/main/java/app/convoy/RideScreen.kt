@@ -135,6 +135,8 @@ data class SettingsUiState(
     val sosContacts: List<SosContact> = emptyList(),
     val friendsWithNumbers: List<String> = emptyList(),
     val canSendSms: Boolean = true,
+    /** Turn the phone up for halts and other alarms. */
+    val loudHalts: Boolean = true,
     /** Halt from the intercom, and whether Android lets Convoy see the music (it needs to). */
     val intercomHalt: Boolean = false,
     val mediaAccess: Boolean = true,
@@ -180,6 +182,8 @@ interface RideActions {
     fun crashOk()
     /** Send the crash SOS now instead of waiting out the countdown. */
     fun crashSosNow()
+    /** Turning the phone up for halts on or off. */
+    fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
     fun setIntercomHalt(on: Boolean)
     /** Open Android's page for letting Convoy see the music (notification access). */
@@ -277,6 +281,7 @@ fun RideScreen(code: String) {
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
+    var loudHalts by remember { mutableStateOf(Ride.prefs.loudHalts) }
     var sosContacts by remember { mutableStateOf(SosContacts.parse(Ride.prefs.sosContacts)) }
     fun saveSosContacts(list: List<SosContact>) {
         sosContacts = list
@@ -423,6 +428,10 @@ fun RideScreen(code: String) {
             override fun allowSms() = smsPermission.launch(Manifest.permission.SEND_SMS)
             override fun crashOk() = RideService.crashOk(context)
             override fun crashSosNow() = RideService.crashSosNow(context)
+            override fun setLoudHalts(on: Boolean) {
+                loudHalts = on
+                Ride.prefs.loudHalts = on
+            }
             override fun setIntercomHalt(on: Boolean) = Ride.setIntercomHalt(on)
             override fun allowMediaAccess() = Sys.openNotificationAccess(context)
             override fun openAppsList() = Sys.openAppsList(context)
@@ -505,7 +514,7 @@ fun RideScreen(code: String) {
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
-            intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
+            loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->

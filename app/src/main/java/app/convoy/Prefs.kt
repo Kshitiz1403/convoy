@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("lastRideStrongestG", 0f)
         set(v) = sp.edit().putFloat("lastRideStrongestG", v).apply()
 
+    /** Turn the phone up for halts and other alarms ([Loudness]): on unless the rider turns it off. */
+    var loudHalts: Boolean
+        get() = sp.getBoolean("loudHalts", true)
+        set(v) = sp.edit().putBoolean("loudHalts", v).apply()
+
     /** Calling a halt from a helmet intercom (beta): off unless the rider turns it on. */
     var intercomHalt: Boolean
         get() = sp.getBoolean("intercomHalt", false)
