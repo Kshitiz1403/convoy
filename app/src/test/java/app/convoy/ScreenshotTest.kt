@@ -147,6 +147,17 @@ class ScreenshotTest {
         "08c_settings_crash_detection", page = RidePage.SETTINGS,
         settings = Fake.settings.copy(crashDetection = true, strongestJoltG = 3.4, crashThresholdG = 6.0, canOverlay = false),
     )
+    @Test fun haltCountdown() = ride("20_halt_countdown", Fake.riding.copy(haltSecondsLeft = 4))
+    @Test fun haltCountdownDark() = ride("20b_halt_countdown_dark", Fake.riding.copy(haltSecondsLeft = 2), dark = true)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun intercomSetting() = ride(
+        "08e_settings_intercom", page = RidePage.SETTINGS, settings = Fake.settings.copy(intercomHalt = true),
+    )
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun intercomNeedsAccess() = ride(
+        "08f_settings_intercom_needs_access", page = RidePage.SETTINGS,
+        settings = Fake.settings.copy(intercomHalt = true, mediaAccess = false),
+    )
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

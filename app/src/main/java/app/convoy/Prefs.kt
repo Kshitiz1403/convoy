@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("lastRideStrongestG", 0f)
         set(v) = sp.edit().putFloat("lastRideStrongestG", v).apply()
 
+    /** Calling a halt from a helmet intercom (beta): off unless the rider turns it on. */
+    var intercomHalt: Boolean
+        get() = sp.getBoolean("intercomHalt", false)
+        set(v) = sp.edit().putBoolean("intercomHalt", v).apply()
+
     /** SOS texts (opt-in): share your number with the group, and text an SOS nobody's phone confirms. */
     var sosTexts: Boolean
         get() = sp.getBoolean("sosTexts", false)

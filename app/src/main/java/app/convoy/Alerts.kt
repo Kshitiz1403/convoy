@@ -17,6 +17,8 @@ import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
@@ -39,6 +41,8 @@ class Alerts(context: Context) {
     private var closed = false
     private val pending = ArrayDeque<String>()
     private var utterance = 0
+    /** Sentences handed to the speech engine and not finished yet. */
+    private var speaking = 0
     private var notificationId = 100
     private val tts: TextToSpeech = TextToSpeech(ctx) { status -> handler.post { onTtsInit(status) } }
 
@@ -48,9 +52,14 @@ class Alerts(context: Context) {
         tts.setAudioAttributes(speechAttrs)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) = releaseFocusSoon()
+            override fun onDone(utteranceId: String?) = finished()
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finished()
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = releaseFocusSoon()
+            override fun onError(utteranceId: String?) = finished()
+            private fun finished() {
+                handler.post { speaking = (speaking - 1).coerceAtLeast(0) }
+                releaseFocusSoon()
+            }
         })
         ready = true
         while (pending.isNotEmpty()) say(pending.removeFirst())
@@ -63,8 +72,22 @@ class Alerts(context: Context) {
             return
         }
         audio.requestAudioFocus(focus)
-        tts.speak(text, TextToSpeech.QUEUE_ADD, null, "convoy-${utterance++}")
+        if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, "convoy-${utterance++}") == TextToSpeech.SUCCESS) speaking++
     }
+
+    /** Says this instead of finishing the current sentence, unless something else is waiting to be said. */
+    fun cutIn(spoken: String) {
+        if (ready && speaking == 1) tts.stop()
+        confirm(spoken)
+    }
+
+    /** Waits until Convoy has nothing left to say. */
+    suspend fun awaitQuiet() {
+        withTimeoutOrNull(10_000) { while (speaking > 0 || pending.isNotEmpty()) delay(100) }
+    }
+
+    /** A countdown's last seconds. On the media channel, so it's in the helmet, not from the phone's speaker. */
+    fun tick() = playTone(ToneGenerator.TONE_PROP_BEEP, 100, AudioManager.STREAM_MUSIC)
 
     /** Loud: for halts and riders who've stopped. */
     fun alarm(spoken: String, urgent: Boolean) {
@@ -123,10 +146,10 @@ class Alerts(context: Context) {
         handler.postDelayed({ if (!tts.isSpeaking) audio.abandonAudioFocusRequest(focus) }, 300)
     }
 
-    private fun playTone(tone: Int, ms: Int) {
-        // Alarm stream: loud, and normally still allowed in Do Not Disturb.
+    /** The default is the alarm stream: loud, and normally still allowed in Do Not Disturb. */
+    private fun playTone(tone: Int, ms: Int, stream: Int = AudioManager.STREAM_ALARM) {
         val tg = try {
-            ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME)
+            ToneGenerator(stream, ToneGenerator.MAX_VOLUME)
         } catch (_: RuntimeException) {
             return
         }

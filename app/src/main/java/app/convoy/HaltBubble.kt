@@ -7,6 +7,9 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -19,12 +22,14 @@ import kotlin.math.abs
 
 /**
  * A round red HALT button floating over other apps (i.e. over Google Maps navigation).
- * Press and hold to call a halt; tap to open Convoy; drag to move it.
+ * Press and hold to call a halt; tap to open Convoy; drag to move it. While a halt called from the
+ * intercom counts down, it shows the seconds and a tap cancels.
  */
 class HaltBubble(
     private val ctx: Context,
     private val onHalt: () -> Unit,
     private val onOpen: () -> Unit,
+    private val onCancelCountdown: () -> Unit,
 ) {
     private companion object {
         const val HOLD_MS = 700L
@@ -35,6 +40,7 @@ class HaltBubble(
     private val density = ctx.resources.displayMetrics.density
     private val size = (78 * density).toInt()
     private var view: TextView? = null
+    private var secondsLeft: Int? = null
     private val params = WindowManager.LayoutParams(
         size, size,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -49,21 +55,12 @@ class HaltBubble(
     fun show() {
         if (view != null || !Settings.canDrawOverlays(ctx)) return
         val v = TextView(ctx).apply {
-            text = IDLE
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             letterSpacing = 0.1f
-            // Raised hand above the label, same icon as the in-app HALT button.
-            val hand = ContextCompat.getDrawable(ctx, Ic.halt)?.mutate()?.apply {
-                setTint(Color.WHITE)
-                val px = (30 * density).toInt()
-                setBounds(0, 0, px, px)
-            }
-            setCompoundDrawables(null, hand, null, null)
             compoundDrawablePadding = (1 * density).toInt()
-            setPadding(0, (10 * density).toInt(), 0, (8 * density).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#D32F2F"))
@@ -71,6 +68,7 @@ class HaltBubble(
             }
             elevation = 8 * density
         }
+        render(v)
         attachTouch(v)
         try {
             wm.addView(v, params)
@@ -78,6 +76,29 @@ class HaltBubble(
         } catch (e: Exception) {
             Log.w("Convoy", "couldn't show halt bubble", e)
         }
+    }
+
+    /** Seconds left of a halt countdown, or null when there's none. */
+    fun countdown(left: Int?) {
+        if (left == secondsLeft) return
+        secondsLeft = left
+        view?.let(::render)
+    }
+
+    /** HALT under a raised hand (the in-app HALT button's icon), or the seconds left over CANCEL. */
+    private fun render(v: TextView) {
+        val left = secondsLeft
+        val hand = if (left != null) null else ContextCompat.getDrawable(ctx, Ic.halt)?.mutate()?.apply {
+            setTint(Color.WHITE)
+            val px = (30 * density).toInt()
+            setBounds(0, 0, px, px)
+        }
+        v.setCompoundDrawables(null, hand, null, null)
+        val top = if (left != null) 0 else (10 * density).toInt()
+        v.setPadding(0, top, 0, if (left != null) (4 * density).toInt() else (8 * density).toInt())
+        v.text = if (left == null) IDLE else SpannableStringBuilder()
+            .append("$left\n", RelativeSizeSpan(2.2f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            .append("CANCEL", RelativeSizeSpan(0.85f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     fun hide() {
@@ -95,12 +116,13 @@ class HaltBubble(
         var startY = 0
         var dragging = false
         var fired = false
+        var cancelling = false
         val longPress = Runnable {
             fired = true
             v.text = "SENT"
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onHalt()
-            v.postDelayed({ v.text = IDLE }, 3000)
+            v.postDelayed({ render(v) }, 3000)
         }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
@@ -108,8 +130,11 @@ class HaltBubble(
                     downX = e.rawX; downY = e.rawY
                     startX = params.x; startY = params.y
                     dragging = false; fired = false
-                    v.text = "HOLD"
-                    v.postDelayed(longPress, HOLD_MS)
+                    cancelling = secondsLeft != null
+                    if (!cancelling) {
+                        v.text = "HOLD"
+                        v.postDelayed(longPress, HOLD_MS)
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX
@@ -117,7 +142,7 @@ class HaltBubble(
                     if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
                         dragging = true
                         v.removeCallbacks(longPress)
-                        if (!fired) v.text = IDLE
+                        if (!fired) render(v)
                     }
                     if (dragging) {
                         params.x = startX + dx.toInt()
@@ -128,8 +153,10 @@ class HaltBubble(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(longPress)
                     if (!fired) {
-                        v.text = IDLE
-                        if (!dragging && e.actionMasked == MotionEvent.ACTION_UP) onOpen()
+                        render(v)
+                        if (!dragging && e.actionMasked == MotionEvent.ACTION_UP) {
+                            if (cancelling) onCancelCountdown() else onOpen()
+                        }
                     }
                 }
             }

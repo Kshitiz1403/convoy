@@ -79,6 +79,22 @@
             </intent-filter>
         </service>
 
+        <!-- Halt from the intercom (opt-in): Android shows whether music is playing or paused only to apps
+             with notification access. Convoy wants no notifications: every kind is turned off here, and
+             MediaAccess disconnects at once. -->
+        <service
+            android:name=".MediaAccess"
+            android:exported="true"
+            android:label="Convoy"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing|silent" />
+        </service>
+
         <!-- Lets Android's installer read a downloaded update -->
         <provider
             android:name="androidx.core.content.FileProvider"
