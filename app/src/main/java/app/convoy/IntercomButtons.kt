@@ -218,8 +218,9 @@ class IntercomButtons(
         private fun check() {
             if (!running || holding) return
             val g = gesture.check(now(), otherSoundAt) ?: return
-            if (audio.mode != AudioManager.MODE_NORMAL) return // on a call
-            Diag.log("intercom: ${if (g.wasPlaying) "pause, then play" else "play, then pause"}")
+            val why = if (audio.mode != AudioManager.MODE_NORMAL) "you were on a call" else g.why?.text
+            note("${if (g.wasPlaying) "pause, then play" else "play, then pause"} after ${"%.1f".format(g.gapMs / 1000f)} s", why)
+            if (why != null) return
             gestureFrom = Music(this, g.wasPlaying)
             onHalt()
             gestureFrom = null
@@ -332,11 +333,23 @@ class IntercomButtons(
         if (holding) return onPress()
         if (code !in PLAY_PAUSE_KEYS) return
         if (presses.onPress(now())) {
-            Diag.log("intercom: two presses, no music")
+            note("two presses, no music playing")
             onHalt()
         } else {
-            handler.postDelayed({ if (running && !holding && presses.wasAlone(now())) onAsk() }, PausePlay.MAX_GAP_MS + 50)
+            handler.postDelayed({
+                if (running && !holding && presses.wasAlone(now())) {
+                    note("one press, no music playing")
+                    onAsk()
+                }
+            }, PausePlay.MAX_GAP_MS + 50)
         }
+    }
+
+    /** Keeps the latest presses for Settings: every intercom is different, and this shows what one does. */
+    private fun note(presses: String, ignored: String? = null) {
+        val text = presses + if (ignored != null) " (no halt: $ignored)" else ""
+        Diag.log("intercom: $text")
+        Ride.prefs.intercomLatest = text
     }
 
     private fun playSilence() = bestEffort {

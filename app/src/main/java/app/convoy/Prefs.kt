@@ -56,6 +56,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("intercomHalt", false)
         set(v) = sp.edit().putBoolean("intercomHalt", v).apply()
 
+    /** The latest presses Convoy noticed on the intercom and what it made of them, to show in Settings. */
+    var intercomLatest: String
+        get() = sp.getString("intercomLatest", "") ?: ""
+        set(v) = sp.edit().putString("intercomLatest", v).apply()
+
     /** SOS texts (opt-in): share your number with the group, and text an SOS nobody's phone confirms. */
     var sosTexts: Boolean
         get() = sp.getBoolean("sosTexts", false)

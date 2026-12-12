@@ -27,8 +27,18 @@ class PausePlay {
         const val OTHER_SOUND_MS = 1_000L
     }
 
-    /** [wasPlaying]: the music was playing before (pause, play), not paused (play, pause). */
-    data class Gesture(val wasPlaying: Boolean)
+    /** Two presses in time. [why] they aren't the gesture after all, or null if they are. */
+    data class Gesture(
+        /** The music was playing before (pause, play), not paused (play, pause). */
+        val wasPlaying: Boolean,
+        val gapMs: Long,
+        val why: NotIt? = null,
+    )
+
+    enum class NotIt(val text: String) {
+        NEW_SONG("the song changed"),
+        OTHER_SOUND("another app made a sound just then"),
+    }
 
     private class Press(val at: Long, val track: String?, val positionMs: Long)
 
@@ -62,7 +72,7 @@ class PausePlay {
     }
 
     /**
-     * The gesture, once, when two presses have settled. [otherSoundAt]: when another app last started or
+     * The two presses, once, when they have settled. [otherSoundAt]: when another app last started or
      * stopped making a sound. (Not whether one is: Maps may keep its voice channel open all ride.)
      */
     fun check(now: Long, otherSoundAt: Long?): Gesture? {
@@ -70,11 +80,15 @@ class PausePlay {
         if (now - second.at < SETTLE_MS) return null
         pair = null
         last = null
-        if (first.track != null && first.track != track) return null
-        // A player that doesn't say which song it is: a new one starts from the beginning.
-        if (second.positionMs in 0..1_500 && first.positionMs > 5_000) return null
-        if (otherSoundAt != null && otherSoundAt >= first.at - OTHER_SOUND_MS) return null
-        return Gesture(wasPlaying = playing == true)
+        val newSong = (first.track != null && first.track != track) ||
+            // A player that doesn't say which song it is: a new one starts from the beginning.
+            (second.positionMs in 0..1_500 && first.positionMs > 5_000)
+        val why = when {
+            newSong -> NotIt.NEW_SONG
+            otherSoundAt != null && otherSoundAt >= first.at - OTHER_SOUND_MS -> NotIt.OTHER_SOUND
+            else -> null
+        }
+        return Gesture(wasPlaying = playing == true, gapMs = second.at - first.at, why = why)
     }
 }
 

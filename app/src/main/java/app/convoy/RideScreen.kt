@@ -138,6 +138,8 @@ data class SettingsUiState(
     /** Halt from the intercom, and whether Android lets Convoy see the music (it needs to). */
     val intercomHalt: Boolean = false,
     val mediaAccess: Boolean = true,
+    /** The latest presses it noticed, e.g. "pause, then play after 1.1 s". */
+    val intercomLatest: String = "",
 )
 
 /** Everything the ride screen can ask for. */
@@ -500,7 +502,7 @@ fun RideScreen(code: String) {
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
-            intercomHalt = intercomHalt, mediaAccess = mediaAccess,
+            intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->

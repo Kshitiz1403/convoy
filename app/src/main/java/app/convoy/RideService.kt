@@ -482,10 +482,7 @@ class RideService : Service() {
         }
         val i = intercom ?: IntercomButtons(
             this, onHalt = ::startHaltCountdown, onPress = ::onIntercomPress,
-            onAsk = {
-                Diag.log("intercom: where is everyone?")
-                alerts?.say(WhereIsEveryone.spoken(Ride.riders.value.values, Ride.uid.value, myFix(), Ride.now()))
-            },
+            onAsk = { alerts?.say(WhereIsEveryone.spoken(Ride.riders.value.values, Ride.uid.value, myFix(), Ride.now())) },
         ).also { intercom = it }
         if (i.start()) i.tidy()
     }

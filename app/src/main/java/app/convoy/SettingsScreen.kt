@@ -181,8 +181,11 @@ fun SettingsScreen(
                 )
                 if (settings.intercomHalt && settings.mediaAccess) {
                     Text(
-                        "Works with or without music. With no music app open, pressing once tells you where everyone is instead of " +
-                            "starting music. Intercoms differ, so try it at home first.",
+                        buildString {
+                            append("Works with or without music. With no music app open, pressing once tells you where everyone is ")
+                            append("instead of starting music. Intercoms differ, so try it at home first.")
+                            if (settings.intercomLatest.isNotEmpty()) append(" Latest noticed: ${settings.intercomLatest}.")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("intercom_info"),

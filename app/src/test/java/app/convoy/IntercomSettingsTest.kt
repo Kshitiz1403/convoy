@@ -54,6 +54,11 @@ class IntercomSettingsTest {
         compose.onNodeWithTag("allow_media").assertDoesNotExist()
     }
 
+    @Test fun `shows the latest presses it noticed`() {
+        show(settings = Fake.settings.copy(intercomHalt = true, intercomLatest = "pause, then play after 1.1 s"))
+        compose.onNodeWithText("Latest noticed: pause, then play after 1.1 s.", substring = true).assertExists()
+    }
+
     @Test fun `the countdown shows on the map, and Cancel stops it`() {
         show(Fake.riding.copy(haltSecondsLeft = 4), page = RidePage.MAP)
         compose.onNodeWithText("4").assertExists()

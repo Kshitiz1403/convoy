@@ -1,6 +1,7 @@
 package app.convoy
 
 import app.convoy.PausePlay.Gesture
+import app.convoy.PausePlay.NotIt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,7 +24,7 @@ class IntercomHaltTest {
 
     @Test fun `pause, then play a second later`() {
         pausePlay(1_000)
-        assertEquals(Gesture(wasPlaying = true), checkAfter(1_000))
+        assertEquals(Gesture(wasPlaying = true, gapMs = 1_000), checkAfter(1_000))
         assertNull("reported once", checkAfter(1_000))
     }
 
@@ -31,13 +32,13 @@ class IntercomHaltTest {
         music.reset(playing = false)
         music.onState(true, 60_000, at = 10_000)
         music.onState(false, 61_000, at = 11_000)
-        assertEquals(Gesture(wasPlaying = false), checkAfter(1_000))
+        assertEquals(Gesture(wasPlaying = false, gapMs = 1_000), checkAfter(1_000))
     }
 
     @Test fun `waits for things to settle first`() {
         pausePlay(1_000)
         assertNull(music.check(now = 11_100, otherSoundAt = null))
-        assertEquals(Gesture(true), checkAfter(1_000))
+        assertEquals(Gesture(true, 1_000), checkAfter(1_000))
     }
 
     @Test fun `a single pause, or a long one, is just a pause`() {
@@ -62,37 +63,37 @@ class IntercomHaltTest {
         music.onState(true, 50_000, at = 9_000)
         pausePlay(1_000)
         music.onState(true, 60_100, at = 11_200) // still playing
-        assertEquals(Gesture(true), checkAfter(1_000))
+        assertEquals(Gesture(true, 1_000), checkAfter(1_000))
     }
 
     @Test fun `the next song isn't it, even if its title arrives late`() {
         pausePlay(800, second = 0)
         music.onTrack("song 2")
-        assertNull(checkAfter(800))
+        assertEquals(NotIt.NEW_SONG, checkAfter(800)?.why)
     }
 
     @Test fun `a music app that doesn't name its songs - a new one starts from the beginning`() {
         music.onTrack(null)
         pausePlay(800, second = 0)
-        assertNull(checkAfter(800))
+        assertEquals(NotIt.NEW_SONG, checkAfter(800)?.why)
     }
 
     @Test fun `near the start of a song it still works`() {
         music.onState(false, 1_200, at = 10_000)
         music.onState(true, 1_200, at = 11_000)
-        assertEquals(Gesture(true), checkAfter(1_000))
+        assertEquals(Gesture(true, 1_000), checkAfter(1_000))
     }
 
     @Test fun `directions or a notification pausing the music isn't it`() {
         pausePlay(2_000)
-        assertNull("spoken just after the pause", checkAfter(2_000, otherSoundAt = 10_300))
+        assertEquals("spoken just after the pause", NotIt.OTHER_SOUND, checkAfter(2_000, otherSoundAt = 10_300)?.why)
         pausePlay(2_000)
-        assertNull("just before it", checkAfter(2_000, otherSoundAt = 9_500))
+        assertEquals("just before it", NotIt.OTHER_SOUND, checkAfter(2_000, otherSoundAt = 9_500)?.why)
     }
 
     @Test fun `directions spoken a while ago don't matter`() {
         pausePlay(1_000)
-        assertEquals(Gesture(true), checkAfter(1_000, otherSoundAt = 8_000))
+        assertEquals(Gesture(true, 1_000), checkAfter(1_000, otherSoundAt = 8_000))
     }
 
     @Test fun `the first thing it hears isn't a press`() {
