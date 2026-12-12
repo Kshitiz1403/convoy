@@ -73,6 +73,9 @@ class IntercomButtons(
             AudioAttributes.USAGE_NOTIFICATION_EVENT, AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY,
             AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, AudioAttributes.USAGE_ASSISTANT,
         )
+        val SILENT = setOf(
+            PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR,
+        )
         val PLAY_PAUSE_KEYS = setOf(
             KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
         )
@@ -239,10 +242,8 @@ class IntercomButtons(
         }
     }
 
-    private fun isPlaying(s: PlaybackState?): Boolean = when (s?.state) {
-        null, PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_PAUSED, PlaybackState.STATE_ERROR -> false
-        else -> true // playing, or loading the next song
-    }
+    /** Playing, or loading the next song. */
+    private fun isPlaying(s: PlaybackState?): Boolean = s != null && s.state !in SILENT
 
     private fun position(s: PlaybackState?): Long = s?.position ?: -1
 
