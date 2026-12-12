@@ -192,6 +192,7 @@ object Ic {
     @DrawableRes val history = R.drawable.ic_history
     @DrawableRes val person = R.drawable.ic_person
     @DrawableRes val intercom = R.drawable.ic_headset_mic
+    @DrawableRes val volume = R.drawable.ic_volume_up
 
     @DrawableRes fun of(reason: Reason): Int = when (reason) {
         Reason.HALT -> R.drawable.ic_front_hand

@@ -89,7 +89,7 @@ class LoudnessTest {
 
     private fun pass(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
 
-    private fun alerts() = Alerts(context).also {
+    private fun alerts(turnUp: () -> Boolean = { true }) = Alerts(context, turnUp).also {
         shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance()).onInitListener.onInit(0)
         pass(10)
     }
@@ -116,6 +116,30 @@ class LoudnessTest {
         assertEquals(15 to 7, media to alarm)
         alerts.shutdown()
         assertEquals(2 to 3, media to alarm)
+    }
+
+    @Test fun `switched off in Settings - a halt still speaks, at the rider's own volume`() {
+        set(media = 2, alarm = 3)
+        val alerts = alerts(turnUp = { false })
+        alerts.alarm("Halt! Ravi needs fuel.", urgent = false)
+        repeat(40) {
+            pass(100)
+            assertEquals(2 to 3, media to alarm)
+        }
+        assertEquals("Halt! Ravi needs fuel.", shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance()).lastSpokenText)
+        alerts.shutdown()
+    }
+
+    @Test fun `switched off in the middle of an alarm - the volume still comes back`() {
+        set(media = 2, alarm = 3)
+        var on = true
+        val alerts = alerts(turnUp = { on })
+        alerts.alarm("Halt!", urgent = false)
+        pass(1_000)
+        on = false
+        pass(6_000)
+        assertEquals(2 to 3, media to alarm)
+        alerts.shutdown()
     }
 
     @Test fun `ordinary messages keep the rider's volume`() {

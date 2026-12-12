@@ -210,6 +210,15 @@ fun SettingsScreen(
                         )
                     }
                 }
+                SwitchRow_(
+                    Ic.volume, "Turn up the volume for halts",
+                    if (settings.loudHalts) {
+                        "Also for an SOS, a possible crash or a friend who has stopped. Your volume comes back afterwards."
+                    } else {
+                        "Off: halts play at your phone's volume. With media volume at zero you won't hear the words, not even for an SOS."
+                    },
+                    settings.loudHalts, actions::setLoudHalts,
+                )
                 if (settings.batteryOk) {
                     Row_(Ic.battery, "Runs in the background", "Battery optimisation is off for Convoy", iconTint = signals.go)
                 } else {

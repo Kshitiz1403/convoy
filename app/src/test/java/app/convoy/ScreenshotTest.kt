@@ -158,6 +158,10 @@ class ScreenshotTest {
         "08f_settings_intercom_needs_access", page = RidePage.SETTINGS,
         settings = Fake.settings.copy(intercomHalt = true, mediaAccess = false),
     )
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun loudHaltsOff() = ride("08g_settings_loud_halts_off", page = RidePage.SETTINGS, settings = Fake.settings.copy(loudHalts = false))
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun loudHaltsOn() = ride("08g_settings_loud_halts_on_dark", dark = true, page = RidePage.SETTINGS)
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),
