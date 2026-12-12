@@ -91,6 +91,16 @@ class IntercomHaltTest {
         assertEquals("just before it", NotIt.OTHER_SOUND, checkAfter(2_000, otherSoundAt = 9_500)?.why)
     }
 
+    @Test fun `pressing right after an alarm made the music restart still works`() {
+        val alarmOver = 9_900L
+        music.reset(playing = false)
+        music.onState(true, 60_000, at = 10_000) // the alarm is over: the music restarts by itself
+        music.onState(false, 62_000, at = 12_000) // the rider: pause...
+        assertEquals(NotIt.OTHER_SOUND, music.check(now = 12_450, otherSoundAt = alarmOver)?.why)
+        music.onState(true, 62_000, at = 13_000) // ...then play
+        assertEquals(Gesture(wasPlaying = true, gapMs = 1_000), music.check(now = 13_450, otherSoundAt = alarmOver))
+    }
+
     @Test fun `directions spoken a while ago don't matter`() {
         pausePlay(1_000)
         assertEquals(Gesture(true, 1_000), checkAfter(1_000, otherSoundAt = 8_000))

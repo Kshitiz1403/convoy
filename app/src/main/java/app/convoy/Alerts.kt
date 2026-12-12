@@ -25,6 +25,9 @@ import java.util.Locale
  * Gets a rider's attention without them touching the phone: alarm tone, vibration, and spoken
  * messages. Speech uses the navigation-guidance audio channel, so it goes to a Bluetooth helmet
  * headset when one is connected and ducks music.
+ *
+ * Alarms and the halt countdown must be heard: they pause the music and turn the volume up ([Loudness])
+ * until they're over. Everything else keeps the rider's volume.
  */
 class Alerts(context: Context) {
     private val ctx = context.applicationContext
@@ -37,6 +40,29 @@ class Alerts(context: Context) {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(speechAttrs)
         .build()
+    private companion object {
+        /** Music fades out this long when asked to stop. */
+        const val MUSIC_STOPS_MS = 300L
+        /** If the speech engine never reports back, the volume still goes down again. */
+        const val GIVE_UP_MS = 30_000L
+    }
+
+    /** For alarms: music stops rather than playing on quietly, or turning up would turn it up too. */
+    private val alarmFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(speechAttrs)
+        .build()
+    private val loudness = Loudness(audio)
+    private var alarming = false
+    /** Alarms whose tone is still playing, with the sentence to come. */
+    private var tones = 0
+    private var countingDown = false
+    private val giveUp = Runnable {
+        tones = 0
+        speaking = 0
+        countingDown = false
+        settle()
+    }
+
     private var ready = false
     private var closed = false
     private val pending = ArrayDeque<String>()
@@ -58,7 +84,7 @@ class Alerts(context: Context) {
             override fun onError(utteranceId: String?) = finished()
             private fun finished() {
                 handler.post { speaking = (speaking - 1).coerceAtLeast(0) }
-                releaseFocusSoon()
+                handler.postDelayed(::settle, 300)
             }
         })
         ready = true
@@ -89,6 +115,43 @@ class Alerts(context: Context) {
     /** A countdown's last seconds. On the media channel, so it's in the helmet, not from the phone's speaker. */
     fun tick() = playTone(ToneGenerator.TONE_PROP_BEEP, 100, AudioManager.STREAM_MUSIC)
 
+    /** Starts a halt countdown: loud from this sentence until [countdownOver]. */
+    fun countdown(spoken: String) {
+        countingDown = true
+        loudly { confirm(spoken) }
+    }
+
+    fun countdownOver() {
+        if (!countingDown) return
+        countingDown = false
+        settle()
+    }
+
+    /** Stops the music, turns up, then runs [block]. [settle] undoes it. */
+    private fun loudly(block: () -> Unit) {
+        val wait = if (audio.isMusicActive) MUSIC_STOPS_MS else 0
+        audio.requestAudioFocus(alarmFocus)
+        handler.removeCallbacks(giveUp)
+        handler.postDelayed(giveUp, GIVE_UP_MS)
+        handler.postDelayed({
+            if (alarming || countingDown) { // not over already
+                loudness.raise()
+                block()
+            }
+        }, wait)
+    }
+
+    /** Once an alarm or countdown is over: volume back down, then the music back on. */
+    private fun settle() {
+        if (speaking == 0 && tones == 0) alarming = false
+        if (!alarming && !countingDown) {
+            handler.removeCallbacks(giveUp)
+            loudness.restore()
+            audio.abandonAudioFocusRequest(alarmFocus)
+        }
+        if (speaking == 0) audio.abandonAudioFocusRequest(focus)
+    }
+
     /** Loud: for halts and riders who've stopped. */
     fun alarm(spoken: String, urgent: Boolean) {
         val toneMs = if (urgent) 3500 else 1800
@@ -96,8 +159,16 @@ class Alerts(context: Context) {
             if (urgent) longArrayOf(0, 800, 200, 800, 200, 800, 200, 800)
             else longArrayOf(0, 500, 200, 500, 200, 500)
         )
-        playTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, toneMs)
-        handler.postDelayed({ say(spoken) }, toneMs + 200L)
+        alarming = true
+        tones++
+        loudly {
+            playTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, toneMs)
+            handler.postDelayed({
+                tones = (tones - 1).coerceAtLeast(0)
+                say(spoken)
+                if (speaking == 0) settle() // this phone can't speak
+            }, toneMs + 200L)
+        }
     }
 
     /** Softer: for information like a new destination or someone falling behind. */
@@ -139,11 +210,7 @@ class Alerts(context: Context) {
         handler.removeCallbacksAndMessages(null)
         tts.stop()
         tts.shutdown()
-        audio.abandonAudioFocusRequest(focus)
-    }
-
-    private fun releaseFocusSoon() {
-        handler.postDelayed({ if (!tts.isSpeaking) audio.abandonAudioFocusRequest(focus) }, 300)
+        giveUp.run()
     }
 
     /** The default is the alarm stream: loud, and normally still allowed in Do Not Disturb. */

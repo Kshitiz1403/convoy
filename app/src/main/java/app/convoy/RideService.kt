@@ -497,7 +497,7 @@ class RideService : Service() {
         intercom?.hold()
         Diag.log("halt countdown")
         haltCountdown = s.launch {
-            alerts?.confirm("Calling a halt in $HALT_COUNTDOWN_S seconds. Press play to cancel.")
+            alerts?.countdown("Calling a halt in $HALT_COUNTDOWN_S seconds. Press play to cancel.")
             for (left in HALT_COUNTDOWN_S downTo 1) {
                 if (alreadyCalled()) break
                 // Always a full 3 seconds to press after hearing how, even if Convoy had other things to say first.
@@ -517,6 +517,7 @@ class RideService : Service() {
             // The music waits for "Halt call sent."
             delay(500)
             alerts?.awaitQuiet()
+            alerts?.countdownOver()
             intercom?.letGo()
         }
     }
@@ -538,6 +539,7 @@ class RideService : Service() {
         haltCountdown = null
         Ride.haltCountdown.value = null
         bubble?.countdown(null)
+        alerts?.countdownOver()
         intercom?.letGo()
     }
 
