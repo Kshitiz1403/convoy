@@ -63,6 +63,20 @@
                     android:host="${JOIN_HOST}"
                     android:pathPrefix="/join/" />
             </intent-filter>
+            <!-- A location opened from another app (WhatsApp and others): lists Convoy under "Open with".
+                 Google Maps' own web links can't be: Android always gives those to Google's apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <!-- Share > Convoy in Google Maps sends a link as text -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <service

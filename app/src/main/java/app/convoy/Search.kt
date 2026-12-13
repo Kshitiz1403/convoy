@@ -9,7 +9,9 @@ import com.google.android.libraries.places.api.net.FetchPlaceRequest
 import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest
 import com.google.android.libraries.places.api.net.PlacesClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import com.google.android.libraries.places.api.model.Place as GooglePlace
 
 /** One search result. Google suggestions have no coordinates until picked, so [place] is null for them. */
@@ -113,6 +115,8 @@ class SearchSession(
     private val fallback: PlaceSource,
     /** Places picked before, offered again without searching. */
     val history: SearchHistory = SearchHistory.inMemory(),
+    /** Where a short link redirects to. */
+    private val followLink: suspend (String) -> String? = { url -> withContext(Dispatchers.IO) { Http.redirect(url) } },
     private val onGoogleFailed: (Exception) -> Unit = {},
 ) {
     /** Google search is configured for this build. */
@@ -139,6 +143,59 @@ class SearchSession(
     }
 
     suspend fun resolve(s: Suggestion): Place? = s.place ?: google?.resolve(s)
+
+    /**
+     * Finds a location shared from another app, or pasted as a link. Google Maps shares a place as its name
+     * and address, so that's looked up here; unless the best match is clearly it, the rider picks.
+     */
+    suspend fun locate(shared: String, near: Fix?): Located {
+        val read = MapLinks.read(shared) ?: return Located.Problem("There's no location in what you shared.")
+        val found = try {
+            MapLinks.open(read, followLink)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return Located.Problem("Couldn't open that link. Check your connection and try again.")
+        }
+        return when (found) {
+            is MapLinks.Found.At -> Located.Here(Place(found.lat, found.lng, found.name ?: DROPPED_PIN))
+            is MapLinks.Found.Named -> lookUp(found.query, near) ?: Located.Search(found.query)
+            else -> Located.Problem("That link doesn't say where it is. Open it in Google Maps and share the place from there.")
+        }
+    }
+
+    private suspend fun lookUp(query: String, near: Fix?): Located.Here? = try {
+        val best = suggest(query, near).firstOrNull()?.takeIf { isSame(query, it) }
+        best?.let { resolve(it) }?.let { place ->
+            history.add(place, best.fromGoogle)
+            Located.Here(place)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null // the search page says what's wrong
+    }
+
+    companion object {
+        /**
+         * Whether [s] is the place [address] names ("Shaniwar Wada, Shaniwar Peth, Pune, …"): the same name, and
+         * the first line of its address is in there too. Branches of a chain share a name and a city.
+         */
+        internal fun isSame(address: String, s: Suggestion): Boolean {
+            fun plain(t: String) = t.lowercase().filter(Char::isLetterOrDigit)
+            val parts = address.split(',').map(::plain).filter { it.isNotEmpty() }
+            val street = plain(s.subtitle.substringBefore(','))
+            return parts.size >= 2 && plain(s.title) == parts.first() && street.isNotEmpty() && parts.drop(1).any { street in it }
+        }
+    }
+}
+
+/** What became of a location shared from another app. */
+sealed interface Located {
+    data class Here(val place: Place) : Located
+    /** Not sure enough: let the rider pick from the results for this. */
+    data class Search(val query: String) : Located
+    data class Problem(val message: String) : Located
 }
 
 /** The app's Google Places client, when the build has a Maps key. */

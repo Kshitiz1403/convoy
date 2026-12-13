@@ -122,6 +122,20 @@ object Http {
         }
     }
 
+    /** Where [url] redirects to, without going there. Null if it doesn't (a dead link too). */
+    fun redirect(url: String): String? {
+        val c = URI(url).toURL().openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 10_000
+        c.instanceFollowRedirects = false
+        c.setRequestProperty("User-Agent", "Convoy-Android/${BuildConfig.VERSION_NAME}")
+        try {
+            return if (c.responseCode in 300..399) c.getHeaderField("Location") else null
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private fun <T> request(url: String, headers: Map<String, String>, read: (HttpURLConnection) -> T): T {
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
