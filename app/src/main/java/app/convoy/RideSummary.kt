@@ -1,9 +1,7 @@
 package app.convoy
 
-import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
@@ -25,8 +23,8 @@ data class RideSummary(
     /** Average while moving, so a long breakfast doesn't drag it down. */
     val averageSpeedMs: Double get() = if (movingMs > 0) distanceM / (movingMs / 1000.0) else 0.0
 
-    /** Too short to be worth a summary: a test start and stop, or riding round the block. */
-    val trivial: Boolean get() = distanceM < MIN_DISTANCE_M && endedAt - startedAt < MIN_DURATION_MS
+    /** A throwaway: started and ended without going anywhere (however long that took). Not kept, or shown. */
+    val trivial: Boolean get() = distanceM < MIN_DISTANCE_M
 
     fun toJson(): String = JSONObject()
         .put("startedAt", startedAt).put("endedAt", endedAt).put("distanceM", distanceM)
@@ -36,7 +34,6 @@ data class RideSummary(
 
     companion object {
         const val MIN_DISTANCE_M = 500.0
-        const val MIN_DURATION_MS = 5 * 60_000L
 
         fun fromJson(json: String?): RideSummary? = runCatching {
             val o = JSONObject(json ?: return null)
@@ -78,7 +75,9 @@ class RideRecorder(val startedAt: Long) {
     private var distanceM = 0.0
     private var movingMs = 0L
     private var topSpeedMs = 0.0
-    private var lastAt = startedAt
+    /** When the latest fix came. */
+    var lastAt = startedAt
+        private set
     private var last: TrailPoint? = null
     private var lastSpeed = 0.0
     private val route = mutableListOf<TrailPoint>()
@@ -109,7 +108,7 @@ class RideRecorder(val startedAt: Long) {
         val moving = movingMs.coerceAtMost(total)
         val last = last
         val path = if (last != null && route.lastOrNull() != last) route + last else route.toList()
-        return RideSummary(startedAt, endedAt, distanceM, moving, total - moving, topSpeedMs, path, halts, with)
+        return RideSummary(startedAt, startedAt + total, distanceM, moving, total - moving, topSpeedMs, path, halts, with)
     }
 
     /** The ride so far, kept on the phone so it survives Android restarting Convoy mid-ride. */
@@ -135,15 +134,3 @@ class RideRecorder(val startedAt: Long) {
     }
 }
 
-/** The last ride's summary, and the ride in progress, in Convoy's private files (nothing leaves the phone). */
-object RideFiles {
-    private fun last(ctx: Context) = File(ctx.filesDir, "last_ride.json")
-    private fun current(ctx: Context) = File(ctx.filesDir, "ride_in_progress.json")
-
-    fun saveLast(ctx: Context, s: RideSummary) = last(ctx).writeText(s.toJson())
-    fun lastRide(ctx: Context): RideSummary? = last(ctx).takeIf { it.exists() }?.let { RideSummary.fromJson(it.readText()) }
-
-    fun saveInProgress(ctx: Context, r: RideRecorder) = current(ctx).writeText(r.toJson())
-    fun inProgress(ctx: Context): RideRecorder? = current(ctx).takeIf { it.exists() }?.let { RideRecorder.fromJson(it.readText()) }
-    fun clearInProgress(ctx: Context) { current(ctx).delete() }
-}

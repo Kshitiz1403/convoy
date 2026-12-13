@@ -10,6 +10,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.tan
 
 /** Something drawn on the map: a rider, the destination, the regroup point, or a halt. */
 data class MapPoint(
@@ -27,8 +33,32 @@ data class MapPoint(
     val rotation: Float = 0f,
 )
 
-/** A rider's recent path, drawn under the markers in their colour. */
-data class MapTrail(val id: String, val color: String, val segments: Trail, val opacity: Double = 0.75)
+/** A rider's path, drawn under the markers in their colour. Later ones in a list are drawn over earlier ones. */
+data class MapTrail(val id: String, val color: String, val segments: Trail, val opacity: Double = 0.75, val widthDp: Float = 5f)
+
+/** Where a map opens. [zoom] is Google's scale (MapLibre's is one less for the same view). */
+data class MapStart(val lat: Double, val lng: Double, val zoom: Double) {
+    companion object {
+        /** Shows all of [points] in a map of [widthDp] by [heightDp], not closer than street level. */
+        fun around(points: List<TrailPoint>, widthDp: Double, heightDp: Double): MapStart? {
+            if (points.isEmpty()) return null
+            val west = points.minOf { it.lng }
+            val east = points.maxOf { it.lng }
+            val south = mercator(points.minOf { it.lat })
+            val north = mercator(points.maxOf { it.lat })
+            // At zoom 0 the whole world is 256 dp wide, and each step doubles it.
+            fun zoomFor(share: Double, dp: Double) = if (share <= 0) MAX_ZOOM else ln(dp.coerceAtLeast(1.0) / 256 / share) / ln(2.0)
+            val zoom = min(zoomFor((east - west) / 360, widthDp), zoomFor(north - south, heightDp))
+            return MapStart(unmercator((south + north) / 2), (west + east) / 2, zoom.coerceIn(2.0, MAX_ZOOM))
+        }
+
+        private const val MAX_ZOOM = 16.0
+
+        /** Latitude as a share of the (square) world map, which stretches towards the poles. */
+        private fun mercator(lat: Double) = ln(tan(PI / 4 + Math.toRadians(lat) / 2)) / (2 * PI)
+        private fun unmercator(y: Double) = Math.toDegrees(2 * atan(exp(y * 2 * PI)) - PI / 2)
+    }
+}
 
 enum class MapProvider(val label: String) {
     GOOGLE("Google Maps"),
@@ -101,8 +131,8 @@ class InitialCamera {
     }
 }
 
-/** Lets buttons outside the map move the camera, whichever map is showing. */
-class MapHandle {
+/** Lets buttons outside the map move the camera, whichever map is showing. It opens at [start], or on the riders ([InitialCamera]). */
+class MapHandle(val start: MapStart? = null) {
     private var owner: Any? = null
     private var focusImpl: ((lat: Double, lng: Double, zoom: Double) -> Unit)? = null
     private var fitImpl: ((List<MapPoint>) -> Unit)? = null

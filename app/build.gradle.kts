@@ -35,8 +35,8 @@ android {
         applicationId = "app.convoy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.18.0"
+        versionCode = 21
+        versionName = "0.19.0"
         // Real phones are ARM; dropping x86 (emulator-only) map libraries roughly halves the APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 

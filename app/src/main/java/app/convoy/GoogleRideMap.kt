@@ -83,7 +83,9 @@ fun GoogleRideMap(
     onLoadFailed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val camera = rememberCameraPositionState()
+    val camera = rememberCameraPositionState {
+        handle.start?.let { position = CameraPosition.fromLatLngZoom(LatLng(it.lat, it.lng), it.zoom.toFloat()) }
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var loaded by remember { mutableStateOf(false) }
@@ -120,7 +122,7 @@ fun GoogleRideMap(
 
     // Open centred on someone, then on me once my fix arrives. Works before the map has loaded.
     LaunchedEffect(riders) {
-        initialCamera.next(riders)?.let {
+        if (handle.start == null) initialCamera.next(riders)?.let {
             camera.position = CameraPosition.fromLatLngZoom(LatLng(it.lat, it.lng), 14f)
         }
     }
@@ -151,17 +153,17 @@ fun GoogleRideMap(
         mapColorScheme = if (dark) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT,
     ) {
         // Trails first, so the markers sit on top of them.
-        val trailWidth = with(density) { 5.dp.toPx() }
-        for (t in trails) {
+        trails.forEachIndexed { order, t ->
             t.segments.forEachIndexed { i, segment ->
                 if (segment.size >= 2) key(t.id, i) {
                     Polyline(
                         points = segment.map { LatLng(it.lat, it.lng) },
                         color = Color(AndroidColor.parseColor(t.color)).copy(alpha = t.opacity.toFloat()),
-                        width = trailWidth,
+                        width = with(density) { t.widthDp.dp.toPx() },
                         jointType = JointType.ROUND,
                         startCap = RoundCap(),
                         endCap = RoundCap(),
+                        zIndex = order.toFloat(), // else which one is on top is up to Google
                     )
                 }
             }

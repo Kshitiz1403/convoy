@@ -69,19 +69,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
 
-private val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#D81B60")
+internal val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#D81B60")
 private const val DEST_COLOR = "#263238"
 private const val REGROUP_COLOR = "#E07A00"
 private const val HALT_COLOR = "#D32F2F"
 private const val LOW_BATTERY = 20
 
 /** Same colour for a rider on every phone: index in the sorted member list. */
-private fun riderColor(uid: String, sortedIds: List<String>): String {
+internal fun riderColor(uid: String, sortedIds: List<String>): String {
     val i = sortedIds.indexOf(uid)
     return PALETTE[(if (i >= 0) i else abs(uid.hashCode())) % PALETTE.size]
 }
 
-private fun parse(hex: String) = Color(AndroidColor.parseColor(hex))
+internal fun parse(hex: String) = Color(AndroidColor.parseColor(hex))
 
 /** Everything the ride screen shows. */
 data class RideUiState(
@@ -114,8 +114,10 @@ data class RideUiState(
     val haltSecondsLeft: Int? = null,
     /** Everyone's recent path, by uid. */
     val trails: Map<String, Trail> = emptyMap(),
-    /** A finished ride's summary to show, over everything else. */
-    val summary: RideSummary? = null,
+    /** Past rides, newest first; null until they've been read. */
+    val pastRides: List<PastRide>? = null,
+    /** The past ride to show over everything else: picked from the list, or just ended. */
+    val openRide: Long? = null,
     /** Who gets to the destination and the regroup point when. */
     val arrivals: Map<PlaceKind, Arrivals> = emptyMap(),
 )
@@ -134,8 +136,7 @@ data class SettingsUiState(
     val showTrails: Boolean = true,
     /** Show arrival times. */
     val arrivalTimes: Boolean = true,
-    /** The last ride's summary, if there was one. */
-    val lastRide: RideSummary? = null,
+
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -176,12 +177,15 @@ interface RideActions {
     fun setArrivalTimes(on: Boolean)
     /** Looking at when everyone gets to this place (null: not any more), so friends' times are wanted too. */
     fun watchArrivals(kind: PlaceKind?)
-    /** Done with the ride summary. */
-    fun closeSummary()
-    /** Send a ride summary image to the share sheet. */
+    /** Look at a past ride; null: done with it. */
+    fun openRide(id: Long?)
+    /** Everyone's trail on a past ride. */
+    suspend fun rideTrails(id: Long): List<RiderTrail>
+    /** Give a past ride a name; blank goes back to Convoy's own. */
+    fun renameRide(id: Long, name: String)
+    fun deleteRide(id: Long)
+    /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
-    /** Show the last ride's summary again. */
-    fun openLastRide()
     fun setCrashDetection(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
@@ -230,7 +234,7 @@ interface RideActions {
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
-enum class RidePage { MAP, SEARCH, SETTINGS }
+enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES }
 
 sealed interface RideDialog {
     data class Pin(val place: Place) : RideDialog
@@ -296,7 +300,8 @@ fun RideScreen(code: String) {
     val haltSecondsLeft by Ride.haltCountdown.collectAsStateWithLifecycle()
     val intercomHalt by Ride.intercomHalt.collectAsStateWithLifecycle()
     val trails by Ride.trails.collectAsStateWithLifecycle()
-    val rideSummary by Ride.rideSummary.collectAsStateWithLifecycle()
+    val pastRides by PastRides.rides.collectAsStateWithLifecycle()
+    val openRide by PastRides.open.collectAsStateWithLifecycle()
     val showTrails by Ride.showTrails.collectAsStateWithLifecycle()
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
@@ -342,6 +347,10 @@ fun RideScreen(code: String) {
             ?.let { CrashDetector.thresholdFor(it.maximumRange) } ?: CrashDetector.DEFAULT_IMPACT_G
     }
     LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
+    // A ride the phone died on, say: nobody ended it, but it belongs with the others.
+    LaunchedEffect(resumes) {
+        if (!Ride.rideActive.value) PastRides.keepUnfinished(Ride.prefs.name, { riderColor(it, Ride.riders.value.keys.sorted()) })
+    }
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
     val view = LocalView.current
@@ -446,8 +455,10 @@ fun RideScreen(code: String) {
                 Ride.prefs.arrivalTimes = on
             }
             override fun watchArrivals(kind: PlaceKind?) { arrivalsWatched.value = kind }
-            override fun closeSummary() { Ride.rideSummary.value = null }
-            override fun openLastRide() { Ride.rideSummary.value = RideFiles.lastRide(context) }
+            override fun openRide(id: Long?) { PastRides.open.value = id }
+            override suspend fun rideTrails(id: Long) = PastRides.trails(id)
+            override fun renameRide(id: Long, name: String) = PastRides.rename(id, name)
+            override fun deleteRide(id: Long) = PastRides.delete(id)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
             override fun setSosTexts(on: Boolean) {
@@ -546,14 +557,14 @@ fun RideScreen(code: String) {
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
             update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
-            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary, shared = sharedPlace, arrivals = arrivals,
+            haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, shared = sharedPlace, arrivals = arrivals,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails, arrivalTimes = arrivalTimes,
-            lastRide = remember(resumes, rideSummary) { RideFiles.lastRide(context) },
+
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
@@ -602,6 +613,12 @@ fun RideContent(
     var updateHidden by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(initialDialog) }
     var page by remember { mutableStateOf(initialPage) }
+    /** Past rides open from the map and from Settings; Back goes where you came from. */
+    var pastRidesFrom by remember { mutableStateOf(RidePage.MAP) }
+    fun showPastRides() {
+        pastRidesFrom = page
+        page = RidePage.PAST_RIDES
+    }
     val dismissed = remember { mutableStateListOf<String>() }
     var searchFor by remember { mutableStateOf("") }
 
@@ -762,16 +779,7 @@ fun RideContent(
             ) {
                 Box(Modifier.weight(1f)) {
                     // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
-                    if (state.mapProvider == MapProvider.OPENFREEMAP) {
-                        Text(
-                            "© OpenFreeMap © OpenMapTiles © OpenStreetMap",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
+                    if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
@@ -804,7 +812,7 @@ fun RideContent(
                         connected = state.connected, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
                     )
                 } else {
-                    StartRide(onStart = actions::startRide)
+                    StartRide(onStart = actions::startRide, onPastRides = ::showPastRides)
                 }
             }
         }
@@ -836,12 +844,25 @@ fun RideContent(
                 rideActive = state.rideActive,
                 actions = actions,
                 onBack = { page = RidePage.MAP },
+                pastRides = state.pastRides,
+                onPastRides = ::showPastRides,
             )
+            RidePage.PAST_RIDES -> PastRidesPage(state.pastRides, now, onOpen = { actions.openRide(it) }, onBack = { page = pastRidesFrom })
             RidePage.MAP -> Unit
         }
 
-        // A finished ride's summary: over the map and pages (but under a crash countdown).
-        state.summary?.let { RideSummaryScreen(it, onShare = actions::shareRideImage, onClose = actions::closeSummary) }
+        // A past ride, also the one that just ended: over the map and pages (but under a crash countdown).
+        state.pastRides?.firstOrNull { it.id == state.openRide }?.let { ride ->
+            key(ride.id) {
+                PastRideScreen(
+                    ride, now, actions::rideTrails, map, state.mapProvider,
+                    onRename = { actions.renameRide(ride.id, it) },
+                    onDelete = { actions.deleteRide(ride.id) },
+                    onShare = actions::shareRideImage,
+                    onClose = { actions.openRide(null) },
+                )
+            }
+        }
 
         // Crash countdown: over everything, pages included.
         state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
@@ -935,7 +956,7 @@ private fun SwitchGroupDialog(current: String, next: String, riding: Boolean, on
     )
 }
 
-/** A ride summary image to the share sheet, through the app's file provider. */
+/** A picture of a ride to the share sheet, through the app's file provider. */
 private fun shareImage(context: Context, image: ImageBitmap) {
     bestEffort {
         val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "convoy-ride.png")
@@ -1015,8 +1036,21 @@ private fun TopBar(
     }
 }
 
+/** OpenFreeMap asks to be credited; Google Maps draws its own logo. */
 @Composable
-private fun RoundButton(@DrawableRes icon: Int, label: String, tag: String, size: Dp = 48.dp, onClick: () -> Unit) {
+internal fun MapCredit() {
+    Text(
+        "© OpenFreeMap © OpenMapTiles © OpenStreetMap",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+internal fun RoundButton(@DrawableRes icon: Int, label: String, tag: String, size: Dp = 48.dp, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
@@ -1355,7 +1389,7 @@ private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCa
 // --- bottom ---
 
 @Composable
-private fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -1536,18 +1570,31 @@ private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onCall: (
 }
 
 @Composable
-private fun StartRide(onStart: () -> Unit) {
+private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit) {
     val signals = LocalSignals.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = onStart,
-            modifier = Modifier.fillMaxWidth().height(64.dp).testTag("start_ride"),
-            shape = MaterialTheme.shapes.large,
-            colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
-        ) {
-            Icon(painterResource(Ic.start), null, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Start ride", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onStart,
+                modifier = Modifier.weight(1f).height(64.dp).testTag("start_ride"),
+                shape = MaterialTheme.shapes.large,
+                colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
+            ) {
+                Icon(painterResource(Ic.start), null, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Start ride", style = MaterialTheme.typography.titleLarge)
+            }
+            FilledTonalButton(
+                onClick = onPastRides,
+                modifier = Modifier.height(64.dp).testTag("past_rides"),
+                shape = MaterialTheme.shapes.large,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(painterResource(Ic.history), null, modifier = Modifier.size(24.dp))
+                    Text("Past rides", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         Text(
             "Your location is shared only during a ride.",

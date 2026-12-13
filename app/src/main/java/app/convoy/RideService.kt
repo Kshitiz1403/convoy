@@ -104,9 +104,9 @@ class RideService : Service() {
     private var intercom: IntercomButtons? = null
     private var haltCountdown: Job? = null
 
-    // The ride summary: this phone's ride, added up fix by fix, plus who rode along.
+    // For the past rides: this phone's ride, added up fix by fix, everyone's path, and where the group was headed.
     private var recorder: RideRecorder? = null
-    private val ridersSeen = mutableSetOf<String>()
+    private val destinations = mutableListOf<Place>()
     private var ticks = 0
 
     // SOS by text: when no friend's phone confirms an SOS in time, text it from this phone's SIM.
@@ -198,10 +198,7 @@ class RideService : Service() {
             .apply { acquire(12 * 60 * 60_000L) }
 
         alerts = Alerts(this, turnUp = { Ride.prefs.loudHalts })
-        // Android restarting Convoy mid-ride carries on the same ride; tapping Start begins a new one.
-        recorder = RideFiles.inProgress(this)?.takeIf { !userStarted && System.currentTimeMillis() - it.startedAt < 12 * 60 * 60_000L }
-            ?: RideRecorder(System.currentTimeMillis())
-        ridersSeen.clear()
+        beginRecording(userStarted)
         sosFallback = SosFallback(startedAt = Ride.now())
         outbox = SmsOutbox(
             this,
@@ -226,7 +223,12 @@ class RideService : Service() {
         s.launch {
             Ride.acks.collect { perform(e.onAcks(Ride.halts.value, it, Ride.riders.value, Ride.uid.value)) }
         }
-        s.launch { Ride.dest.collect { perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix())) } }
+        s.launch {
+            Ride.dest.collect {
+                if (it != null) destinations += it
+                perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix()))
+            }
+        }
         s.launch { Ride.regroup.collect { perform(e.onPlace(PlaceKind.REGROUP, it, Ride.uid.value, myFix())) } }
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch { Ride.intercomHalt.collect { checkIntercom() } }
@@ -242,11 +244,7 @@ class RideService : Service() {
                     for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)
                 }
                 outbox?.retryDue()
-                val myId = Ride.uid.value
-                for (r in Ride.riders.value.values) {
-                    if (r.uid != myId && r.riding && Ride.now() - r.ts < Thresholds.STALE_MS) ridersSeen += r.name
-                }
-                if (++ticks % 6 == 0) recorder?.let { r -> bestEffort { RideFiles.saveInProgress(this@RideService, r) } }
+                if (++ticks % 6 == 0) saveRecording()
                 crashDetector?.let { d ->
                     d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
@@ -261,7 +259,7 @@ class RideService : Service() {
     }
 
     private fun endRide() {
-        finishSummary()
+        keepRide()
         if (running) Ride.setRiding(false)
         Ride.prefs.rideActive = false
         cleanup()
@@ -285,6 +283,7 @@ class RideService : Service() {
         intercom?.stop()
         intercom = null
         recorder = null
+        Ride.rideLog = null
         outbox?.close()
         outbox = null
         sosFallback = null
@@ -315,19 +314,54 @@ class RideService : Service() {
         }
     }
 
-    // --- ride summary ---
+    // --- past rides ---
 
-    /** The ride is over (the rider ended it): add it up, keep it as the last ride, and show it if it was a real ride. */
-    private fun finishSummary() {
+    /**
+     * Android restarting Convoy mid-ride carries on the same ride, and so does tapping Start soon after
+     * Convoy was killed. Otherwise Start begins a new one, and what's left of the last is kept first.
+     */
+    private fun beginRecording(userStarted: Boolean) {
+        val now = System.currentTimeMillis()
+        val files = RideInProgress(filesDir)
+        val unfinished = files.recorder()?.takeIf {
+            now - it.lastAt < PastRides.SAME_RIDE_MS || (!userStarted && now - it.startedAt < 12 * 60 * 60_000L)
+        }
+        if (unfinished == null) {
+            PastRides.keepUnfinished(Ride.prefs.name, ::colorOf, force = true)
+            files.clear()
+        }
+        val r = unfinished ?: RideRecorder(now)
+        recorder = r
+        Ride.rideLog = files.log(r.startedAt)
+        destinations.clear()
+    }
+
+    private fun saveRecording() {
+        bestEffort { recorder?.let(RideInProgress(filesDir)::save) }
+        bestEffort { Ride.rideLog?.save() }
+    }
+
+    /** The ride is over (the rider ended it): keep it and show it, unless it went nowhere. */
+    private fun keepRide() {
         val r = recorder ?: return
+        val log = Ride.rideLog ?: return
         val end = System.currentTimeMillis()
         val halts = Ride.halts.value.count { !it.cancelled && it.ts in r.startedAt..end }
-        val s = r.summary(end, halts, ridersSeen.sorted())
-        bestEffort { RideFiles.saveLast(this, s) }
-        bestEffort { RideFiles.clearInProgress(this) }
-        Diag.log("ride summary: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}")
-        if (!s.trivial) Ride.rideSummary.value = s
+        val (ride, trails) = PastRides.finish(r, log, end, halts, destinations, Ride.prefs.name, ::colorOf)
+        val s = ride.summary
+        Diag.log("ride: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}, ${trails.size} trail(s)")
+        try {
+            if (PastRides.add(ride, trails)) PastRides.open.value = ride.id
+            RideInProgress(filesDir).clear()
+        } catch (e: Exception) {
+            // Storage full, say. What was recorded so far stays, and is tried again later.
+            Diag.error("couldn't keep the ride", e)
+        }
     }
+
+    /** The colour a rider has on the map now. */
+    private fun colorOf(uid: String): String =
+        riderColor(if (uid == RideLog.ME) Ride.uid.value ?: uid else uid, Ride.riders.value.keys.sorted())
 
     // --- SOS by text ---
 
@@ -567,6 +601,7 @@ class RideService : Service() {
             accuracyM = if (loc.hasAccuracy()) loc.accuracy else null,
             at = loc.time,
         )
+        if (loc.accuracy <= 30f) Ride.rideLog?.add(RideLog.ME, Ride.prefs.name, loc.latitude, loc.longitude, loc.time)
         if (loc.hasSpeed()) crashDetector?.onSpeed(loc.speed.toDouble(), SystemClock.elapsedRealtime())
         // Ignore poor fixes for stop detection so GPS jitter doesn't look like movement.
         if (loc.accuracy <= 50f) {

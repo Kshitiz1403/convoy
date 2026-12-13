@@ -186,6 +186,7 @@ object Ic {
     @DrawableRes val pin = R.drawable.ic_pin_drop
     @DrawableRes val copy = R.drawable.ic_content_copy
     @DrawableRes val delete = R.drawable.ic_delete
+    @DrawableRes val edit = R.drawable.ic_edit
     @DrawableRes val place = R.drawable.ic_location_on
     @DrawableRes val layers = R.drawable.ic_layers
     @DrawableRes val update = R.drawable.ic_download

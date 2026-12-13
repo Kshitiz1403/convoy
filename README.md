@@ -229,14 +229,25 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Ride trails**: everyone's path from the last 3 hours is drawn in their colour, so you can see who took a
   different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
   extra is stored and friends on older versions show up too. A trail starts when your Convoy started
-  receiving, and is gone if Convoy is closed.
+  receiving, and is gone if Convoy is closed. After the ride, the whole ride's trails are in **Past rides**.
 - **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
 - **End ride** when you're done. Location is only shared during a ride.
-- **Ride summary**: after **End ride**, Convoy shows your distance, riding and stopped time, top and average
-  speed, the route's shape, who rode with you and how many halts there were. **Share** sends it as an image.
-  ⚙️ → Rides → **Last ride** shows it again. It's worked out on your phone from your own GPS (nothing is
-  uploaded), carries on if Android restarts Convoy mid-ride, and skips rides under 500 m and 5 minutes.
+- **Past rides**: after **End ride**, Convoy shows everyone's trail on the map, with your distance, riding and
+  stopped time, top and average speed, who rode with you and how many halts there were. **Share** sends it as
+  an image. Every ride is kept under **Past rides** (next to **Start ride**, or ⚙️ → Rides):
+  - On the same road, the trails lie side by side as a ribbon. Tap a name to pick out one rider.
+  - A ride is named after the destination if you got there, or after the day ("*Sunday morning ride*"). The
+    pencil renames it; the bin deletes it, after asking.
+  - **Rides under 500 m aren't kept**, however long they ran.
+  - They're kept on your phone only, and nothing extra is uploaded: your numbers and trail come from your own
+    GPS, and friends' trails from the positions your phone receives during the ride. So each of you has your own
+    copy, and uninstalling Convoy deletes yours.
+  - **Dead zones**: your own trail doesn't need signal. A friend's has a gap where *your* phone had none,
+    drawn as a thin straight line. (Where only *they* had none, their phone sends that stretch afterwards.)
+  - A ride carries on if Android restarts Convoy, or if you tap **Start ride** again within 30 minutes of it being
+    closed. If the phone dies for good, the ride is kept up to there.
+  - Rides from before 0.19.0 weren't kept, except the last one, with just your own trail.
 
 Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery.
 
@@ -276,7 +287,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS, and its summary (`RideSummaryTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording, naming, keeping and showing past rides (`PastRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -308,7 +319,8 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
 | `Trails.kt` | Ride trails: each rider's recent path, built from the positions this phone receives (pure logic, unit-tested) |
-| `RideSummary.kt`, `RideSummaryScreen.kt` | Ride summary: adding up a ride from this phone's GPS (pure logic, unit-tested), and the shareable card |
+| `RideSummary.kt`, `SummaryCard.kt` | What a ride comes to: adding it up from this phone's GPS (pure logic, unit-tested), and the shareable card |
+| `PastRides.kt`, `PastRidesScreen.kt` | Past rides: recording everyone's path as the ride goes, naming it, keeping it in files; the list and a ride's page |
 | `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |

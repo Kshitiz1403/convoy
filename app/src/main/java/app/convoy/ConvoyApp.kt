@@ -23,6 +23,7 @@ class ConvoyApp : Application() {
         AppVisibility.init()
         MapLibre.getInstance(this)
         Ride.init(this)
+        PastRides.init(this)
         MapChoice.init(Ride.prefs)
         ThemeChoice.init(Ride.prefs)
         if (MapChoice.googleAvailable) {
