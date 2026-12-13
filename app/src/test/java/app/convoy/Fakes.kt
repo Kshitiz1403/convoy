@@ -34,6 +34,8 @@ internal open class NoActions : RideActions {
     override fun setTwoWheeler(on: Boolean) {}
     override fun setBubble(on: Boolean) {}
     override fun setShowTrails(on: Boolean) {}
+    override fun setArrivalTimes(on: Boolean) {}
+    override fun watchArrivals(kind: PlaceKind?) {}
     override fun closeSummary() {}
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun openLastRide() {}
@@ -130,6 +132,20 @@ internal object Fake {
         code = "K7QX2M", myId = "asha", me = me, riders = riders, dest = dest, regroup = regroup,
         halts = emptyList(), acks = emptyMap(), connected = true, rideActive = true, authError = null,
         mapProvider = MapProvider.GOOGLE, googleFailed = false, now = NOW,
+    )
+
+    /** Everyone's way to the places above: Lonavala by road, the pump just ahead. */
+    val arrivals = mapOf(
+        PlaceKind.DEST to Arrivals(
+            mapOf(
+                "asha" to Eta(Spot(18.500, 73.800), Spot(dest.lat, dest.lng), RoadTrip(4_620, 58_400.0), NOW),
+                "ravi" to Eta(Spot(18.490, 73.800), Spot(dest.lat, dest.lng), RoadTrip(4_890, 59_700.0), NOW),
+                "meera" to Eta(Spot(18.512, 73.802), Spot(dest.lat, dest.lng), RoadTrip(4_380, 56_900.0), NOW),
+            )
+        ),
+        PlaceKind.REGROUP to Arrivals(
+            mapOf("asha" to Eta(Spot(18.500, 73.800), Spot(regroup.lat, regroup.lng), RoadTrip(540, 4_700.0), NOW))
+        ),
     )
 
     val notRiding = riding.copy(

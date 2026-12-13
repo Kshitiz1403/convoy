@@ -162,6 +162,23 @@ class ScreenshotTest {
     @Test fun loudHaltsOff() = ride("08g_settings_loud_halts_off", page = RidePage.SETTINGS, settings = Fake.settings.copy(loudHalts = false))
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun loudHaltsOn() = ride("08g_settings_loud_halts_on_dark", dark = true, page = RidePage.SETTINGS)
+    @Test fun arrivalTimes() = ride("21_arrival_times", Fake.riding.copy(arrivals = Fake.arrivals))
+    @Test fun arrivalTimesDark() = ride("21_arrival_times_dark", Fake.riding.copy(arrivals = Fake.arrivals), dark = true)
+    @Test fun arrivalTimesEveryone() = ride(
+        "21b_arrivals",
+        Fake.riding.copy(arrivals = Fake.arrivals, riders = Fake.riders + Fake.extraRiders),
+        dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest),
+    )
+    @Test fun arrivalTimesRough() = ride(
+        "21c_arrivals_rough_dark",
+        Fake.riding.copy(
+            arrivals = Fake.arrivals.mapValues { (_, a) -> Arrivals(a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) },
+        ),
+        dark = true,
+        dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest),
+    )
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun arrivalTimesSetting() = ride("21d_settings_arrival_times", page = RidePage.SETTINGS)
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

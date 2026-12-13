@@ -8,6 +8,7 @@ A small Android app for riding in a group of 2–3 friends:
 - **Live locations** of everyone on a map, with speed, distance, "stopped 4 min", "no signal" and battery.
 - **Shared destination and regroup point**: one person sets it, everyone gets an alert and a
   **Go** button that opens Google Maps navigation (two-wheeler mode).
+- **Arrival times**: how long you still need, and when each friend gets there.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
 
@@ -72,9 +73,9 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
 
 ## 2. Google Maps key (optional, about 5 minutes)
 
-With an API key in the build, the map is Google Maps, place search uses Google Places and dropped pins are
-named by Google. Without one, the map is OpenFreeMap and search and pin names use OpenStreetMap (both free,
-no key).
+With an API key in the build, the map is Google Maps, place search uses Google Places, dropped pins are
+named by Google and arrival times include traffic. Without one, the map is OpenFreeMap, and search, pin names
+and (rough) arrival times use OpenStreetMap (all free, no key).
 
 **Cost:** showing a Google map with markers is free and unlimited
 ([pricing](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)), but Google
@@ -82,7 +83,9 @@ requires a billing account (a card on file) before the key works. Place search i
 type-ahead requests and 10,000 picked places a month
 ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)); a handful of riders won't get
 near that. Convoy only fetches a picked place's coordinates (the cheapest tier), never its details. Naming
-a dropped pin (Geocoding) is free up to 10,000 a month too.
+a dropped pin (Geocoding) is free up to 10,000 a month too. Arrival times (Routes) are billed per rider asked
+about. Two-wheeler times are the dearest tier: free up to 7,000 a month if Google bills you in India
+([pricing](https://developers.google.com/maps/billing-and-pricing/pricing-india)), but only 1,000 elsewhere.
 
 **The key is inside the APK**, so anyone with the APK can extract it. The restrictions below limit what a
 copied key can do, and the daily caps in step 5 limit what it can cost.
@@ -91,23 +94,26 @@ Put the key in a **separate Google Cloud project**. Turning on billing for your 
 Firebase from the free Spark plan to pay-as-you-go Blaze.
 
 1. Go to <https://console.cloud.google.com>, create a project (e.g. `convoy-maps`) and link a billing account.
-2. **APIs & Services → Library**: enable **Maps SDK for Android**, **Places API (New)** and **Geocoding API**.
+2. **APIs & Services → Library**: enable **Maps SDK for Android**, **Places API (New)**, **Geocoding API** and
+   **Routes API**.
 3. **APIs & Services → Credentials → Create credentials → API key**, then edit the key:
    - *Application restrictions*: **Android apps** → add package `app.convoy` with this SHA-1 fingerprint
      (this computer's signing key):
      `25:B2:E1:43:3F:EF:7A:E0:02:16:32:4C:5B:FB:EA:2A:E3:51:A9:A9`
-   - *API restrictions*: **Restrict key** → only **Maps SDK for Android**, **Places API (New)** and
-     **Geocoding API**.
+   - *API restrictions*: **Restrict key** → only **Maps SDK for Android**, **Places API (New)**,
+     **Geocoding API** and **Routes API**.
 4. **Billing → Budgets & alerts**: create a budget of e.g. $1 so you get an email if anything is ever charged.
    A budget only warns; it doesn't stop charges. Step 5 does.
 5. **Cap daily use** (APIs & Services → the API → **Quotas**, edit each *per day* limit):
    - **Places API (New)**: *Autocomplete* and *Get Place* requests per day → **330**. Every other request
      type → **0**; Convoy doesn't use them, and some cost over 10× more.
    - **Geocoding API**: *v3 requests* per day → **330**. The *v4* request types → **0**.
+   - **Routes API**: *ComputeRouteMatrix elements* per day → **225** (31 × 225 = 6,975, within India's 7,000
+     free; outside India, use **32**). *ComputeRoutes requests* per day → **0**; Convoy doesn't use them.
 
    330 a day is far more than a few riders use, and stays at or just over the 10,000 free a month (31 days ×
-   330 = 10,230), so the most a copied key can cost is about $3 a month. When a cap is reached, search and
-   pin names switch to OpenStreetMap until the next day.
+   330 = 10,230), so the most a copied key can cost is about $3 a month. When a cap is reached, search,
+   pin names and arrival times switch to OpenStreetMap until the next day.
 6. Add the key to `local.properties` in this folder (keep the existing `sdk.dir` line). That file isn't committed:
    ```
    MAPS_API_KEY=AIza...
@@ -118,8 +124,10 @@ Firebase from the free Spark plan to pay-as-you-go Blaze.
 switched off, expired card), the app switches to OpenFreeMap and says so. Anyone can also pick the map in
 ⚙️ Settings; picking Google Maps again retries it. Search works the same way: if Google Places refuses
 (e.g. "Permission denied" because Places API (New) isn't enabled on the key), that search uses
-OpenStreetMap instead and says so. Pin names too: if Google can't name a spot, OpenStreetMap does. On the
-OpenFreeMap map, pin names always come from OpenStreetMap (Google's terms only allow its results on its map).
+OpenStreetMap instead and says so. Pin names too: if Google can't name a spot, OpenStreetMap does. Arrival times
+fall back to OpenStreetMap's free routing server, whose times ignore traffic: they say "*about*". On the
+OpenFreeMap map, pin names and arrival times always come from OpenStreetMap (Google's terms only allow its
+results on its map).
 
 **Recent places:** places picked from search are listed when the search page opens (and while typing, if
 the name matches). Picking one again sends no request at all. They're kept on the phone only: the latest 12,
@@ -176,6 +184,14 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   into Convoy's search box.
   - Tapping a Google Maps link always opens Google Maps: Android gives those links to Google's own apps, even if you
     switch them on for Convoy in Android's settings.
+- **Arrival times**: the destination and the regroup point show how long you still need, when you get there and how
+  far it is by road ("*1 h 33 min · 10:19 PM · 64 km*"). Tap one to see when **everyone** gets there, first to arrive
+  first. The times are Google's, for two-wheelers and with traffic. If someone stops, their arrival moves later.
+  - Convoy asks Google again every 5 to 15 minutes, for you while Convoy is on screen and for your friends only while
+    you have that list open. If Google can't say, you get a rough time without traffic, marked "*about*". On 14 test
+    trips most of those were within 25%, but some were well off.
+  - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Turn it off in
+    ⚙️ → Map → **Arrival times** and nothing is sent.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
 - **Halt from your intercom (beta, opt-in: ⚙️ → During a ride)**: press pause, then play, about a second apart, on

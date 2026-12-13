@@ -113,6 +113,25 @@ object Ride {
     /** A location shared from another app (Google Maps, WhatsApp), as it came, until the ride screen deals with it. */
     val sharedPlace = MutableStateFlow<SharedText?>(null)
 
+    /** When everyone gets to the destination and the regroup point. */
+    val etas = EtaBook { from, to ->
+        Roads.times(from, to, prefs.twoWheeler, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
+    }
+
+    /** Asks for the arrival times that are due: yours, and your friends' for the place whose times are being looked at. */
+    suspend fun updateEtas(everyoneTo: PlaceKind?) {
+        val me = myLocation.value?.let { Spot(it.latitude, it.longitude) }
+        etas.update(
+            places = listOfNotNull(
+                _dest.value?.let { PlaceKind.DEST to Spot(it.lat, it.lng) },
+                _regroup.value?.let { PlaceKind.REGROUP to Spot(it.lat, it.lng) },
+            ).toMap(),
+            riders = { kind -> EtaText.travellers(_uid.value ?: "me", me, if (kind == everyoneTo) _riders.value.values else emptyList(), now()) },
+            mode = prefs.twoWheeler to MapChoice.effective.value,
+            now = now(),
+        )
+    }
+
     /** Halt ids the service has already reacted to; outlives service restarts within the process. */
     val handledHalts = mutableSetOf<String>()
 

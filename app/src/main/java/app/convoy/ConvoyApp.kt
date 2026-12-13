@@ -30,6 +30,7 @@ class ConvoyApp : Application() {
             MapsInitializer.initialize(this, MapsInitializer.Renderer.LATEST) { Diag.log("maps renderer: $it") }
             GoogleSearch.init(this, BuildConfig.MAPS_API_KEY)
             PinNames.init(this, BuildConfig.MAPS_API_KEY)
+            Roads.init(this, BuildConfig.MAPS_API_KEY)
         }
     }
 }
