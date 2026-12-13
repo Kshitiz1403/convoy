@@ -143,6 +143,7 @@ fun LibreRideMap(
                     m.cameraPosition.takeIf { it.zoom >= 6.0 }?.target?.let { Fix(it.latitude, it.longitude) }
                 },
             )
+            handle.start?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(centred(it.lat, it.lng, it.zoom - 1))) }
             map = m
         }
     }
@@ -162,7 +163,7 @@ fun LibreRideMap(
         s.getSourceAs<GeoJsonSource>(SRC_TRAILS)?.setGeoJson(trails.toLines())
         s.getSourceAs<GeoJsonSource>(SRC_RIDERS)?.setGeoJson(riders.toFeatures())
         s.getSourceAs<GeoJsonSource>(SRC_PLACES)?.setGeoJson(places.toFeatures())
-        initialCamera.next(riders)?.let {
+        if (handle.start == null) initialCamera.next(riders)?.let {
             map?.moveCamera(CameraUpdateFactory.newCameraPosition(centred(it.lat, it.lng, 14.0)))
         }
     }
@@ -177,7 +178,7 @@ private fun addLayers(s: Style) {
         LineLayer("trails-line", SRC_TRAILS).withProperties(
             PropertyFactory.lineColor(Expression.toColor(Expression.get("color"))),
             PropertyFactory.lineOpacity(Expression.get("opacity")),
-            PropertyFactory.lineWidth(4f),
+            PropertyFactory.lineWidth(Expression.get("width")),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         )
@@ -237,6 +238,7 @@ private fun List<MapTrail>.toLines(): FeatureCollection = FeatureCollection.from
             Feature.fromGeometry(LineString.fromLngLats(segment.map { Point.fromLngLat(it.lng, it.lat) })).apply {
                 addStringProperty("color", t.color)
                 addNumberProperty("opacity", t.opacity)
+                addNumberProperty("width", t.widthDp * 0.8f) // MapLibre draws the same width heavier than Google does
             }
         }
     }

@@ -59,6 +59,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     update: UpdateState = UpdateState.Unknown,
     rideActive: Boolean = false,
+    pastRides: List<PastRide>? = null,
+    onPastRides: () -> Unit = {},
 ) {
     var name by remember { mutableStateOf(settings.name) }
     var phone by remember { mutableStateOf(settings.phone) }
@@ -316,14 +318,12 @@ fun SettingsScreen(
                     tag = "leave_group",
                 )
 
-                settings.lastRide?.let { last ->
-                    Section("Rides")
-                    Row_(
-                        Ic.map, "Last ride",
-                        "${RideText.distance(last.distanceM)} · ${RideText.when_(last)}",
-                        onClick = actions::openLastRide, tag = "last_ride",
-                    )
-                }
+                Section("Rides")
+                Row_(
+                    Ic.history, "Past rides",
+                    if (pastRides.isNullOrEmpty()) "Rides you end are kept here, with everyone's trail" else RideText.total(pastRides),
+                    onClick = onPastRides, tag = "settings_past_rides",
+                )
 
                 Section("About")
                 VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)

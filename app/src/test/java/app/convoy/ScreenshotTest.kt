@@ -137,8 +137,16 @@ class ScreenshotTest {
             sosContacts = listOf(SosContact("Mum", "+91 99999 11111")), canSendSms = false,
         ),
     )
-    @Test fun rideSummary() = ride("19_ride_summary", Fake.notRiding.copy(summary = Fake.rideSummary))
-    @Test fun rideSummaryDark() = ride("19b_ride_summary_dark", Fake.notRiding.copy(summary = Fake.rideSummary), dark = true)
+    private val withRides = Fake.notRiding.copy(pastRides = Fake.pastRides)
+    @Test fun pastRides() = ride("19_past_rides", withRides, page = RidePage.PAST_RIDES)
+    @Test fun pastRidesDark() = ride("19_past_rides_dark", withRides, dark = true, page = RidePage.PAST_RIDES)
+    @Test fun pastRidesNone() = ride("19b_past_rides_none", withRides.copy(pastRides = emptyList()), page = RidePage.PAST_RIDES)
+    @Test fun pastRide() = ride("19c_past_ride", withRides.copy(openRide = Fake.ride.id))
+    @Test fun pastRideDark() = ride("19c_past_ride_dark", withRides.copy(openRide = Fake.ride.id), dark = true)
+    @Test fun pastRideOnlyMine() = ride("19d_past_ride_only_mine", withRides.copy(openRide = Fake.pastRides[1].id))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun pastRideSmallPhone() = ride("19e_past_ride_small_phone", withRides.copy(openRide = Fake.ride.id))
+    @Test fun rideCard() = shoot("19f_ride_card") { SummaryCard(Fake.ride, Fake.NOW) }
     @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
     @Test fun crashHaltReceived() = ride(
         "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),

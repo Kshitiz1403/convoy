@@ -104,8 +104,8 @@ object Ride {
     /** Seconds left before a halt called from the intercom goes out, while it counts down. Written by the ride service. */
     val haltCountdown = MutableStateFlow<Int?>(null)
 
-    /** A finished ride's summary, waiting to be shown. Written by the ride service when the ride ends. */
-    val rideSummary = MutableStateFlow<RideSummary?>(null)
+    /** While a ride runs: keeps everyone's path for the past rides. Set by the ride service, which adds mine itself. */
+    var rideLog: RideLog? = null
 
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
@@ -384,7 +384,12 @@ object Ride {
         watch(g.child("riders")) { s ->
             _riders.value = s.children.mapNotNull(::parseRider).associateBy { it.uid }
             // Only positions from a ride: a rider who isn't riding doesn't move on the map.
-            for (r in _riders.value.values) if (r.riding && r.lat != null && r.lng != null) trailRecorder.add(r.uid, r.lat, r.lng, r.ts)
+            // Here rather than from [riders], which skips values when a friend's positions arrive in a burst
+            // (their phone sends what it queued in a dead zone all at once).
+            for (r in _riders.value.values) if (r.riding && r.lat != null && r.lng != null) {
+                trailRecorder.add(r.uid, r.lat, r.lng, r.ts)
+                if (r.uid != me) rideLog?.add(r.uid, r.name, r.lat, r.lng, r.ts)
+            }
             _trails.value = trailRecorder.trails()
         }
         watch(g.child("dest")) { _dest.value = parsePlace(it) }

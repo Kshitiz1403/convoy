@@ -1,32 +1,20 @@
 package app.convoy
 
 import android.app.Application
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import java.util.Calendar
 
-/** The ride summary: adding up a ride from noisy GPS, how it reads, and the screen. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE) // drawing the shareable image needs real graphics
-@Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
+/** What a ride comes to: adding it up from noisy GPS, and how it reads. */
+@RunWith(RobolectricTestRunner::class) // for real JSON
+@Config(application = Application::class, sdk = [36])
 class RideSummaryTest {
-    @get:Rule val compose = createComposeRule()
-
     private val t0 = 1_765_000_000_000L
     /** Riding north: about 33 m every 3 s, 40 km/h. */
     private fun RideRecorder.ride(fromStep: Int, steps: Int, startAt: Long, speed: Double = 11.1) {
@@ -85,10 +73,10 @@ class RideSummaryTest {
         assertEquals(60, (s.averageSpeedMs * 3.6).toInt())
     }
 
-    @Test fun `a test start-and-stop is too short for a summary`() {
+    @Test fun `a ride that went nowhere is a throwaway, however long it took`() {
         assertTrue(RideSummary(t0, t0 + 60_000, 120.0, 30_000, 30_000, 5.0, emptyList()).trivial)
+        assertTrue(RideSummary(t0, t0 + 20 * 60_000, 0.0, 0, 20 * 60_000, 0.0, emptyList()).trivial)
         assertFalse(RideSummary(t0, t0 + 60_000, 2_000.0, 60_000, 0, 30.0, emptyList()).trivial)
-        assertFalse("a long wait counts too", RideSummary(t0, t0 + 20 * 60_000, 0.0, 0, 20 * 60_000, 0.0, emptyList()).trivial)
     }
 
     @Test fun `the route is thinned to about one point per 100 m, ending where you ended`() {
@@ -133,34 +121,21 @@ class RideSummaryTest {
         assertNull(RideText.company(s(emptyList(), 0)))
     }
 
-    // --- the screen ---
-
-    @Test fun `the summary shows the ride, shares it as an image, and closes`() {
-        var shared: ImageBitmap? = null
-        var closed = false
-        compose.setContent { ConvoyTheme { RideSummaryScreen(Fake.rideSummary, onShare = { shared = it }, onClose = { closed = true }) } }
-        compose.onNodeWithTag("ride_distance").assertExists()
-        compose.onNodeWithText("With Meera and Ravi · 2 halts").assertExists()
-        compose.onRoot().captureToImage() // on the PC nothing is drawn until asked; a phone draws the card anyway
-        compose.onNodeWithTag("share_ride").performClick()
-        compose.waitUntil(5_000) { shared != null }
-        assertTrue("an image of the card", shared!!.width > 500 && shared!!.height > 500)
-        compose.onNodeWithTag("back").performClick()
-        assertTrue(closed)
+    @Test fun `the day has its year only when it wasn't this one`() {
+        assertEquals("Sat, 6 Dec", RideText.day(t0, now = t0))
+        assertEquals("Sat, 6 Dec 2025", RideText.day(t0, now = t0 + 40L * 86_400_000))
     }
 
-    @Test fun `a finished ride's summary covers the map`() {
-        compose.setContent { ConvoyTheme { RideContent(Fake.notRiding.copy(summary = Fake.rideSummary), Fake.settings, NoActions(), FakeMap) } }
-        compose.onNodeWithTag("ride_summary").assertExists()
+    @Test fun `when it was, with AM or PM only as often as needed`() {
+        fun at(hour: Int, minute: Int) = Calendar.getInstance().apply { set(2025, Calendar.DECEMBER, 6, hour, minute, 0) }.timeInMillis
+        fun s(from: Long, to: Long) = RideSummary(from, to, 0.0, 0, 0, 0.0, emptyList())
+        assertEquals("Sat, 6 Dec · 7:05 – 11:17 AM", RideText.when_(s(at(7, 5), at(11, 17)), now = t0))
+        assertEquals("Sat, 6 Dec · 7:05 AM – 2:40 PM", RideText.when_(s(at(7, 5), at(14, 40)), now = t0))
     }
 
-    @Test fun `Settings can open the last ride again`() {
-        var opened = 0
-        val actions = object : NoActions() { override fun openLastRide() { opened++ } }
-        compose.setContent {
-            ConvoyTheme { RideContent(Fake.notRiding, Fake.settings.copy(lastRide = Fake.rideSummary), actions, FakeMap, initialPage = RidePage.SETTINGS) }
-        }
-        compose.onNodeWithTag("last_ride").performScrollTo().performClick()
-        assertEquals(1, opened)
+    @Test fun `all rides added up`() {
+        fun ride(km: Double) = PastRide(RideSummary(t0, t0, km * 1000, 0, 0, 0.0, emptyList()), "x")
+        assertEquals("1 ride · 42.3 km", RideText.total(listOf(ride(42.31))))
+        assertEquals("3 rides · 1,240 km", RideText.total(listOf(ride(1_000.0), ride(200.0), ride(40.2))))
     }
 }

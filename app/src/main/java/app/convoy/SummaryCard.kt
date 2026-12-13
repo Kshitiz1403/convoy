@@ -1,6 +1,5 @@
 package app.convoy
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,40 +11,29 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,50 +42,10 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** After a ride: what it came to, with Share (as an image) and Close. */
+/** A ride as a picture to share: a self-contained card, on its own background so the image stands alone. */
 @Composable
-fun RideSummaryScreen(summary: RideSummary, onShare: (ImageBitmap) -> Unit, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val card = rememberGraphicsLayer()
-    BackHandler(onBack = onClose)
-
-    Surface(Modifier.fillMaxSize().testTag("ride_summary"), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            PageHeader("Your ride", onBack = onClose)
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            ) {
-                // The card is drawn into a layer as well as the screen, so Share sends exactly what you see.
-                // A solid background behind the card, so the shared image has no see-through corners.
-                Box(
-                    Modifier.drawWithContent {
-                        card.record { this@drawWithContent.drawContent() }
-                        drawLayer(card)
-                    },
-                ) {
-                    Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(8.dp)) { SummaryCard(summary) }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Button(
-                    onClick = { scope.launch { onShare(card.toImageBitmap()) } },
-                    modifier = Modifier.weight(1f).height(56.dp).testTag("share_ride"),
-                ) {
-                    Icon(painterResource(Ic.share), null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Share")
-                }
-            }
-        }
-    }
-}
-
-/** The shareable part: a self-contained card, on its own background so the image stands alone. */
-@Composable
-fun SummaryCard(summary: RideSummary) {
+fun SummaryCard(ride: PastRide, now: Long) {
+    val summary = ride.summary
     val colors = MaterialTheme.colorScheme
     val signals = LocalSignals.current
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -108,11 +56,11 @@ fun SummaryCard(summary: RideSummary) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Convoy ride", style = MaterialTheme.typography.titleMedium)
-                    Text(RideText.when_(summary), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(ride.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(RideText.when_(summary, now), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
-            Text(RideText.distance(summary.distanceM), fontSize = 44.sp, fontWeight = FontWeight.Black, modifier = Modifier.testTag("ride_distance"))
+            Text(RideText.distance(summary.distanceM), fontSize = 44.sp, fontWeight = FontWeight.Black)
             Row(Modifier.fillMaxWidth()) {
                 Stat("Riding", RideText.duration(summary.movingMs), Modifier.weight(1f))
                 Stat("Stopped", RideText.duration(summary.stoppedMs), Modifier.weight(1f))
@@ -121,7 +69,11 @@ fun SummaryCard(summary: RideSummary) {
                 Stat("Top speed", RideText.speed(summary.topSpeedMs), Modifier.weight(1f))
                 Stat("Average", RideText.speed(summary.averageSpeedMs), Modifier.weight(1f))
             }
-            RouteShape(summary.route, colors.primary, signals.go, signals.halt)
+            if (summary.route.size < 2) {
+                Text("No route recorded", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            } else {
+                RouteShape(summary.route, Modifier.fillMaxWidth().aspectRatio(1.4f))
+            }
             RideText.company(summary)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
         }
     }
@@ -135,34 +87,35 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
     }
 }
 
-/** The route's shape, fitted to the box: green start, red end. No map, so the image needs no tiles. */
+/** The route's shape, fitted to the box: green start, red end. No map, so it needs no tiles. [scale] shrinks the lines for a thumbnail. */
 @Composable
-private fun RouteShape(route: List<TrailPoint>, line: Color, start: Color, end: Color) {
-    if (route.size < 2) {
-        Text("No route recorded", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(1.4f).testTag("ride_route")) {
+internal fun RouteShape(route: List<TrailPoint>, modifier: Modifier, scale: Float = 1f) {
+    val line = MaterialTheme.colorScheme.primary
+    val start = LocalSignals.current.go
+    val end = LocalSignals.current.halt
+    if (route.size < 2) return
+    Canvas(modifier) {
+        val stroke = { dp: Float -> dp.dp.toPx() * scale }
         // Flat projection: fine at the scale of a day's ride.
         val midLat = (route.minOf { it.lat } + route.maxOf { it.lat }) / 2
         val k = cos(midLat * PI / 180)
         val xs = route.map { it.lng * k }
         val ys = route.map { -it.lat }
         val (minX, maxX, minY, maxY) = listOf(xs.min(), xs.max(), ys.min(), ys.max())
-        val inset = 12.dp.toPx()
-        val scale = minOf((size.width - 2 * inset) / max(maxX - minX, 1e-9), (size.height - 2 * inset) / max(maxY - minY, 1e-9)).toFloat()
-        val dx = (size.width - (maxX - minX).toFloat() * scale) / 2
-        val dy = (size.height - (maxY - minY).toFloat() * scale) / 2
-        fun at(i: Int) = Offset(dx + ((xs[i] - minX).toFloat() * scale), dy + ((ys[i] - minY).toFloat() * scale))
+        val inset = stroke(12f)
+        val fit = minOf((size.width - 2 * inset) / max(maxX - minX, 1e-9), (size.height - 2 * inset) / max(maxY - minY, 1e-9)).toFloat()
+        val dx = (size.width - (maxX - minX).toFloat() * fit) / 2
+        val dy = (size.height - (maxY - minY).toFloat() * fit) / 2
+        fun at(i: Int) = Offset(dx + ((xs[i] - minX).toFloat() * fit), dy + ((ys[i] - minY).toFloat() * fit))
         val path = Path().apply {
             moveTo(at(0).x, at(0).y)
             for (i in 1 until route.size) lineTo(at(i).x, at(i).y)
         }
-        drawPath(path, line, style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, line, style = Stroke(width = stroke(5f), cap = StrokeCap.Round, join = StrokeJoin.Round))
         // End under start: on a loop they meet, and both should still show.
-        drawCircle(end, radius = 8.dp.toPx(), center = at(route.size - 1))
-        drawCircle(Color.White, radius = 6.dp.toPx(), center = at(0))
-        drawCircle(start, radius = 4.5f.dp.toPx(), center = at(0))
+        drawCircle(end, radius = stroke(8f), center = at(route.size - 1))
+        drawCircle(Color.White, radius = stroke(6f), center = at(0))
+        drawCircle(start, radius = stroke(4.5f), center = at(0))
     }
 }
 
@@ -185,11 +138,27 @@ object RideText {
 
     fun speed(ms: Double) = "${(ms * 3.6).roundToInt()} km/h"
 
-    /** "Sun, 7 Dec · 7:05 AM – 11:17 AM" */
-    fun when_(s: RideSummary): String {
-        val day = SimpleDateFormat("EEE, d MMM", Locale.ENGLISH).format(Date(s.startedAt))
+    /** "Sun, 7 Dec", with the year if it wasn't this one. */
+    fun day(at: Long, now: Long): String {
+        val year = SimpleDateFormat("yyyy", Locale.ENGLISH)
+        val thisYear = year.format(Date(at)) == year.format(Date(now))
+        return SimpleDateFormat(if (thisYear) "EEE, d MMM" else "EEE, d MMM yyyy", Locale.ENGLISH).format(Date(at))
+    }
+
+    /** "Sun, 7 Dec · 7:05 – 11:17 AM" */
+    fun when_(s: RideSummary, now: Long): String {
         val time = SimpleDateFormat("h:mm a", Locale.ENGLISH)
-        return "$day · ${time.format(Date(s.startedAt))} – ${time.format(Date(s.endedAt))}"
+        val from = time.format(Date(s.startedAt))
+        val to = time.format(Date(s.endedAt))
+        // AM or PM only once, if it's the same for both.
+        return "${day(s.startedAt, now)} · ${if (from.takeLast(2) == to.takeLast(2)) from.dropLast(3) else from} – $to"
+    }
+
+    /** "12 rides · 1,240 km" */
+    fun total(rides: List<PastRide>): String {
+        val m = rides.sumOf { it.summary.distanceM }
+        val distance = if (m < 100_000) distance(m) else String.format(Locale.US, "%,d km", (m / 1000).roundToInt())
+        return "${rides.size} ${if (rides.size == 1) "ride" else "rides"} · $distance"
     }
 
     /** "With Meera and Ravi · 3 halts", or null when you rode alone without halts. */
