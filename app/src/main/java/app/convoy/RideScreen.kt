@@ -13,6 +13,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,8 +23,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,9 +59,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
@@ -110,6 +116,8 @@ data class RideUiState(
     val trails: Map<String, Trail> = emptyMap(),
     /** A finished ride's summary to show, over everything else. */
     val summary: RideSummary? = null,
+    /** Who gets to the destination and the regroup point when. */
+    val arrivals: Map<PlaceKind, Arrivals> = emptyMap(),
 )
 
 /** What the settings page shows. */
@@ -124,6 +132,8 @@ data class SettingsUiState(
     val canOverlay: Boolean,
     val batteryOk: Boolean,
     val showTrails: Boolean = true,
+    /** Show arrival times. */
+    val arrivalTimes: Boolean = true,
     /** The last ride's summary, if there was one. */
     val lastRide: RideSummary? = null,
     val crashDetection: Boolean = false,
@@ -162,6 +172,10 @@ interface RideActions {
     fun setTwoWheeler(on: Boolean)
     fun setBubble(on: Boolean)
     fun setShowTrails(on: Boolean)
+    /** Arrival times on or off. */
+    fun setArrivalTimes(on: Boolean)
+    /** Looking at when everyone gets to this place (null: not any more), so friends' times are wanted too. */
+    fun watchArrivals(kind: PlaceKind?)
     /** Done with the ride summary. */
     fun closeSummary()
     /** Send a ride summary image to the share sheet. */
@@ -288,6 +302,21 @@ fun RideScreen(code: String) {
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
     var loudHalts by remember { mutableStateOf(Ride.prefs.loudHalts) }
+
+    // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
+    var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
+    val arrivals by Ride.etas.arrivals.collectAsStateWithLifecycle()
+    val arrivalsWatched = remember { MutableStateFlow<PlaceKind?>(null) }
+    LaunchedEffect(arrivalTimes) {
+        if (!arrivalTimes) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                Ride.updateEtas(everyoneTo = arrivalsWatched.value) // asks for nothing that isn't due
+                delay(1_000)
+            }
+        }
+    }
+
     var sosContacts by remember { mutableStateOf(SosContacts.parse(Ride.prefs.sosContacts)) }
     fun saveSosContacts(list: List<SosContact>) {
         sosContacts = list
@@ -322,10 +351,12 @@ fun RideScreen(code: String) {
     }
 
     // Put you on the map even before a ride starts (once location is allowed).
+    // Later, without a ride, only coming back to Convoy tells where you've got to since.
     LaunchedEffect(resumes) {
-        if (Ride.myLocation.value == null) {
+        val known = Ride.myLocation.value
+        if (known == null || (!Ride.rideActive.value && System.currentTimeMillis() - known.time > OLD_FIX_MS)) {
             val fix = Sys.currentLocation(context)
-            if (Ride.myLocation.value == null && fix != null) Ride.myLocation.value = fix
+            if (Ride.myLocation.value === known && fix != null) Ride.myLocation.value = fix
         }
     }
 
@@ -410,6 +441,11 @@ fun RideScreen(code: String) {
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
             override fun setShowTrails(on: Boolean) = Ride.setShowTrails(on)
+            override fun setArrivalTimes(on: Boolean) {
+                arrivalTimes = on
+                Ride.prefs.arrivalTimes = on
+            }
+            override fun watchArrivals(kind: PlaceKind?) { arrivalsWatched.value = kind }
             override fun closeSummary() { Ride.rideSummary.value = null }
             override fun openLastRide() { Ride.rideSummary.value = RideFiles.lastRide(context) }
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
@@ -510,13 +546,13 @@ fun RideScreen(code: String) {
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
             update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
-            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary, shared = sharedPlace,
+            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary, shared = sharedPlace, arrivals = arrivals,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
-            showTrails = showTrails,
+            showTrails = showTrails, arrivalTimes = arrivalTimes,
             lastRide = remember(resumes, rideSummary) { RideFiles.lastRide(context) },
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
@@ -755,6 +791,10 @@ fun RideContent(
                     dest = state.dest,
                     regroup = state.regroup,
                     me = me,
+                    myArrival = { kind, p ->
+                        if (!settings.arrivalTimes || me == null) null
+                        else EtaText.stateOf(state.myId ?: "me", me.spot(), p, state.arrivals[kind], now)
+                    },
                     onOpen = { kind, p -> dialog = RideDialog.PlaceMenu(kind, p) },
                     onNavigate = { actions.navigate(it.lat, it.lng) },
                     onSetDestination = { searchFor = ""; page = RidePage.SEARCH },
@@ -819,6 +859,10 @@ fun RideContent(
             kind = d.kind,
             place = d.place,
             me = me,
+            rows = if (!settings.arrivalTimes) emptyList()
+            else EtaText.rows(state.myId ?: "me", me?.spot(), friends, d.place, state.arrivals[d.kind], now),
+            rowColor = { uid -> parse(riderColor(uid, ids)) },
+            watch = { on -> actions.watchArrivals(d.kind.takeIf { on && settings.arrivalTimes }) },
             onNavigate = { dialog = null; actions.navigate(d.place.lat, d.place.lng) },
             onShow = { dialog = null; mapHandle.focus(d.place.lat, d.place.lng, 14.0) },
             onRemove = { dialog = null; actions.clearPlace(d.kind) },
@@ -1331,6 +1375,7 @@ private fun PlacesSection(
     dest: Place?,
     regroup: Place?,
     me: Fix?,
+    myArrival: (PlaceKind, Place) -> ArrivalRow.State?,
     onOpen: (PlaceKind, Place) -> Unit,
     onNavigate: (Place) -> Unit,
     onSetDestination: () -> Unit,
@@ -1355,8 +1400,12 @@ private fun PlacesSection(
         }
         return
     }
-    regroup?.let { PlaceRow(PlaceKind.REGROUP, it, me, Ic.regroup, signals.regroup, signals.onRegroup, onOpen, onNavigate) }
-    dest?.let { PlaceRow(PlaceKind.DEST, it, me, Ic.flag, colors.inverseSurface, colors.inverseOnSurface, onOpen, onNavigate) }
+    regroup?.let {
+        PlaceRow(PlaceKind.REGROUP, it, me, myArrival(PlaceKind.REGROUP, it), Ic.regroup, signals.regroup, signals.onRegroup, onOpen, onNavigate)
+    }
+    dest?.let {
+        PlaceRow(PlaceKind.DEST, it, me, myArrival(PlaceKind.DEST, it), Ic.flag, colors.inverseSurface, colors.inverseOnSurface, onOpen, onNavigate)
+    }
 }
 
 @Composable
@@ -1364,6 +1413,8 @@ private fun PlaceRow(
     kind: PlaceKind,
     p: Place,
     me: Fix?,
+    /** When you get there, if arrival times are on. */
+    arrival: ArrivalRow.State?,
     @DrawableRes icon: Int,
     color: Color,
     onColor: Color,
@@ -1380,13 +1431,25 @@ private fun PlaceRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(kind.label, Geo.describe(me, p.lat, p.lng), p.byName?.let { "by $it" }).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // The same height with or without a time, so the buttons below don't move when it arrives.
+            when (arrival) {
+                is ArrivalRow.State.OnTheWay -> Text(
+                    "${EtaText.duration(arrival.seconds, arrival.rough)} · ${clock(arrival)} · ${EtaText.distance(arrival.meters)}",
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("eta_${kind.key}"),
+                )
+                else -> Text(
+                    if (arrival == ArrivalRow.State.There) "${kind.label} · you're there"
+                    else listOfNotNull(kind.label, Geo.describe(me, p.lat, p.lng), p.byName?.let { "by $it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         FilledTonalButton(
@@ -1556,22 +1619,39 @@ private fun PlaceMenuDialog(
     kind: PlaceKind,
     place: Place,
     me: Fix?,
+    /** When everyone gets there; empty with arrival times off. */
+    rows: List<ArrivalRow>,
+    rowColor: (String) -> Color,
+    /** Called with true while this is open. */
+    watch: (Boolean) -> Unit,
     onNavigate: () -> Unit,
     onShow: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    DisposableEffect(kind) {
+        watch(true)
+        onDispose { watch(false) }
+    }
     AlertDialog(
         modifier = DialogTags,
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(if (kind == PlaceKind.DEST) Ic.flag else Ic.regroup), null) },
         title = { Text(place.label, textAlign = TextAlign.Center) },
         text = {
-            Text(
-                listOfNotNull(kind.label, Geo.describe(me, place.lat, place.lng), place.byName?.let { "set by $it" })
-                    .joinToString(" · "),
-                textAlign = TextAlign.Center,
-            )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    listOfNotNull(
+                        kind.label,
+                        // With arrival times, each line has the distance by road.
+                        if (rows.isEmpty()) Geo.describe(me, place.lat, place.lng) else null,
+                        place.byName?.let { "set by $it" },
+                    ).joinToString(" · "),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (rows.isNotEmpty()) ArrivalList(rows, rowColor)
+            }
         },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
@@ -1590,6 +1670,51 @@ private fun PlaceMenuDialog(
         },
     )
 }
+
+/** Who gets there when, first to arrive first. */
+@Composable
+private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color) {
+    val colors = MaterialTheme.colorScheme
+    val shown = rows.mapNotNull { it.state as? ArrivalRow.State.OnTheWay }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).testTag("arrivals"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (r in rows) {
+            val onTheWay = r.state as? ArrivalRow.State.OnTheWay
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("arrival_${r.name}")) {
+                Avatar(r.name, color(r.uid), 36.dp, faded = r.state is ArrivalRow.State.Unknown)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.name, style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        when (val s = r.state) {
+                            is ArrivalRow.State.OnTheWay -> "${EtaText.duration(s.seconds, s.rough)} · ${EtaText.distance(s.meters)}"
+                            ArrivalRow.State.There -> "There now"
+                            ArrivalRow.State.Working -> "Working it out…"
+                            is ArrivalRow.State.Unknown -> s.why
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                onTheWay?.let { Text(clock(it), style = MaterialTheme.typography.titleMedium, color = colors.onSurface) }
+                if (r.state == ArrivalRow.State.There) Icon(painterResource(Ic.check), null, tint = LocalSignals.current.go, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+    if (shown.isNotEmpty()) {
+        Text(
+            if (shown.any { it.rough }) "“About” is a rough time, without traffic. Data © OpenStreetMap contributors."
+            else "Times from Google Maps, with traffic. Stops aren't counted.",
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+/** The arrival time as the phone writes times: "9:46 PM" or "21:46". */
+@Composable
+private fun clock(s: ArrivalRow.State.OnTheWay): String =
+    DateFormat.getTimeFormat(LocalContext.current).format(Date(EtaText.arrival(s.at, s.rough)))
 
 /** A friend's card: how far and how they're doing, and Navigate to where they are now. */
 @Composable
@@ -1638,6 +1763,9 @@ private fun RiderDialog(r: Rider, color: Color, me: Fix?, now: Long, onNavigate:
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("rider_close")) { Text("Close") } },
     )
 }
+
+/** Without a ride running, your position is looked up again when you come back to Convoy after this long. */
+private const val OLD_FIX_MS = 2 * 60_000L
 
 /** Faster than walking pace: about 7 km/h. */
 private const val MOVING_M_S = 2.0

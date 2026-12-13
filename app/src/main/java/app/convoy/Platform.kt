@@ -99,10 +99,14 @@ object PlaceSearch {
     private fun httpGet(url: String) = Http.get(url)
 }
 
-/** Blocking HTTP (call it off the main thread). Both throw on network errors and non-2xx answers. */
+/** Blocking HTTP (call it off the main thread). All throw on network errors and non-2xx answers. */
 object Http {
-    fun get(url: String, headers: Map<String, String> = emptyMap()): String =
-        request(url, headers) { c -> c.inputStream.bufferedReader().use { it.readText() } }
+    fun get(url: String, headers: Map<String, String> = emptyMap(), answerWithinMs: Int = 10_000): String =
+        request(url, headers, answerWithinMs = answerWithinMs) { c -> c.inputStream.bufferedReader().use { it.readText() } }
+
+    /** Sends [json] to [url] and returns the answer. */
+    fun post(url: String, json: String, headers: Map<String, String> = emptyMap()): String =
+        request(url, headers + ("Content-Type" to "application/json"), json) { c -> c.inputStream.bufferedReader().use { it.readText() } }
 
     /** Saves [url] to [to], reporting (bytes so far, total bytes or -1). Follows redirects (GitHub's downloads redirect). */
     fun download(url: String, to: File, onProgress: (done: Long, total: Long) -> Unit) = request(url, emptyMap()) { c ->
@@ -136,13 +140,19 @@ object Http {
         }
     }
 
-    private fun <T> request(url: String, headers: Map<String, String>, read: (HttpURLConnection) -> T): T {
+    private fun <T> request(
+        url: String, headers: Map<String, String>, body: String? = null, answerWithinMs: Int = 10_000, read: (HttpURLConnection) -> T,
+    ): T {
         val c = URI(url).toURL().openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
-        c.readTimeout = 10_000
+        c.readTimeout = answerWithinMs
         c.setRequestProperty("User-Agent", "Convoy-Android/${BuildConfig.VERSION_NAME}")
         headers.forEach(c::setRequestProperty)
         try {
+            if (body != null) {
+                c.doOutput = true // makes it a POST
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
             return read(c)
         } finally {

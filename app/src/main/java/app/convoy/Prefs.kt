@@ -41,6 +41,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("trails", true)
         set(v) = sp.edit().putBoolean("trails", v).apply()
 
+    /** Show when everyone reaches the destination ([EtaBook]): on unless the rider turns it off. */
+    var arrivalTimes: Boolean
+        get() = sp.getBoolean("arrivalTimes", true)
+        set(v) = sp.edit().putBoolean("arrivalTimes", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

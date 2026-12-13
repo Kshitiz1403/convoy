@@ -87,7 +87,9 @@ data class Fix(
     val bearing: Float? = null,
     /** epoch ms */
     val time: Long = 0,
-)
+) {
+    fun spot() = Spot(lat, lng)
+}
 
 fun Location.toFix() = Fix(
     lat = latitude,

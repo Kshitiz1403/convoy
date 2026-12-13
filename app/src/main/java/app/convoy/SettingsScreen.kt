@@ -140,8 +140,14 @@ fun SettingsScreen(
                 )
                 SwitchRow_(
                     Ic.bike, "Two-wheeler routing",
-                    "Google Maps navigation uses motorcycle routes where it can",
+                    "Google Maps navigation and arrival times use motorcycle routes where they can",
                     settings.twoWheeler, actions::setTwoWheeler,
+                )
+                SwitchRow_(
+                    Ic.waiting, "Arrival times",
+                    "When you and your friends reach the destination or regroup point. Google or OpenStreetMap works them out from " +
+                        "your positions, without names.",
+                    settings.arrivalTimes, actions::setArrivalTimes,
                 )
 
                 Section("During a ride")
