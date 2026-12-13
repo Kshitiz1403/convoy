@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private fun openShared(intent: Intent, location: String?) {
         // Reopened from the recent apps: that one was dealt with long ago.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        Ride.sharedPlace.value = location.orEmpty()
+        Ride.sharedPlace.value = SharedText(location.orEmpty(), title = intent.getStringExtra(Intent.EXTRA_SUBJECT))
         if (Ride.groupCode.value == null) {
             Toast.makeText(this, "Join or start a group first. Then Convoy opens this place.", Toast.LENGTH_LONG).show()
         }

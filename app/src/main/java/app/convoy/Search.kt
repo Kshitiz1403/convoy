@@ -145,10 +145,10 @@ class SearchSession(
     suspend fun resolve(s: Suggestion): Place? = s.place ?: google?.resolve(s)
 
     /**
-     * Finds a location shared from another app, or pasted as a link. Google Maps shares a place as its name
-     * and address, so that's looked up here; unless the best match is clearly it, the rider picks.
+     * Finds a location shared from another app, or pasted as a link. [title]: what that app called it. Only
+     * an exact spot is taken as it is; a bare name or address is for the rider to pick from the results.
      */
-    suspend fun locate(shared: String, near: Fix?): Located {
+    suspend fun locate(shared: String, title: String? = null): Located {
         val read = MapLinks.read(shared) ?: return Located.Problem("There's no location in what you shared.")
         val found = try {
             MapLinks.open(read, followLink)
@@ -159,41 +159,32 @@ class SearchSession(
         }
         return when (found) {
             is MapLinks.Found.At -> Located.Here(Place(found.lat, found.lng, found.name ?: DROPPED_PIN))
-            is MapLinks.Found.Named -> lookUp(found.query, near) ?: Located.Search(found.query)
+            is MapLinks.Found.Named -> {
+                val id = found.placeId ?: return Located.Search(found.query)
+                val name = MapLinks.shortName(found.query, title)
+                exact(id, name)?.let { Located.Here(it) } ?: Located.Search(name)
+            }
             else -> Located.Problem("That link doesn't say where it is. Open it in Google Maps and share the place from there.")
         }
     }
 
-    private suspend fun lookUp(query: String, near: Fix?): Located.Here? = try {
-        val best = suggest(query, near).firstOrNull()?.takeIf { isSame(query, it) }
-        best?.let { resolve(it) }?.let { place ->
-            history.add(place, best.fromGoogle)
-            Located.Here(place)
-        }
+    /** Null if Google can't say; searching for the name still can. */
+    private suspend fun exact(placeId: String, name: String): Place? = try {
+        resolve(Suggestion(placeId, name, "", distanceM = null, fromGoogle = true))?.also { history.add(it, fromGoogle = true) }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        null // the search page says what's wrong
-    }
-
-    companion object {
-        /**
-         * Whether [s] is the place [address] names ("Shaniwar Wada, Shaniwar Peth, Pune, …"): the same name, and
-         * the first line of its address is in there too. Branches of a chain share a name and a city.
-         */
-        internal fun isSame(address: String, s: Suggestion): Boolean {
-            fun plain(t: String) = t.lowercase().filter(Char::isLetterOrDigit)
-            val parts = address.split(',').map(::plain).filter { it.isNotEmpty() }
-            val street = plain(s.subtitle.substringBefore(','))
-            return parts.size >= 2 && plain(s.title) == parts.first() && street.isNotEmpty() && parts.drop(1).any { street in it }
-        }
+        null
     }
 }
 
-/** What became of a location shared from another app. */
+/** A location from another app, as it came: text or a geo: link, and what that app called it, if it said. */
+data class SharedText(val text: String, val title: String? = null)
+
+/** What became of it. */
 sealed interface Located {
     data class Here(val place: Place) : Located
-    /** Not sure enough: let the rider pick from the results for this. */
+    /** Only a name: let the rider pick from the results for it. */
     data class Search(val query: String) : Located
     data class Problem(val message: String) : Located
 }

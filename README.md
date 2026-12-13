@@ -169,6 +169,13 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
+- **From Google Maps or WhatsApp**: in Google Maps, open a place (or a dropped pin, or a route) and tap **Share →
+  Convoy**. Convoy finds the exact spot and offers **Set as destination** or **Regroup here**, so one person sharing it
+  sets it for everyone. Tapping a location in WhatsApp, or any `geo:` link, can open Convoy too, when the app asks
+  which map to use; if it goes straight to Google Maps, share it on from there. A Google Maps link can also be pasted
+  into Convoy's search box.
+  - Tapping a Google Maps link always opens Google Maps: Android gives those links to Google's own apps, even if you
+    switch them on for Convoy in Android's settings.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
 - **Halt from your intercom (beta, opt-in: ⚙️ → During a ride)**: press pause, then play, about a second apart, on
@@ -253,7 +260,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS, and its summary (`RideSummaryTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS, and its summary (`RideSummaryTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -290,6 +297,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
+| `MapLinks.kt` | Reads a location shared from another app: Google Maps links, `geo:` links, coordinates (pure logic, unit-tested) |
 | `SearchHistory.kt` | Recent places picked from search, kept on the phone (Google ones for 30 days) |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |

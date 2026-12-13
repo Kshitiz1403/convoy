@@ -102,7 +102,7 @@ fun SearchScreen(
             answered = ""
             message = null
             busy = true
-            val found = try { session.locate(q, near) } finally { busy = false }
+            val found = try { session.locate(q) } finally { busy = false }
             when (found) {
                 is Located.Here -> onPick(found.place)
                 is Located.Search -> query = found.query

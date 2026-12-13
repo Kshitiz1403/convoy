@@ -62,7 +62,7 @@ internal open class NoActions : RideActions {
     override fun checkForUpdate() {}
     override fun update() {}
     override fun dismissLink() {}
-    override suspend fun locate(shared: String): Located = Located.Problem("not in this test")
+    override suspend fun locate(shared: SharedText): Located = Located.Problem("not in this test")
     override fun dismissShared() {}
 }
 

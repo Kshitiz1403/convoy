@@ -99,7 +99,7 @@ data class RideUiState(
     /** A group code from a link the rider opened (handled once, then cleared with [RideActions.dismissLink]). */
     val linkedCode: String? = null,
     /** A location shared from another app (handled once, then cleared with [RideActions.dismissShared]). */
-    val shared: String? = null,
+    val shared: SharedText? = null,
     /** Recent road calls, newest first. */
     val calls: List<Call> = emptyList(),
     /** Seconds left before crash detection sends an SOS, while it counts down. */
@@ -210,7 +210,7 @@ interface RideActions {
     /** Done with [RideUiState.linkedCode]. */
     fun dismissLink()
     /** Where a location shared from another app is. */
-    suspend fun locate(shared: String): Located
+    suspend fun locate(shared: SharedText): Located
     /** Done with [RideUiState.shared]. */
     fun dismissShared()
 }
@@ -461,7 +461,7 @@ fun RideScreen(code: String) {
                 PinNames.name(lat, lng, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
             override fun checkForUpdate() = Updates.check(context, force = true)
             override fun dismissLink() { Ride.linkedCode.value = null }
-            override suspend fun locate(shared: String) = newSearch().locate(shared, Ride.myLocation.value?.toFix())
+            override suspend fun locate(shared: SharedText) = newSearch().locate(shared.text, shared.title)
             override fun dismissShared() { Ride.sharedPlace.value = null }
             override fun update() {
                 // Installing restarts Convoy, which would end the ride.
@@ -571,8 +571,8 @@ fun RideContent(
 
     BackHandler(enabled = page != RidePage.MAP) { page = RidePage.MAP }
 
-    // A location shared from another app: find it, then offer it like a dropped pin. Not sure which place
-    // it is: search for it, so the rider picks.
+    // A location shared from another app: find it, then offer it like a dropped pin. Only a name: search
+    // for it, so the rider picks.
     var opening by remember { mutableStateOf(false) }
     var sharedProblem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.shared) {

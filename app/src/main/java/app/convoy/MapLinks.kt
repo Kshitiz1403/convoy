@@ -2,6 +2,9 @@ package app.convoy
 
 import java.net.URI
 import java.net.URLDecoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
 
 /**
  * Reads a location another app handed over: a Google Maps share or link, a geo: location (WhatsApp and
@@ -12,8 +15,11 @@ object MapLinks {
         /** Exactly here. [name] is null for a dropped pin. */
         data class At(val lat: Double, val lng: Double, val name: String?) : Found
 
-        /** A name or address without coordinates: look it up. Google Maps shares places this way. */
-        data class Named(val query: String) : Found
+        /**
+         * A name or address without coordinates. Google Maps shares places this way, with their [placeId] to
+         * look up the exact spot; without one, it's something to search for.
+         */
+        data class Named(val query: String, val placeId: String? = null) : Found
 
         /** A short link (maps.app.goo.gl): what it leads to says where. */
         data class Short(val url: String) : Found
@@ -25,6 +31,8 @@ object MapLinks {
     private val URL = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
     /** The place itself in a Google Maps address: ...!3d18.5312!4d73.8446 */
     private val PIN = Regex("""!3d($NUM)!4d($NUM)""")
+    /** Google's own number for the place: ...!1s0x3bc2c1e2226b7b11:0xa4bb8106175ca68b */
+    private val FEATURE = Regex("""!1s0x([0-9a-f]{1,16})(?::|%3A)0x([0-9a-f]{1,16})""", RegexOption.IGNORE_CASE)
     /** A stop on a shared route: ...!2m2!1d73.8446!2d18.5312 (longitude first) */
     private val STOP = Regex("""!2m2!1d($NUM)!2d($NUM)""")
     /** What the map was showing: only roughly the place. */
@@ -32,6 +40,7 @@ object MapLinks {
     private val GOOGLE = Regex("""^(?:www\.|maps\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?$""")
     private val SHORT = setOf("maps.app.goo.gl", "goo.gl")
     private const val MAX_TEXT = 200
+    private const val MAX_NAME = 60
 
     /** [text]: what was shared or pasted. A link in it wins; otherwise it's coordinates, a name or an address. */
     fun read(text: String?): Found? {
@@ -77,11 +86,36 @@ object MapLinks {
         PIN.findAll(path).lastOrNull()?.let { return at(it.groupValues[1], it.groupValues[2], (name as? Found.Named)?.query) }
         if (path.contains("/dir/")) route(path)?.let { return it }
         // q=Name&sll=18.5,73.8 is how WhatsApp writes a named place.
-        val asked = listOf("q", "query", "destination", "daddr").firstNotNullOfOrNull { params[it]?.let(::place) } ?: name
+        val id = FEATURE.find(path)?.let { placeId(it.groupValues[1], it.groupValues[2]) }
+        val asked = listOf("q", "query", "destination", "daddr").firstNotNullOfOrNull { params[it]?.let(::place) }
+            ?: if (name is Found.Named) name.copy(placeId = id) else name
         if (asked is Found.Named) params["sll"]?.let(::coords)?.let { return it.copy(name = asked.query) }
         return asked
             ?: listOf("ll", "center").firstNotNullOfOrNull { params[it]?.let(::coords) }
             ?: CAMERA.find(path)?.let { at(it.groupValues[1], it.groupValues[2], null) }
+    }
+
+    /**
+     * The Places API's id for a place, from the two numbers Google Maps' links use: the same numbers, packed
+     * as a small protobuf and base64-encoded. That's why those ids all start with "ChIJ".
+     */
+    internal fun placeId(first: String, second: String): String {
+        val bytes = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+            .put(0x0A).put(0x12).put(0x09).putLong(first.toULong(16).toLong())
+            .put(0x11).putLong(second.toULong(16).toLong())
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes.array())
+    }
+
+    /**
+     * A name short enough to say out loud: "McDonald's, Shivajinagar, Pune". Google's address can be a dozen
+     * parts long and doesn't always start with the place's name, which [title] says if it was shared along.
+     */
+    fun shortName(address: String, title: String? = null): String {
+        val parts = address.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val name = title?.substringBefore(" - Google Maps")?.trim()?.takeIf { isName(it) && it.length <= MAX_NAME } ?: parts.firstOrNull() ?: address
+        var rest = parts.filterNot { it.equals(name, ignoreCase = true) }
+        repeat(2) { if (rest.size > 2) rest = rest.dropLast(1) } // the country, then the state and PIN code
+        return (listOf(name) + rest.takeLast(2)).joinToString(", ")
     }
 
     /** A shared route: where it ends. */

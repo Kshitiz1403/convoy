@@ -24,9 +24,28 @@ class MapLinksTest {
     @Test fun `a place leads to its name and address, a dropped pin to its coordinates`() = runBlocking {
         val leadsTo = mapOf("https://maps.app.goo.gl/place" to place, "https://maps.app.goo.gl/pin" to pin)
         suspend fun open(id: String) = MapLinks.open(MapLinks.read("https://maps.app.goo.gl/$id")!!) { leadsTo[it] }
-        assertEquals(Found.Named("Shaniwar Wada, Shaniwar Peth, Pune, Maharashtra 411011, India"), open("place"))
+        assertEquals(
+            Found.Named("Shaniwar Wada, Shaniwar Peth, Pune, Maharashtra 411011, India", placeId = "ChIJEXtrIuLBwjsRi6ZcFwaBu6Q"),
+            open("place"),
+        )
         assertEquals(Found.At(18.5312, 73.8446, name = null), open("pin"))
         assertNull("a dead link", open("gone"))
+    }
+
+    @Test fun `Google's number for a place is its Places API id`() {
+        // Sydney, the example in Google's own documentation.
+        assertEquals("ChIJP3Sa8ziYEmsRUKgyFmh9AQM", MapLinks.placeId("6b129838f39a743f", "3017d681632a850"))
+    }
+
+    @Test fun `a name short enough to say out loud`() {
+        assertEquals("Shaniwar Wada, Shaniwar Peth, Pune", MapLinks.shortName("Shaniwar Wada, Shaniwar Peth, Pune, Maharashtra 411011, India", "Shaniwar Wada"))
+        assertEquals("without its title", "Shaniwar Wada, Shaniwar Peth, Pune", MapLinks.shortName("Shaniwar Wada, Shaniwar Peth, Pune, Maharashtra 411011, India"))
+        val long = "CTS No. 1197, Bhamburda, McDonald's, One Place Final, Shop No. 19 to 37, Lower Ground Floor, Plot No. 560, " +
+            "Ferguson College Rd, Shivajinagar, Pune, Maharashtra 411005, India"
+        assertEquals("McDonald's, Shivajinagar, Pune", MapLinks.shortName(long, "McDonald's"))
+        assertEquals("Lonavala, Maharashtra, India", MapLinks.shortName("Lonavala, Maharashtra, India", "Lonavala"))
+        assertEquals("a browser tab's title", "Cafe Goodluck, Deccan Gymkhana, Pune", MapLinks.shortName("Cafe Goodluck, FC Rd, Deccan Gymkhana, Pune, Maharashtra 411004, India", "Cafe Goodluck - Google Maps"))
+        assertEquals("a title that isn't a name", "Cafe Goodluck, Pune", MapLinks.shortName("Cafe Goodluck, Pune", "18°31'52.3\"N 73°50'40.6\"E"))
     }
 
     @Test fun `short links that lead to each other end somewhere`() = runBlocking {
