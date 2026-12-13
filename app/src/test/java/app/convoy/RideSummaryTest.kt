@@ -97,10 +97,7 @@ class RideSummaryTest {
         assertNull(RideRecorder.fromJson("not json"))
     }
 
-    @Test fun `a summary survives being stored`() {
-        val s = RideSummary(t0, t0 + 1000, 1.5, 1, 2, 3.0, listOf(TrailPoint(18.5, 73.8, t0)), halts = 2, with = listOf("Meera", "Ravi"))
-        assertEquals(s, RideSummary.fromJson(s.toJson()))
-    }
+
 
     // --- how it reads ---
 
@@ -114,12 +111,6 @@ class RideSummaryTest {
         assertEquals("98 km/h", RideText.speed(27.3))
     }
 
-    @Test fun `who came along and how many halts`() {
-        fun s(with: List<String>, halts: Int) = RideSummary(t0, t0, 0.0, 0, 0, 0.0, emptyList(), halts, with)
-        assertEquals("With Ravi · 1 halt", RideText.company(s(listOf("Ravi"), 1)))
-        assertEquals("With Kabir, Meera and Ravi · 3 halts", RideText.company(s(listOf("Kabir", "Meera", "Ravi"), 3)))
-        assertNull(RideText.company(s(emptyList(), 0)))
-    }
 
     @Test fun `the day has its year only when it wasn't this one`() {
         assertEquals("Sat, 6 Dec", RideText.day(t0, now = t0))
@@ -133,9 +124,4 @@ class RideSummaryTest {
         assertEquals("Sat, 6 Dec · 7:05 AM – 2:40 PM", RideText.when_(s(at(7, 5), at(14, 40)), now = t0))
     }
 
-    @Test fun `all rides added up`() {
-        fun ride(km: Double) = PastRide(RideSummary(t0, t0, km * 1000, 0, 0, 0.0, emptyList()), "x")
-        assertEquals("1 ride · 42.3 km", RideText.total(listOf(ride(42.31))))
-        assertEquals("3 rides · 1,240 km", RideText.total(listOf(ride(1_000.0), ride(200.0), ride(40.2))))
-    }
 }

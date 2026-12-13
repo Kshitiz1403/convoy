@@ -26,15 +26,10 @@ data class RideSummary(
     /** A throwaway: started and ended without going anywhere (however long that took). Not kept, or shown. */
     val trivial: Boolean get() = distanceM < MIN_DISTANCE_M
 
-    fun toJson(): String = JSONObject()
-        .put("startedAt", startedAt).put("endedAt", endedAt).put("distanceM", distanceM)
-        .put("movingMs", movingMs).put("stoppedMs", stoppedMs).put("topSpeedMs", topSpeedMs)
-        .put("route", routeJson(route)).put("halts", halts).put("with", JSONArray(with))
-        .toString()
-
     companion object {
         const val MIN_DISTANCE_M = 500.0
 
+        /** As versions up to 0.19.0 kept it. */
         fun fromJson(json: String?): RideSummary? = runCatching {
             val o = JSONObject(json ?: return null)
             RideSummary(

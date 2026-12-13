@@ -64,8 +64,16 @@ object Trails {
     fun shape(route: List<TrailPoint>): List<TrailPoint> {
         if (route.size < 3) return route
         val across = Geo.distanceM(route.minOf { it.lat }, route.minOf { it.lng }, route.maxOf { it.lat }, route.maxOf { it.lng })
-        return simplify(route, max(across / 500, 5.0))
+        var tolerance = max(across / 500, 5.0)
+        var shape = simplify(route, tolerance)
+        while (shape.size > MAX_SHAPE) { // a day going round and round
+            tolerance *= 2
+            shape = simplify(route, tolerance)
+        }
+        return shape
     }
+
+    private const val MAX_SHAPE = 1_000
 
     /**
      * The same path with fewer points: straights keep only their ends, bends keep their shape, and no

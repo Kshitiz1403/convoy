@@ -2,7 +2,11 @@ package app.convoy
 
 import android.app.Application
 import android.os.Looper
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,15 +17,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.TimeZone
+import java.io.IOException
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Past rides: recording everyone's path, naming a ride, and keeping it on the phone. */
+/** Past rides on this phone: recording a ride, getting it to the group's server, and keeping up with everyone else's. */
 @RunWith(RobolectricTestRunner::class) // for real JSON
 @Config(application = Application::class, sdk = [36])
 class PastRidesTest {
@@ -29,11 +32,14 @@ class PastRidesTest {
 
     private val t0 = 1_765_000_000_000L
     private lateinit var logFile: File
-    private lateinit var dir: File
 
     @Before fun files() {
         logFile = File(tmp.root, "log")
-        dir = File(tmp.root, "rides")
+    }
+
+    @After fun done() {
+        PastRides.stop()
+        PastRides.open.value = null
     }
 
     /** About 111 m north per step, every 5 seconds. */
@@ -42,15 +48,11 @@ class PastRidesTest {
     }
 
     private fun colour(uid: String) = when (uid) {
-        RideLog.ME -> "#1E88E5"
+        RideLog.ME, "asha" -> "#1E88E5"
         "ravi" -> "#E53935"
         else -> "#43A047"
     }
 
-    private fun summary(start: Long = t0, km: Double = 42.0, with: List<String> = listOf("Ravi")) = RideSummary(
-        start, start + 3_600_000, km * 1000, 3_000_000, 600_000, 20.0,
-        listOf(TrailPoint(18.5, 73.8, start), TrailPoint(18.6, 73.7, start + 3_600_000)), halts = 1, with = with,
-    )
 
     // --- recording ---
 
@@ -100,14 +102,16 @@ class PastRidesTest {
     }
 
     @Test fun `carries on after Android restarts Convoy, even if a line was cut short`() {
-        RideLog(logFile, t0).apply { ride("ravi", "Ravi", 0..3); save() }
+        RideLog(logFile, t0).apply { group = "K7QX2M"; ride("ravi", "Ravi", 0..3); save() }
         logFile.appendText("at\travi\t18.50")
         RideLog(logFile, t0).apply {
             assertEquals(listOf("Ravi"), friends())
             ride("ravi", "Ravi", 4..6)
             save()
         }
-        val trail = RideLog(logFile, t0).trails(::colour).single().trail.single()
+        val again = RideLog(logFile, t0)
+        assertEquals("K7QX2M", again.group)
+        val trail = again.trails(::colour).single().trail.single()
         assertEquals(18.5, trail.first().lat, 1e-6)
         assertEquals(18.506, trail.last().lat, 1e-6)
     }
@@ -156,134 +160,377 @@ class PastRidesTest {
         assertEquals(listOf(18.5, 18.55, 18.5), Trails.simplify(there + back, 8.0).map { Math.round(it.lat * 1000) / 1000.0 })
     }
 
-    @Test fun `a very long ride is no problem`() {
+    @Test fun `a very long ride is no problem, and its shape stays small enough for the server`() {
         val long = (0..50_000).map { TrailPoint(18.5 + it * 0.0005, 73.8 + 0.002 * sin(it / 3.0), t0 + it) }
         assertTrue(Trails.simplify(long, 8.0).size > 10_000)
-        assertTrue("just the shape", Trails.shape(long).size < 1_000)
+        val laps = (0..50_000).map { TrailPoint(18.5 + 0.1 * sin(it / 5.0), 73.8 + 0.1 * cos(it / 5.0), t0 + it * 1_000L) }
+        for (route in listOf(long, laps)) {
+            val shape = Trails.shape(route)
+            assertTrue("${shape.size} points", shape.size <= 1_000)
+            assertTrue(PathCode.encode(listOf(shape), t0).length < 50_000)
+        }
     }
 
-    // --- names ---
+    // --- to the server and back ---
 
-    private val ist = TimeZone.getTimeZone("Asia/Kolkata")
-    private val route = listOf(TrailPoint(18.52, 73.85, t0), TrailPoint(18.75, 73.41, t0 + 1))
+    /** A server with or without signal. [parts] and [trails] are what it has. */
+    private class FakeServer : RideServer {
+        val parts = mutableMapOf<String, RidePart>()
+        val trails = mutableMapOf<String, String>()
+        val calls = mutableListOf<String>()
+        var refuse = false
+        var refuseNames = false
+        var clock = 1_800_000_000_000L
+        var watchedSince = -1L
+        private var signal = CompletableDeferred(Unit)
+        private var watcher: ((List<RidePart>) -> Unit)? = null
 
-    @Test fun `named after the place the group set, if the ride got there`() {
-        val lonavala = Place(18.752, 73.412, "Lonavala, Maharashtra, India")
-        val mahabaleshwar = Place(17.92, 73.66, "Mahabaleshwar, Maharashtra")
-        assertEquals("Lonavala", RideNames.auto(t0, route, listOf(lonavala, mahabaleshwar), ist))
-        assertEquals("never got there", "Saturday morning ride", RideNames.auto(t0, route, listOf(mahabaleshwar), ist))
-        assertEquals("nobody named it", "Saturday morning ride", RideNames.auto(t0, route, listOf(lonavala.copy(label = DROPPED_PIN)), ist))
+        fun signal(on: Boolean) { if (on) signal.complete(Unit) else signal = CompletableDeferred() }
+
+        fun has(group: String, part: RidePart, trail: String? = null) {
+            parts["$group/${part.id}"] = part.copy(changedAt = ++clock)
+            if (trail != null) trails["$group/${part.id}"] = trail
+            tell(group)
+        }
+
+        private fun tell(group: String) {
+            watcher?.invoke(parts.filterKeys { it.startsWith("$group/") }.values.filter { it.changedAt >= watchedSince })
+        }
+
+        override fun watch(group: String, since: Long, onParts: (List<RidePart>) -> Unit): () -> Unit {
+            watchedSince = since
+            watcher = onParts
+            val online = signal
+            CoroutineScope(Dispatchers.Main).launch { online.await(); if (watcher === onParts) tell(group) }
+            return { watcher = null }
+        }
+
+        override suspend fun save(group: String, part: RidePart, trail: String) {
+            calls += "save ${part.id}"
+            signal.await()
+            if (refuse) throw IOException("permission denied")
+            val title = part.title?.copy(ts = clock + 1) ?: parts["$group/${part.id}"]?.title
+            has(group, RidePart.from(part.fields())!!.copy(title = title), trail)
+        }
+
+        override suspend fun rename(group: String, partId: String, by: String, text: String) {
+            if (refuseNames) throw IOException("no")
+            calls += "rename $partId to '$text' by $by"
+            signal.await()
+            has(group, parts.getValue("$group/$partId").copy(title = RideTitle(text, clock + 1)))
+        }
+
+        override suspend fun trail(group: String, partId: String): String? {
+            calls += "trail $partId"
+            if (!signal.isCompleted) throw IOException("offline")
+            return trails["$group/$partId"]
+        }
     }
 
-    @Test fun `otherwise after when it was`() {
-        fun at(hours: Int) = RideNames.auto(t0 + hours * 3_600_000L, route, emptyList(), ist) // t0 is Saturday 11:16 AM
-        assertEquals("Saturday morning ride", at(0))
-        assertEquals("Saturday afternoon ride", at(4))
-        assertEquals("Saturday evening ride", at(8))
-        assertEquals("Saturday night ride", at(11))
-        assertEquals("Sunday morning ride", at(18))
+    private val server = FakeServer()
+    private val rides get() = PastRides.rides.value.orEmpty()
+    private val titles get() = rides.map { it.title }
+
+    private fun open(group: String? = "K7QX2M", uid: String = "asha") {
+        settle() // what was being written
+        PastRides.init(tmp.root, groupNow = group, myName = { "Asha" }, server = server)
+        if (group != null) PastRides.start(group, uid)
+        until("loaded") { group == null || PastRides.rides.value != null }
     }
 
-    // --- on the phone ---
+    /** Files are read and written off the main thread. */
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!done() && System.currentTimeMillis() < end) settle(1)
+        assertTrue(what, done())
+    }
 
-    @Test fun `a ride survives being stored, trails and all`() {
-        val store = RideStore(dir)
-        val trails = listOf(
-            RiderTrail(RideLog.ME, "Asha", "#1E88E5", true, listOf(listOf(TrailPoint(18.5, 73.8, t0), TrailPoint(18.6, 73.7, t0 + 5)))),
-            RiderTrail(
-                "ravi", "Ravi", "#E53935", false,
-                listOf(
-                    listOf(TrailPoint(18.51, 73.8, t0), TrailPoint(18.52, 73.7, t0 + 5)),
-                    listOf(TrailPoint(18.6, 73.7, t0 + 9), TrailPoint(18.61, 73.7, t0 + 10)),
-                ),
+    private fun settle(times: Int = 10) = repeat(times) {
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(10)
+    }
+
+    private fun route(from: Long, lat: Double = 18.5) =
+        (0..20).map { TrailPoint(Math.round((lat + it * 0.001) * 1e5) / 1e5, 73.8, from + it * 60_000L) }
+
+    private fun part(uid: String, name: String, at: Long = t0, km: Double = 12.0, with: List<String> = emptyList(), place: String? = null) = RidePart(
+        uid, name,
+        RideSummary(at, at + 1_200_000, km * 1000, 1_000_000, 200_000, 20.0, listOf(route(at).first(), route(at).last()), 1, with), place,
+    )
+
+    /** A ride that just ended on this phone, with Ravi seen for part of the way. */
+    private fun ended(km: Double = 12.0): String {
+        val mine = part("asha", "Asha", km = km, with = listOf("Ravi")).copy(saved = false)
+        PastRides.add(
+            MyRide(mine, "K7QX2M"),
+            listOf(
+                RiderTrail(RideLog.ME, "Asha", "#1E88E5", true, listOf(route(t0))),
+                RiderTrail("ravi", "Ravi", "#E53935", false, listOf(route(t0, 18.501).take(5)), TrailSource.SEEN),
             ),
         )
-        val ride = PastRide(summary(), "Lonavala")
-        store.save(ride, trails)
-        assertEquals(listOf(ride), store.all())
-        assertEquals(trails, store.trails(ride.id))
+        return mine.id
     }
 
-    @Test fun `newest first, and a damaged one doesn't hide the rest`() {
-        val store = RideStore(dir)
-        for (day in listOf(2, 0, 1)) store.save(PastRide(summary(t0 + day * 86_400_000L), "day $day"), emptyList())
-        File(dir, "123.json").writeText("""{"startedAt": 12""")
-        assertEquals(listOf("day 2", "day 1", "day 0"), store.all().map { it.title })
-        assertEquals("no trails kept for it", emptyList<RiderTrail>(), store.trails(t0))
+    private fun trails(id: String): List<RideTrails> {
+        val got = mutableListOf<RideTrails>()
+        val job = CoroutineScope(Dispatchers.Main).launch { PastRides.trails(id, ::colour).collect { got += it } }
+        until("trails") { job.isCompleted }
+        return got
     }
 
-    @Test fun `renamed and deleted`() {
-        val store = RideStore(dir)
-        val ride = PastRide(summary(), "Lonavala")
-        val mine = RiderTrail(RideLog.ME, "Asha", "#1E88E5", true, listOf(listOf(TrailPoint(18.5, 73.8, t0), TrailPoint(18.6, 73.7, t0))))
-        store.save(ride, listOf(mine))
-        store.update(ride.copy(name = "Breakfast \"run\""))
-        assertEquals("Breakfast \"run\"", store.all().single().title)
-        assertEquals("the trails stay", 1, store.trails(ride.id).size)
-        store.delete(ride.id)
-        assertEquals(emptyList<PastRide>(), store.all())
-        assertEquals("no files left", 0, dir.list()!!.size)
-    }
-
-    @Test fun `the one ride kept by older versions comes along, unless it went nowhere`() {
-        val store = RideStore(dir)
-        val last = File(tmp.root, "last_ride.json")
-        PastRides.importLastRide(last, store) // none
-        last.writeText(summary(km = 0.0).toJson())
-        PastRides.importLastRide(last, store)
-        assertEquals(emptyList<PastRide>(), store.all())
-        assertFalse(last.exists())
-        last.writeText(summary().toJson())
-        PastRides.importLastRide(last, store)
-        assertEquals(summary(), store.all().single().summary)
-        assertFalse(last.exists())
-    }
-
-    // --- the app's own list ---
-
-    private val app get() = RuntimeEnvironment.getApplication()
-
-    private fun start() {
-        PastRides.init(app)
+    @Test fun `a ride goes to the server when it ends, with the full trail`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        assertEquals(listOf(route(t0)), PathCode.decode(server.trails.getValue("K7QX2M/$id"), t0))
+        assertEquals("Ravi's is for his phone to send", 1, server.trails.size)
+        open() // Convoy opened again
         settle()
+        assertEquals("sent once", listOf("save $id"), server.calls)
+        assertFalse(rides.single().waiting)
     }
 
-    /** Files are read and written off the main thread, one thing at a time: wait for what's been asked for. */
-    private fun settle() {
-        runBlocking { PastRides.trails(0) }
-        shadowOf(Looper.getMainLooper()).idle()
-    }
-
-    private fun onPhone(): List<PastRide> {
+    @Test fun `without signal it waits, and closing Convoy meanwhile loses nothing`() {
+        open()
+        server.signal(false)
+        val id = ended()
         settle()
-        return RideStore(File(app.filesDir, "rides")).all()
+        assertTrue(rides.single().waiting)
+        server.signal(true)
+        until("saved") { !rides.single().waiting }
+        assertTrue("K7QX2M/$id" in server.parts)
     }
 
-    @Test fun `throwaways aren't kept, renames and deletes reach the files`() {
-        start()
-        val before = PastRides.rides.value!!.size
-        assertFalse(PastRides.add(PastRide(summary(t0 + 1, km = 0.02), "nowhere"), emptyList()))
-        assertTrue(PastRides.add(PastRide(summary(t0 + 2), "Lonavala"), emptyList()))
-        assertEquals(before + 1, PastRides.rides.value!!.size)
-        fun title() = onPhone().firstOrNull { it.id == t0 + 2 }?.title
-
-        PastRides.rename(t0 + 2, "  Monsoon run ")
-        assertEquals("Monsoon run", title())
-        PastRides.rename(t0 + 2, " ")
-        assertNull(PastRides.rides.value!!.first { it.id == t0 + 2 }.name)
-        assertEquals("Lonavala", title())
-
-        PastRides.open.value = t0 + 2
-        PastRides.delete(t0 + 2)
-        assertNull("not shown any more", PastRides.open.value)
-        assertTrue(onPhone().none { it.id == t0 + 2 })
+    @Test fun `if the server refuses, it's tried again next time`() {
+        open()
+        server.refuse = true
+        ended()
+        settle()
+        assertTrue(rides.single().waiting)
+        server.refuse = false
+        open()
+        until("saved") { !rides.single().waiting }
     }
+
+    @Test fun `a throwaway is neither kept nor sent`() {
+        open()
+        ended(km = 0.02)
+        settle()
+        assertEquals(emptyList<PastRide>(), rides)
+        assertEquals(emptyList<String>(), server.calls)
+    }
+
+    @Test fun `friends' rides show up, with or without me`() {
+        server.has("K7QX2M", part("ravi", "Ravi", t0 - 86_400_000, place = "Lavasa"))
+        open()
+        until("his old ride") { titles == listOf("Lavasa") }
+        assertNull(rides.single().me)
+        ended()
+        server.has("K7QX2M", part("ravi", "Ravi", t0 + 60_000, place = "Khadakwasla")) // his phone saves ours
+        until("one ride of two") { rides.first().riders.size == 2 }
+        assertEquals(listOf("Khadakwasla", "Lavasa"), titles)
+    }
+
+    @Test fun `a friend's own trail replaces what this phone saw of them, and stays for when there's no signal`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        val seen = trails(id).single().riders.single { it.name == "Ravi" }
+        assertEquals(TrailSource.SEEN, seen.source)
+        assertTrue(note(rides.single(), listOf(seen))!!.startsWith("Ravi hasn't saved this ride yet"))
+
+        val his = part("ravi", "Ravi", t0 + 60_000)
+        server.has("K7QX2M", his, PathCode.encode(listOf(route(t0 + 60_000, 18.501)), t0 + 60_000))
+        until("his part") { rides.single().riders.size == 2 }
+        val (first, then) = trails(id)
+        assertFalse("shows what there is meanwhile", first.complete)
+        assertEquals(2, first.riders.size)
+        val ravi = then.riders.single { it.name == "Ravi" }
+        assertEquals(TrailSource.OWN, ravi.source)
+        assertEquals("his colour stays", "#E53935", ravi.color)
+        assertEquals(21, ravi.trail.single().size)
+        assertNull(note(rides.single(), then.riders))
+
+        server.signal(false)
+        open()
+        assertEquals("from the phone", 21, trails(id).single().riders.single { it.name == "Ravi" }.trail.single().size)
+        assertEquals("asked for once", 1, server.calls.count { it == "trail ${his.id}" })
+    }
+
+    @Test fun `without signal, a trail this phone never had is only an outline`() {
+        server.has("K7QX2M", part("ravi", "Ravi"), PathCode.encode(listOf(route(t0)), t0))
+        open()
+        until("his ride") { rides.size == 1 }
+        server.signal(false)
+        val last = trails(rides.single().id).last()
+        assertTrue(last.complete)
+        assertEquals(TrailSource.ROUGH, last.riders.single().source)
+        assertEquals(2, last.riders.single().trail.single().size)
+        assertTrue(note(rides.single(), last.riders)!!.startsWith("No signal"))
+    }
+
+    @Test fun `renaming is for everyone, and a friend's later name wins`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        PastRides.rename(id, "  Monsoon run ")
+        assertEquals("at once", listOf("Monsoon run"), titles)
+        until("sent") { server.parts.getValue("K7QX2M/$id").title?.text == "Monsoon run" }
+        settle()
+        server.has("K7QX2M", server.parts.getValue("K7QX2M/$id").copy(title = RideTitle("Ravi's name", System.currentTimeMillis() + 1_000)))
+        server.clock = maxOf(server.clock, System.currentTimeMillis() + 2_000)
+        until("his name") { titles == listOf("Ravi's name") }
+        PastRides.rename(id, " ")
+        until("Convoy's own") { server.parts.getValue("K7QX2M/$id").title?.text == "" }
+        assertEquals(listOf(RideNames.day(t0)), titles)
+    }
+
+    @Test fun `a name given without signal is kept and sent later, after the ride itself`() {
+        open()
+        server.signal(false)
+        val id = ended()
+        PastRides.rename(id, "Monsoon run")
+        settle()
+        assertEquals(listOf("Monsoon run"), titles)
+        assertFalse(server.calls.any { it.startsWith("rename") })
+        server.signal(true)
+        until("both there") { server.parts["K7QX2M/$id"]?.title?.text == "Monsoon run" }
+        settle()
+        open()
+        settle()
+        assertEquals("sent once", 1, server.calls.count { it.startsWith("rename") })
+        assertEquals(listOf("Monsoon run"), titles)
+    }
+
+    @Test fun `a name given without signal survives closing Convoy`() {
+        server.has("K7QX2M", part("ravi", "Ravi"))
+        open()
+        until("his ride") { rides.size == 1 }
+        server.refuseNames = true
+        PastRides.rename(rides.single().id, "Monsoon run")
+        settle()
+        open()
+        assertEquals(listOf("Monsoon run"), titles)
+        server.refuseNames = false
+        open()
+        until("sent") { server.parts.values.single().title?.text == "Monsoon run" }
+    }
+
+    @Test fun `only asks for what's new since last time, with a day to spare`() {
+        server.has("K7QX2M", part("ravi", "Ravi"))
+        open()
+        assertEquals("the first time, everything", 0L, server.watchedSince)
+        until("his ride") { rides.size == 1 }
+        open()
+        assertEquals(server.clock - 86_400_000, server.watchedSince)
+        server.signal(false)
+        open()
+        assertEquals("the rest is on the phone", 1, rides.size)
+    }
+
+    @Test fun `a ride belongs to the group it was ridden with, also after joining another`() {
+        open()
+        server.refuse = true
+        val id = ended()
+        settle()
+        server.refuse = false
+        open(group = "P4WN8Q")
+        assertEquals("still in my list", 1, rides.size)
+        until("saved") { !rides.single().waiting }
+        assertEquals(setOf("K7QX2M/$id"), server.parts.keys)
+        PastRides.rename(id, "Old friends")
+        until("renamed for them") { server.parts.getValue("K7QX2M/$id").title?.text == "Old friends" }
+        assertEquals(listOf("Old friends"), titles)
+    }
+
+    @Test fun `after a reinstall, rejoining the group brings the rides back`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        settle()
+        File(tmp.root, "rides").deleteRecursively()
+        File(tmp.root, "groups").deleteRecursively()
+        open(uid = "new-id")
+        until("back") { rides.size == 1 }
+        assertEquals("that was me", "Asha", rides.single().me?.name)
+        assertEquals(21, trails(id).last().riders.single().trail.single().size)
+    }
+
+    // --- rides from older versions ---
+
+    /** As 0.19.0 wrote them. */
+    private fun from0190(at: Long, autoName: String, name: String? = null) {
+        val dir = File(tmp.root, "rides").apply { mkdirs() }
+        val end = at + 1_200_000
+        val own = if (name != null) ""","name":"$name"""" else ""
+        File(dir, "$at.json").writeText(
+            """{"startedAt":$at,"endedAt":$end,"distanceM":12000.5,"movingMs":1000000,"stoppedMs":200000,"topSpeedMs":20,""" +
+                """"route":[[18.5,73.8,$at],[18.52,73.8,$end]],"halts":1,"with":["Ravi"],"autoName":"$autoName"$own}"""
+        )
+        File(dir, "$at.trails").writeText(
+            """[{"uid":"me","name":"Asha","color":"#1E88E5","me":true,"trail":[[[18.5,73.8,$at],[18.51,73.81,${at + 600_000}],[18.52,73.8,$end]]]},""" +
+                """{"uid":"ravi","name":"Ravi","color":"#E53935","me":false,"trail":[[[18.5,73.8,$at],[18.51,73.8,${at + 600_000}]]]}]"""
+        )
+    }
+
+    @Test fun `rides kept by 0_19_0 go to the group too`() {
+        val next = t0 + 86_400_000
+        from0190(t0, "Lonavala", name = "Monsoon run")
+        from0190(next, RideNames.day(next))
+        open()
+        assertEquals(listOf(RideNames.day(next), "Monsoon run"), titles)
+        until("saved") { rides.none { it.waiting } }
+        val part = server.parts.getValue("K7QX2M/${t0}_asha")
+        assertEquals("Asha", part.name)
+        assertEquals("Lonavala", part.place)
+        assertEquals("Monsoon run", part.title?.text)
+        assertNull("the day isn't a place", server.parts.getValue("K7QX2M/${next}_asha").place)
+        assertEquals(3, PathCode.decode(server.trails.getValue("K7QX2M/${t0}_asha"), t0).single().size)
+        assertEquals(listOf("Asha", "Ravi"), trails("${t0}_asha").last().riders.map { it.name })
+    }
+
+    @Test fun `rides from a group I've left aren't given to the next one`() {
+        from0190(t0, "Lonavala")
+        open(group = null)
+        open(group = "P4WN8Q")
+        settle()
+        assertEquals(listOf("Lonavala"), titles)
+        assertEquals(emptyMap<String, RidePart>(), server.parts)
+        assertFalse("nothing to wait for", rides.single().waiting)
+    }
+
+    @Test fun `the one ride kept before 0_19_0 comes along, unless it went nowhere`() {
+        fun last(distance: Double) = File(tmp.root, "last_ride.json").writeText(
+            """{"startedAt":$t0,"endedAt":${t0 + 60_000},"distanceM":$distance,"movingMs":1,"stoppedMs":2,"topSpeedMs":3.5,""" +
+                """"route":[[18.5,73.8,$t0],[18.52,73.8,${t0 + 60_000}]],"halts":0,"with":[]}"""
+        )
+        last(0.0)
+        open()
+        assertEquals(emptyList<PastRide>(), rides)
+        assertFalse(File(tmp.root, "last_ride.json").exists())
+        last(3_000.0)
+        open()
+        until("saved") { rides.size == 1 && !rides.single().waiting }
+        assertEquals("only its outline was kept", 2, PathCode.decode(server.trails.getValue("K7QX2M/${t0}_asha"), t0).single().size)
+    }
+
+    @Test fun `a damaged file doesn't hide the rest`() {
+        from0190(t0, "Lonavala")
+        File(tmp.root, "rides/123.json").writeText("""{"startedAt": 12""")
+        File(tmp.root, "groups").mkdirs()
+        File(tmp.root, "groups/K7QX2M.json").writeText("""{"parts": [""")
+        open()
+        assertEquals(listOf("Lonavala"), titles)
+    }
+
+    // --- rides nobody ended ---
 
     /** What's on the phone after it died mid-ride: 2.2 km with Ravi, in 100 seconds. */
     private fun unfinished(startedAt: Long) {
-        val files = RideInProgress(app.filesDir)
+        val files = RideInProgress(tmp.root)
         val r = RideRecorder(startedAt)
         val log = files.log(startedAt)
+        log.group = "K7QX2M"
         for (i in 0..20) {
             val at = startedAt + i * 5_000L
             r.onFix(18.5 + i * 0.001, 73.8, 22.0, 5f, at)
@@ -295,19 +542,19 @@ class PastRidesTest {
     }
 
     @Test fun `a ride the phone died on is kept up to where it got, but not while it may still go on`() {
-        start()
+        open()
         val justNow = System.currentTimeMillis() - 10 * 60_000
         unfinished(justNow)
-        PastRides.keepUnfinished("Asha", ::colour)
-        assertTrue("may be picked up again", onPhone().none { it.id == justNow })
+        PastRides.keepUnfinished(::colour)
+        assertEquals("may be picked up again", 0, rides.size)
 
-        PastRides.keepUnfinished("Asha", ::colour, force = true)
-        val ride = onPhone().single { it.id == justNow }
-        assertEquals(justNow + 100_000, ride.summary.endedAt)
-        assertEquals(2_220.0, ride.summary.distanceM, 10.0)
-        assertEquals(listOf("Ravi"), ride.summary.with)
-        assertEquals(listOf("Asha", "Ravi"), RideStore(File(app.filesDir, "rides")).trails(justNow).map { it.name })
-        assertNull("done with", RideInProgress(app.filesDir).recorder())
+        PastRides.keepUnfinished(::colour, force = true)
+        val ride = rides.single()
+        assertEquals(justNow + 100_000, ride.shown.summary.endedAt)
+        assertEquals(2_220.0, ride.shown.summary.distanceM, 10.0)
+        assertEquals(listOf("Ravi"), ride.others)
+        assertNull("done with", RideInProgress(tmp.root).recorder())
+        until("and saved") { "K7QX2M/${justNow}_asha" in server.parts }
     }
 
     // --- opening the map on a ride ---

@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,13 +73,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Every ride kept on this phone, newest first, as a full page over the map. [rides] is null until they've been read. */
+/** The group's rides, newest first, as a full page over the map. [rides] is null until they've been read. */
 @Composable
-fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (Long) -> Unit, onBack: () -> Unit) {
+fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     BackHandler(onBack = onBack)
     Surface(Modifier.fillMaxSize().testTag("rides_page"), color = colors.surface) {
@@ -91,12 +92,16 @@ fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (Long) -> Unit, onB
                 rides.isEmpty() -> NoRides()
                 else -> LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                     item {
-                        Text(
-                            RideText.total(rides),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.primary,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).testTag("rides_total"),
-                        )
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+                            Text(
+                                RideText.total(rides), style = MaterialTheme.typography.labelLarge, color = colors.primary,
+                                modifier = Modifier.testTag("rides_total"),
+                            )
+                            Text(
+                                "Saved for your group. Anyone with the group code can see them.",
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                     items(rides, key = { it.id }) { RideRow(it, now, onClick = { onOpen(it.id) }) }
                 }
@@ -108,7 +113,7 @@ fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (Long) -> Unit, onB
 @Composable
 private fun RideRow(ride: PastRide, now: Long, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val s = ride.summary
+    val s = ride.shown.summary
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("ride_row").padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -130,11 +135,16 @@ private fun RideRow(ride: PastRide, now: Long, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(RideText.distance(s.distanceM), style = MaterialTheme.typography.titleMedium)
             }
-            Text(
-                "${RideText.day(s.startedAt, now)} · ${RideText.duration(s.endedAt - s.startedAt)}",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1,
-            )
-            RideText.company(s)?.let {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${RideText.day(s.startedAt, now)} · ${RideText.duration(s.endedAt - s.startedAt)}",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f),
+                )
+                if (ride.waiting) {
+                    Icon(painterResource(Ic.offline), "Waiting for signal to be saved", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                }
+            }
+            RideText.company(ride)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -152,7 +162,7 @@ private fun NoRides() {
         Icon(painterResource(Ic.bike), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(48.dp))
         Text("No rides yet", style = MaterialTheme.typography.titleLarge)
         Text(
-            "When you end a ride, it's kept here with everyone's trail. Rides under 500 m aren't kept.",
+            "When you end a ride, it's saved here for the whole group, with everyone's trail. Rides under 500 m aren't saved.",
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
         )
     }
@@ -164,11 +174,10 @@ private fun NoRides() {
 fun PastRideScreen(
     ride: PastRide,
     now: Long,
-    trails: suspend (Long) -> List<RiderTrail>,
+    trails: (String) -> Flow<RideTrails>,
     map: MapSlot,
     mapProvider: MapProvider,
     onRename: (String) -> Unit,
-    onDelete: () -> Unit,
     onShare: (ImageBitmap) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -177,25 +186,20 @@ fun PastRideScreen(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val card = rememberGraphicsLayer()
-    val s = ride.summary
+    val s = ride.shown.summary
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
 
-    // Null until they've been read. My own path always shows: rides from before 0.19.0 only have its shape.
-    val riders by produceState<List<RiderTrail>?>(null) {
-        val kept = trails(ride.id)
-        value = if (kept.any { it.me } || s.route.size < 2) kept
-        else listOf(RiderTrail(RideLog.ME, "You", PALETTE[0], me = true, listOf(s.route))) + kept
-    }
-    val everyone = riders.orEmpty()
+    // Null until they've been read. Again when a friend's phone saves its part while this is open.
+    val loaded by produceState<RideTrails?>(null, ride.riders.map { r -> r.parts.map { it.id } }) { trails(ride.id).collect { value = it } }
+    val everyone = loaded?.riders.orEmpty()
     // The panel grows when the names come in, so let it settle before fitting the map above it.
     var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(riders != null) {
-        if (riders != null) {
+    LaunchedEffect(loaded != null) {
+        if (loaded != null) {
             repeat(2) { withFrameNanos { } }
             settled = true
         }
@@ -260,20 +264,35 @@ fun PastRideScreen(
                         )
                     }
                     IconButton(onClick = { renaming = true }, modifier = Modifier.testTag("rename_ride")) { Icon(painterResource(Ic.edit), "Rename") }
-                    IconButton(onClick = { deleting = true }, modifier = Modifier.testTag("delete_ride")) { Icon(painterResource(Ic.delete), "Delete") }
                 }
             }
 
             BottomPanel(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomPx = it.height }) {
+                // My numbers, or those of whoever is picked: null if their phone hasn't saved the ride.
+                val rider = if (picked == null) ride.shown else ride.riders.firstOrNull { it.uid == picked }
+                val n = rider?.summary
                 Column {
-                    Text(RideText.distance(s.distanceM), style = MaterialTheme.typography.displaySmall, modifier = Modifier.testTag("ride_distance"))
-                    RideText.company(s)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                    Text(
+                        n?.let { RideText.distance(it.distanceM) } ?: "–",
+                        style = MaterialTheme.typography.displaySmall, modifier = Modifier.testTag("ride_distance"),
+                    )
+                    val about = when {
+                        // Not mine: say whose.
+                        picked == null && ride.me == null ->
+                            listOfNotNull("${ride.shown.name}'s numbers", RideText.company(ride)).joinToString(" · ")
+                        picked == null -> RideText.company(ride)
+                        rider != null -> "${if (rider.me) "You" else rider.name} · ${RideText.time(rider.summary)}"
+                        else -> everyone.firstOrNull { it.uid == picked }?.name
+                    }
+                    about?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.testTag("ride_about"))
+                    }
                 }
                 Row(Modifier.fillMaxWidth()) {
-                    SmallStat("Riding", RideText.duration(s.movingMs), Modifier.weight(1.25f))
-                    SmallStat("Stopped", RideText.duration(s.stoppedMs), Modifier.weight(1.25f))
-                    SmallStat("Average", RideText.speed(s.averageSpeedMs), Modifier.weight(1f))
-                    SmallStat("Top speed", RideText.speed(s.topSpeedMs), Modifier.weight(1f))
+                    SmallStat("Riding", n?.let { RideText.duration(it.movingMs) } ?: "–", Modifier.weight(1.25f))
+                    SmallStat("Stopped", n?.let { RideText.duration(it.stoppedMs) } ?: "–", Modifier.weight(1.25f))
+                    SmallStat("Average", n?.let { RideText.speed(it.averageSpeedMs) } ?: "–", Modifier.weight(1f))
+                    SmallStat("Top speed", n?.let { RideText.speed(it.topSpeedMs) } ?: "–", Modifier.weight(1f))
                 }
                 if (everyone.size > 1) {
                     // Whose trail is whose. Tapping one picks it out: on the same road, they lie on top of each other.
@@ -287,12 +306,18 @@ fun PastRideScreen(
                         )
                     }
                 }
-                when {
-                    riders != null && s.with.isNotEmpty() && everyone.none { !it.me } -> "Only your own trail was kept for this ride."
-                    everyone.any { it.trail.size > 1 } -> "Thin lines: no signal there, so the real road isn't known."
-                    else -> null
-                }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.testTag("trails_note"))
+                // A ride that just ended takes a moment to be saved: only say so if it's really waiting.
+                var waiting by remember { mutableStateOf(false) }
+                LaunchedEffect(ride.waiting) {
+                    if (ride.waiting) delay(5_000)
+                    waiting = ride.waiting
+                }
+                val note =
+                    // Without signal there's no knowing what friends have saved.
+                    if (waiting) "Waiting for signal to save this ride for the group and get everyone's trail."
+                    else loaded?.takeIf { it.complete && !ride.waiting }?.let { note(ride, it.riders) }
+                note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.testTag("ride_note"))
                 }
                 Button(
                     onClick = { scope.launch { onShare(card.toImageBitmap()) } },
@@ -307,21 +332,19 @@ fun PastRideScreen(
     }
 
     if (renaming) RenameDialog(ride, onSave = { renaming = false; onRename(it) }, onDismiss = { renaming = false })
-    if (deleting) AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = { deleting = false },
-        icon = { Icon(painterResource(Ic.delete), null) },
-        title = { Text("Delete this ride?") },
-        text = { Text("“${ride.title}” is only kept on this phone, so it can't be brought back. Your friends keep their own.") },
-        confirmButton = {
-            TextButton(
-                onClick = { deleting = false; onDelete() },
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                modifier = Modifier.testTag("confirm_delete"),
-            ) { Text("Delete") }
-        },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } },
-    )
+}
+
+/** What's not quite there about these trails, if anything. */
+internal fun note(ride: PastRide, trails: List<RiderTrail>): String? {
+    val absent = ride.others.filter { name -> ride.riders.none { it.name.equals(name, ignoreCase = true) } }
+    return when {
+        absent.isNotEmpty() ->
+            "${RideText.names(absent)} ${if (absent.size == 1) "hasn't" else "haven't"} saved this ride yet (needs Convoy 0.20.0 and signal). " +
+                "Until then, that trail may be patchy or missing."
+        trails.any { it.source == TrailSource.ROUGH } -> "No signal to load everyone's full trail, so some are rough."
+        trails.any { it.trail.size > 1 } -> "Thin lines: nothing was recorded there."
+        else -> null
+    }
 }
 
 @Composable
@@ -333,7 +356,7 @@ private fun RenameDialog(ride: PastRide, onSave: (String) -> Unit, onDismiss: ()
         modifier = DialogTags,
         onDismissRequest = onDismiss,
         icon = { Icon(painterResource(Ic.edit), null) },
-        title = { Text("Rename ride") },
+        title = { Text("Rename for everyone") },
         text = {
             OutlinedTextField(
                 value = name,

@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 /** A ride as a picture to share: a self-contained card, on its own background so the image stands alone. */
 @Composable
 fun SummaryCard(ride: PastRide, now: Long) {
-    val summary = ride.summary
+    val summary = ride.shown.summary
     val colors = MaterialTheme.colorScheme
     val signals = LocalSignals.current
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -74,7 +74,7 @@ fun SummaryCard(ride: PastRide, now: Long) {
             } else {
                 RouteShape(summary.route, Modifier.fillMaxWidth().aspectRatio(1.4f))
             }
-            RideText.company(summary)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+            RideText.company(ride)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
         }
     }
 }
@@ -146,32 +146,39 @@ object RideText {
     }
 
     /** "Sun, 7 Dec · 7:05 – 11:17 AM" */
-    fun when_(s: RideSummary, now: Long): String {
+    fun when_(s: RideSummary, now: Long): String = "${day(s.startedAt, now)} · ${time(s)}"
+
+    /** "7:05 – 11:17 AM" */
+    fun time(s: RideSummary): String {
         val time = SimpleDateFormat("h:mm a", Locale.ENGLISH)
         val from = time.format(Date(s.startedAt))
         val to = time.format(Date(s.endedAt))
         // AM or PM only once, if it's the same for both.
-        return "${day(s.startedAt, now)} · ${if (from.takeLast(2) == to.takeLast(2)) from.dropLast(3) else from} – $to"
+        return "${if (from.takeLast(2) == to.takeLast(2)) from.dropLast(3) else from} – $to"
     }
 
-    /** "12 rides · 1,240 km" */
+    /** "12 rides · you rode 1,240 km": the group's rides, and what you rode of them. */
     fun total(rides: List<PastRide>): String {
-        val m = rides.sumOf { it.summary.distanceM }
+        val m = rides.sumOf { it.me?.summary?.distanceM ?: 0.0 }
         val distance = if (m < 100_000) distance(m) else String.format(Locale.US, "%,d km", (m / 1000).roundToInt())
-        return "${rides.size} ${if (rides.size == 1) "ride" else "rides"} · $distance"
+        return "${rides.size} ${if (rides.size == 1) "ride" else "rides"}" + if (m > 0) " · you rode $distance" else ""
     }
+
+    /** "Kabir, Meera and Ravi" */
+    fun names(names: List<String>): String =
+        if (names.size < 2) names.joinToString() else "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
 
     /** "With Meera and Ravi · 3 halts", or null when you rode alone without halts. */
-    fun company(s: RideSummary): String? {
-        val with = when (s.with.size) {
-            0 -> null
-            1 -> "With ${s.with[0]}"
-            else -> "With ${s.with.dropLast(1).joinToString(", ")} and ${s.with.last()}"
+    fun company(ride: PastRide): String? {
+        val with = when {
+            ride.others.isEmpty() -> null
+            !ride.withMe -> "${names(ride.others)}, without you"
+            else -> "With ${names(ride.others)}"
         }
-        val halts = when (s.halts) {
+        val halts = when (ride.halts) {
             0 -> null
             1 -> "1 halt"
-            else -> "${s.halts} halts"
+            else -> "${ride.halts} halts"
         }
         return listOfNotNull(with, halts).joinToString(" · ").ifEmpty { null }
     }

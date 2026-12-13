@@ -6,10 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
+
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -27,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The past rides list, and a ride's page: everyone's trail, deleting, sharing. Not the rename dialog: on
+ * The past rides list, and a ride's page: everyone's trail and numbers, sharing. Not the rename dialog: on
  * the PC, a text field in a dialog never lets a test go on ([PastRidesTest] covers what renaming does).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -41,9 +42,7 @@ class PastRidesScreenTest {
 
     /** Does what the real list does, in memory. */
     private val actions = object : NoActions() {
-        override fun openRide(id: Long?) { state = state.copy(openRide = id) }
-
-        override fun deleteRide(id: Long) { state = state.copy(openRide = null, pastRides = state.pastRides!!.filter { it.id != id }) }
+        override fun openRide(id: String?) { state = state.copy(openRide = id) }
         override fun shareRideImage(image: ImageBitmap) { shared = image }
     }
 
@@ -65,7 +64,7 @@ class PastRidesScreenTest {
     @Test fun `from the map to the list to a ride, and back the same way`() {
         show()
         compose.onNodeWithTag("past_rides").performClick()
-        compose.onNodeWithTag("rides_total").assertTextEquals("5 rides · 501 km")
+        compose.onNodeWithTag("rides_total").assertTextEquals("5 rides · you rode 255 km")
         compose.onNodeWithText("Monsoon breakfast run").performClick()
         compose.onNodeWithTag("ride_title").assertTextEquals("Monsoon breakfast run")
         compose.onNodeWithTag("ride_back").performClick()
@@ -95,7 +94,7 @@ class PastRidesScreenTest {
         state = state.copy(openRide = Fake.ride.id)
         show()
         compose.waitForIdle()
-        assertEquals(listOf("meera", "ravi", RideLog.ME), drawn.map { it.id })
+        assertEquals(listOf("meera", "ravi", "asha"), drawn.map { it.id })
         assertEquals(listOf("#E53935", "#43A047", "#1E88E5"), drawn.map { it.color })
         assertEquals(listOf(13f, 9f, 5f), drawn.map { it.widthDp })
         assertNotNull(start)
@@ -108,44 +107,54 @@ class PastRidesScreenTest {
     @Test fun `tapping a name picks out their trail, tapping again shows everyone`() {
         state = state.copy(openRide = Fake.ride.id)
         show()
+        compose.onNodeWithTag("ride_distance").assertTextEquals("42.3 km")
         compose.onNodeWithTag("trail_Meera").performClick()
         compose.waitForIdle()
         assertEquals("on top", "meera", drawn.last().id)
         assertEquals(listOf(0.3, 0.3, 1.0), drawn.map { it.opacity })
+        compose.onNodeWithTag("ride_distance").assertTextEquals("20.4 km")
         compose.onNodeWithTag("trail_Meera").performClick()
         compose.waitForIdle()
         assertEquals(listOf(1.0, 1.0, 1.0), drawn.map { it.opacity })
+        compose.onNodeWithTag("ride_distance").assertTextEquals("42.3 km")
     }
 
-    @Test fun `a ride from before trails were kept shows my own route and says so`() {
+    @Test fun `a ride I wasn't on is in the list too, with the numbers of whoever was`() {
+        show(RidePage.PAST_RIDES)
+        compose.onNodeWithText("Meera and Ravi, without you · 6 halts").performClick()
+        compose.onNodeWithTag("ride_distance").assertTextEquals("246 km")
+        compose.onNodeWithTag("ride_about").assertTextEquals("Ravi's numbers · Meera and Ravi, without you · 6 halts")
+        compose.onNodeWithTag("ride_note").assertTextContains("Meera hasn't saved this ride yet", substring = true)
+    }
+
+    @Test fun `a friend whose phone saves the ride while I'm looking at it joins in`() {
+        val (mine, others) = Fake.ride.riders.partition { it.me }
+        state = state.copy(pastRides = listOf(PastRide(mine)), openRide = Fake.ride.id)
+        show()
+        compose.onNodeWithTag("past_ride").assertExists()
+        state = state.copy(pastRides = listOf(PastRide(mine + others)))
+        compose.waitForIdle()
+        compose.onNodeWithTag("trail_Meera").performClick()
+        compose.onNodeWithTag("ride_distance").assertTextEquals("20.4 km")
+    }
+
+    @Test fun `says it's waiting for signal, and nothing about friends it can't know`() {
         state = state.copy(openRide = Fake.pastRides[1].id)
         show()
+        compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
-        assertEquals(listOf(RideLog.ME), drawn.map { it.id })
+        assertEquals(listOf("asha"), drawn.map { it.id })
         assertEquals(listOf("Start", "End"), places.map { it.label })
-        compose.onNodeWithTag("trails_note").assertTextEquals("Only your own trail was kept for this ride.")
+        compose.onNodeWithTag("ride_note").assertTextEquals("Waiting for signal to save this ride for the group and get everyone's trail.")
     }
 
     @Test fun `a stretch this phone missed is a thin line, not the road`() {
-        val (a, b) = Fake.rideTrails.first().trail.single().let { it.take(10) to it.drop(20) }
+        val (a, b) = Fake.ride.shown.summary.route.let { it.take(10) to it.drop(20) }
         val ravi = RiderTrail("ravi", "Ravi", "#43A047", me = false, listOf(a, b))
         val (missed, known) = lines(listOf(ravi), picked = null)
         assertEquals(listOf(listOf(a.last(), b.first())), missed.segments)
         assertEquals(listOf(a, b), known.segments)
         assertTrue(missed.widthDp < known.widthDp && missed.opacity < known.opacity)
-    }
-
-
-    @Test fun `deleting asks first`() {
-        show(RidePage.PAST_RIDES)
-        compose.onNodeWithText("Mahabaleshwar").performClick()
-        compose.onNodeWithTag("delete_ride").performClick()
-        compose.onNodeWithText("Keep").performClick()
-        assertEquals(5, state.pastRides!!.size)
-        compose.onNodeWithTag("delete_ride").performClick()
-        compose.onNodeWithTag("confirm_delete").performClick()
-        compose.onNodeWithTag("past_ride").assertDoesNotExist()
-        assertEquals(4, compose.onAllNodesWithTag("ride_row").fetchSemanticsNodes().size)
     }
 
     @Test fun `sharing sends a picture of the ride`() {

@@ -38,6 +38,7 @@ import kotlin.random.Random
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
  *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
+ *   groups/{code}/rides, /trails        past rides: see [FirebaseRides]
  */
 object Ride {
     private const val TAG = "Convoy"
@@ -405,6 +406,7 @@ object Ride {
                 (event.key ?: "") to event.children.associate { (it.key ?: "") to (it.num("") ?: 0L).toLong() }
             }
         }
+        PastRides.start(code, me)
         // Ride invites for this group arrive on its topic (idempotent, so fine on every app start).
         bestEffort { FirebaseMessaging.getInstance().subscribeToTopic(RideInvites.topic(code)) }
         Log.i(TAG, "attached to group $code as $me")
@@ -413,6 +415,7 @@ object Ride {
     private fun detach() {
         attached.forEach { (q, l) -> q.removeEventListener(l) }
         attached.clear()
+        PastRides.stop()
         _riders.value = emptyMap()
         trailRecorder.clear()
         _trails.value = emptyMap()

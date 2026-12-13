@@ -235,19 +235,25 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **End ride** when you're done. Location is only shared during a ride.
 - **Past rides**: after **End ride**, Convoy shows everyone's trail on the map, with your distance, riding and
   stopped time, top and average speed, who rode with you and how many halts there were. **Share** sends it as
-  an image. Every ride is kept under **Past rides** (next to **Start ride**, or ⚙️ → Rides):
-  - On the same road, the trails lie side by side as a ribbon. Tap a name to pick out one rider.
-  - A ride is named after the destination if you got there, or after the day ("*Sunday morning ride*"). The
-    pencil renames it; the bin deletes it, after asking.
-  - **Rides under 500 m aren't kept**, however long they ran.
-  - They're kept on your phone only, and nothing extra is uploaded: your numbers and trail come from your own
-    GPS, and friends' trails from the positions your phone receives during the ride. So each of you has your own
-    copy, and uninstalling Convoy deletes yours.
-  - **Dead zones**: your own trail doesn't need signal. A friend's has a gap where *your* phone had none,
-    drawn as a thin straight line. (Where only *they* had none, their phone sends that stretch afterwards.)
+  an image. The group's rides are all under **Past rides** (next to **Start ride**, or ⚙️ → Rides), also the
+  ones you weren't on:
+  - On the same road, the trails lie side by side as a ribbon. Tap a name to pick out one rider and see their
+    numbers.
+  - A ride is named after the destination if someone got there, or after the day ("*Sunday morning ride*"). The
+    pencil renames it for everyone.
+  - **Rides under 500 m aren't saved**, however long they ran.
+  - **They're saved on the server for the whole group.** When you end a ride, your phone sends your own part:
+    your numbers and your full trail, from your own GPS. Everyone's parts make up the ride, so a dead zone
+    leaves no gaps once everyone's phone has had signal again (with Convoy open). **Anyone with the group code
+    can see all of it, and Convoy has no way to delete it.** (The project's owner can, in the Firebase console
+    under `groups/{code}/rides` and `trails`.)
+  - Without signal a ride waits on your phone, also if you close Convoy, and rides you've opened before still open.
+  - New phone or reinstalled? Join the group again with the same name and the rides are back.
+  - A friend on a version before 0.20.0 doesn't send their part. You then see what your phone received of them,
+    with a thin straight line where it missed a stretch.
   - A ride carries on if Android restarts Convoy, or if you tap **Start ride** again within 30 minutes of it being
     closed. If the phone dies for good, the ride is kept up to there.
-  - Rides from before 0.19.0 weren't kept, except the last one, with just your own trail.
+  - Riders count as one ride if they were out at the same time and came within 10 km of each other.
 
 Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery.
 
@@ -273,7 +279,7 @@ Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen u
   need to uninstall the old version first.
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
-- **Services used**: Firebase (positions and halts; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
+- **Services used**: Firebase (positions, halts and past rides; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
   names), GitHub Releases (updates), and Firebase Hosting (the group link page). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
@@ -287,7 +293,8 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording, naming, keeping and showing past rides (`PastRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -320,7 +327,9 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
 | `Trails.kt` | Ride trails: each rider's recent path, built from the positions this phone receives (pure logic, unit-tested) |
 | `RideSummary.kt`, `SummaryCard.kt` | What a ride comes to: adding it up from this phone's GPS (pure logic, unit-tested), and the shareable card |
-| `PastRides.kt`, `PastRidesScreen.kt` | Past rides: recording everyone's path as the ride goes, naming it, keeping it in files; the list and a ride's page |
+| `PastRides.kt`, `PastRidesScreen.kt` | Past rides: recording everyone's path as the ride goes, sending mine to the group, keeping a copy on the phone; the list and a ride's page |
+| `GroupRides.kt` | One rider's part in a ride, making rides out of everyone's parts, names, trails as short text (pure logic, unit-tested) |
+| `RideServer.kt` | Past rides in the Firebase database |
 | `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |

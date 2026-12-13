@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /* Shared test data: fake riders and places, a stand-in map, and actions that do nothing. */
 
@@ -36,10 +38,9 @@ internal open class NoActions : RideActions {
     override fun setShowTrails(on: Boolean) {}
     override fun setArrivalTimes(on: Boolean) {}
     override fun watchArrivals(kind: PlaceKind?) {}
-    override fun openRide(id: Long?) {}
-    override suspend fun rideTrails(id: Long): List<RiderTrail> = if (id == Fake.ride.id) Fake.rideTrails else emptyList()
-    override fun renameRide(id: Long, name: String) {}
-    override fun deleteRide(id: Long) {}
+    override fun openRide(id: String?) {}
+    override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))
+    override fun renameRide(id: String, name: String) {}
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun setCrashDetection(on: Boolean) {}
     override fun crashOk() {}
@@ -173,23 +174,33 @@ internal object Fake {
         )
     }
 
-    val ride: PastRide by lazy { PastRide(rideSummary, "Lavasa") }
+    private fun rides(vararg parts: RidePart) = GroupRides.of(parts.toList(), "asha", "Asha")
 
     /** Everyone on that ride: Ravi took the same road, Meera joined a third of the way round and turned off early. */
-    val rideTrails: List<RiderTrail> by lazy {
-        fun part(from: Int, to: Int, off: Double) = listOf(rideSummary.route.subList(from, to).map { it.copy(lat = it.lat + off) })
-        listOf(
-            RiderTrail(RideLog.ME, "Asha", "#1E88E5", me = true, part(0, 49, 0.0)),
-            RiderTrail("meera", "Meera", "#E53935", me = false, part(16, 40, 0.0004)),
-            RiderTrail("ravi", "Ravi", "#43A047", me = false, part(0, 49, 0.0002)),
-        )
+    val ride: PastRide by lazy {
+        fun part(uid: String, name: String, from: Int, to: Int, off: Double, km: Double): RidePart {
+            val route = rideSummary.route.subList(from, to).map { it.copy(lat = it.lat + off) }
+            val s = rideSummary.copy(
+                startedAt = route.first().ts, endedAt = route.last().ts, distanceM = km * 1000, route = route, with = emptyList(),
+                movingMs = (route.last().ts - route.first().ts) * 4 / 5, stoppedMs = (route.last().ts - route.first().ts) / 5,
+            )
+            return RidePart(uid, name, s, place = "Lavasa")
+        }
+        rides(part("asha", "Asha", 0, 49, 0.0, 42.31), part("meera", "Meera", 16, 40, 0.0004, 20.4), part("ravi", "Ravi", 0, 49, 0.0002, 42.6)).single()
     }
 
-    /** A season of rides: renamed, named after a place, named after the day, and one from last year. */
+    /** The trails of [ride], or just the routes of another. */
+    fun trailsOf(id: String): List<RiderTrail> {
+        val r = pastRides.firstOrNull { it.has(id) } ?: return emptyList()
+        val colors = mapOf("asha" to "#1E88E5", "meera" to "#E53935", "ravi" to "#43A047")
+        return r.riders.map { RiderTrail(it.uid, it.name, colors.getValue(it.uid), it.me, listOf(it.summary.route)) }
+    }
+
+    /** A season of rides: one still waiting for signal, a renamed one, one without me, and one from last year. */
     val pastRides: List<PastRide> by lazy {
         fun past(
-            days: Int, km: Double, hours: Double, name: String, own: String? = null,
-            with: List<String> = emptyList(), halts: Int = 0, bend: Double = 1.0,
+            days: Int, km: Double, hours: Double, place: String?, own: String? = null,
+            with: List<String> = emptyList(), halts: Int = 0, bend: Double = 1.0, uid: String = "asha", name: String = "Asha", saved: Boolean = true,
         ): PastRide {
             val start = NOW - days * 86_400_000L - 3 * 3_600_000L
             val ms = hours * 3_600_000
@@ -197,16 +208,19 @@ internal object Fake {
                 val a = i / 40.0 * 5
                 TrailPoint(18.5 + a * 0.05 * bend, 73.8 - a * 0.04 + 0.02 * kotlin.math.sin(a * 3 * bend), start + i * 60_000L)
             }
-            return PastRide(
-                RideSummary(start, start + ms.toLong(), km * 1000, (ms * 0.8).toLong(), (ms * 0.2).toLong(), 24.0, route, halts, with),
-                name, own,
-            )
+            return rides(
+                RidePart(
+                    uid, name,
+                    RideSummary(start, start + ms.toLong(), km * 1000, (ms * 0.8).toLong(), (ms * 0.2).toLong(), 24.0, route, halts, with),
+                    place, own?.let { RideTitle(it, start) }, saved = saved,
+                )
+            ).single()
         }
         listOf(
             ride,
-            past(7, 138.4, 6.4, "Lonavala", own = "Monsoon breakfast run", with = listOf("Kabir", "Meera", "Ravi"), halts = 4),
-            past(22, 12.6, 0.5, "Friday morning ride", bend = 0.4),
-            past(49, 246.0, 9.2, "Mahabaleshwar", with = listOf("Ravi"), halts = 6, bend = 1.7),
+            past(7, 138.4, 6.4, "Lonavala", own = "Monsoon breakfast run", with = listOf("Kabir", "Meera", "Ravi"), halts = 4, saved = false),
+            past(22, 12.6, 0.5, null, bend = 0.4),
+            past(49, 246.0, 9.2, "Mahabaleshwar", with = listOf("Meera"), halts = 6, bend = 1.7, uid = "ravi", name = "Ravi"),
             past(400, 61.3, 2.1, "Sinhagad Fort", with = listOf("Meera"), halts = 1, bend = 2.4),
         )
     }
