@@ -67,7 +67,6 @@ private val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C0
 private const val DEST_COLOR = "#263238"
 private const val REGROUP_COLOR = "#E07A00"
 private const val HALT_COLOR = "#D32F2F"
-private const val DROPPED_PIN = "Dropped pin"
 private const val LOW_BATTERY = 20
 
 /** Same colour for a rider on every phone: index in the sorted member list. */
@@ -99,6 +98,8 @@ data class RideUiState(
     val installAllowed: Boolean = true,
     /** A group code from a link the rider opened (handled once, then cleared with [RideActions.dismissLink]). */
     val linkedCode: String? = null,
+    /** A location shared from another app (handled once, then cleared with [RideActions.dismissShared]). */
+    val shared: SharedText? = null,
     /** Recent road calls, newest first. */
     val calls: List<Call> = emptyList(),
     /** Seconds left before crash detection sends an SOS, while it counts down. */
@@ -208,6 +209,10 @@ interface RideActions {
     fun update()
     /** Done with [RideUiState.linkedCode]. */
     fun dismissLink()
+    /** Where a location shared from another app is. */
+    suspend fun locate(shared: SharedText): Located
+    /** Done with [RideUiState.shared]. */
+    fun dismissShared()
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
@@ -270,6 +275,7 @@ fun RideScreen(code: String) {
     // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
     val update by Updates.state.collectAsStateWithLifecycle()
     val linkedCode by Ride.linkedCode.collectAsStateWithLifecycle()
+    val sharedPlace by Ride.sharedPlace.collectAsStateWithLifecycle()
     val calls by Ride.calls.collectAsStateWithLifecycle()
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
@@ -455,6 +461,8 @@ fun RideScreen(code: String) {
                 PinNames.name(lat, lng, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
             override fun checkForUpdate() = Updates.check(context, force = true)
             override fun dismissLink() { Ride.linkedCode.value = null }
+            override suspend fun locate(shared: SharedText) = newSearch().locate(shared.text, shared.title)
+            override fun dismissShared() { Ride.sharedPlace.value = null }
             override fun update() {
                 // Installing restarts Convoy, which would end the ride.
                 if (!Ride.rideActive.value) Updates.proceed(context)
@@ -502,7 +510,7 @@ fun RideScreen(code: String) {
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
             update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
-            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary,
+            haltSecondsLeft = haltSecondsLeft, trails = trails, summary = rideSummary, shared = sharedPlace,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -559,8 +567,34 @@ fun RideContent(
     var dialog by remember { mutableStateOf(initialDialog) }
     var page by remember { mutableStateOf(initialPage) }
     val dismissed = remember { mutableStateListOf<String>() }
+    var searchFor by remember { mutableStateOf("") }
 
     BackHandler(enabled = page != RidePage.MAP) { page = RidePage.MAP }
+
+    // A location shared from another app: find it, then offer it like a dropped pin. Only a name: search
+    // for it, so the rider picks.
+    var opening by remember { mutableStateOf(false) }
+    var sharedProblem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.shared) {
+        val shared = state.shared ?: return@LaunchedEffect
+        page = RidePage.MAP
+        dialog = null
+        sharedProblem = null
+        opening = true
+        when (val found = actions.locate(shared)) {
+            is Located.Here -> {
+                mapHandle.focus(found.place.lat, found.place.lng, 14.0)
+                dialog = RideDialog.Pin(found.place)
+            }
+            is Located.Search -> {
+                searchFor = found.query
+                page = RidePage.SEARCH
+            }
+            is Located.Problem -> sharedProblem = found.message
+        }
+        opening = false
+        actions.dismissShared()
+    }
 
     val me = state.me
     // Tapped "Centre on me" before your location was known: centre as soon as it is.
@@ -631,10 +665,12 @@ fun RideContent(
                     connected = state.connected,
                     rideActive = state.rideActive,
                     onShare = actions::shareCode,
-                    onSearch = { page = RidePage.SEARCH },
+                    onSearch = { searchFor = ""; page = RidePage.SEARCH },
                     onSettings = { page = RidePage.SETTINGS },
                 )
                 state.authError?.let { Notice(it, Ic.offline) }
+                if (opening) Opening()
+                sharedProblem?.let { Notice("$it Tap to hide.", Ic.pin, onClick = { sharedProblem = null }) }
                 if (state.googleFailed && !fallbackNoticeHidden) {
                     Notice(
                         "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps key and billing. Tap to hide.",
@@ -721,7 +757,7 @@ fun RideContent(
                     me = me,
                     onOpen = { kind, p -> dialog = RideDialog.PlaceMenu(kind, p) },
                     onNavigate = { actions.navigate(it.lat, it.lng) },
-                    onSetDestination = { page = RidePage.SEARCH },
+                    onSetDestination = { searchFor = ""; page = RidePage.SEARCH },
                 )
                 if (state.rideActive) {
                     HaltControls(
@@ -750,6 +786,7 @@ fun RideContent(
                         mapHandle.focus(p.lat, p.lng, 13.0)
                     },
                     onBack = { page = RidePage.MAP },
+                    initialQuery = searchFor,
                 )
             }
             RidePage.SETTINGS -> SettingsScreen(
@@ -961,6 +998,18 @@ private fun Notice(text: String, @DrawableRes icon: Int, onClick: (() -> Unit)? 
             Icon(painterResource(icon), null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Looking up a location shared from another app. */
+@Composable
+private fun Opening() {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp, modifier = Modifier.testTag("opening_shared")) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Finding the place you shared…", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

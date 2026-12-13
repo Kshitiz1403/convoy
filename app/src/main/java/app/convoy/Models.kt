@@ -118,6 +118,9 @@ data class Call(
     val sentAt: Long,
 )
 
+/** The label of a spot nobody has named yet; the pin dialog looks its name up. */
+const val DROPPED_PIN = "Dropped pin"
+
 enum class PlaceKind(val key: String, val label: String, val spoken: String) {
     DEST("dest", "Destination", "destination"),
     REGROUP("regroup", "Regroup", "regroup point"),

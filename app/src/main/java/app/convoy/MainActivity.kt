@@ -2,6 +2,7 @@ package app.convoy
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleJoin(intent)
+        if (savedInstanceState == null) handle(intent)
         enableEdgeToEdge()
         setContent {
             val mode by ThemeChoice.mode.collectAsStateWithLifecycle()
@@ -95,16 +96,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleJoin(intent)
+        handle(intent)
     }
 
-    private fun handleJoin(intent: Intent?) {
-        // A group link: the join screen fills in the code, or the ride screen offers to switch groups.
-        if (intent?.action == Intent.ACTION_VIEW) {
-            JoinLinks.codeFrom(intent.dataString)?.let { Ride.linkedCode.value = it }
-            return
+    private fun handle(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_VIEW ->
+                if (intent.scheme.equals("geo", ignoreCase = true)) openShared(intent, intent.dataString)
+                // A group link: the join screen fills in the code, or the ride screen offers to switch groups.
+                else JoinLinks.codeFrom(intent.dataString)?.let { Ride.linkedCode.value = it }
+            Intent.ACTION_SEND -> openShared(intent, intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            ACTION_JOIN_RIDE -> joinRide()
         }
-        if (intent?.action != ACTION_JOIN_RIDE) return
+    }
+
+    /** A location from another app: the ride screen finds it and offers it to the group. */
+    private fun openShared(intent: Intent, location: String?) {
+        // Reopened from the recent apps: that one was dealt with long ago.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        Ride.sharedPlace.value = SharedText(location.orEmpty(), title = intent.getStringExtra(Intent.EXTRA_SUBJECT))
+        if (Ride.groupCode.value == null) {
+            Toast.makeText(this, "Join or start a group first. Then Convoy opens this place.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun joinRide() {
         Notifs.clearInvite(this)
         // The ride screen picks this up and starts the ride through the same path as Start ride,
         // so a friend who has never ridden still gets the location permission prompt.

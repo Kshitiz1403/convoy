@@ -96,6 +96,20 @@ fun SearchScreen(
     // Search as you type. A new keystroke cancels the pending search and starts the pause again.
     LaunchedEffect(query) {
         val q = query.trim()
+        // A pasted Google Maps link: the place it stands for, not a search for its letters.
+        if (MapLinks.isLink(q)) {
+            results = emptyList()
+            answered = ""
+            message = null
+            busy = true
+            val found = try { session.locate(q) } finally { busy = false }
+            when (found) {
+                is Located.Here -> onPick(found.place)
+                is Located.Search -> query = found.query
+                is Located.Problem -> message = found.message
+            }
+            return@LaunchedEffect
+        }
         if (q.length < session.minQuery) {
             results = emptyList()
             answered = ""
@@ -151,7 +165,7 @@ fun SearchScreen(
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Town, café, fuel station…") },
+                    placeholder = { Text("Place or Google Maps link") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
