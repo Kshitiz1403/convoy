@@ -40,6 +40,27 @@
             ".validate": "newData.hasChildren(['kind', 'uid', 'name', 'ts'])"
           }
         },
+        "rides": {
+          ".indexOn": ["changedAt"],
+          "$id": {
+            ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && newData.child('uid').val() === auth.uid && (!data.exists() || data.child('uid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['uid', 'name', 'startedAt', 'endedAt', 'distanceM', 'shape', 'changedAt']) && newData.child('shape').isString() && newData.child('shape').val().length < 50000",
+            "title": {
+              ".write": "auth != null && data.parent().exists() && newData.exists()",
+              ".validate": "newData.hasChildren(['text', 'by', 'ts']) && newData.child('by').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 60"
+            },
+            "changedAt": {
+              ".write": "auth != null && data.parent().exists() && newData.exists()",
+              ".validate": "newData.val() === now"
+            }
+          }
+        },
+        "trails": {
+          "$id": {
+            ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && newData.child('uid').val() === auth.uid && (!data.exists() || data.child('uid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['uid', 'path']) && newData.child('path').isString() && newData.child('path').val().length < 1000000"
+          }
+        },
         "acks": {
           "$id": {
             "$uid": {

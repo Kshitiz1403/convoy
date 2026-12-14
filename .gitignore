@@ -11,3 +11,4 @@ app/google-services.json
 functions/node_modules/
 .firebase/
 firebase-debug.log
+database-debug.log

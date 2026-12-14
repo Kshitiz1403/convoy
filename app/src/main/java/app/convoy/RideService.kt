@@ -327,12 +327,12 @@ class RideService : Service() {
             now - it.lastAt < PastRides.SAME_RIDE_MS || (!userStarted && now - it.startedAt < 12 * 60 * 60_000L)
         }
         if (unfinished == null) {
-            PastRides.keepUnfinished(Ride.prefs.name, ::colorOf, force = true)
+            PastRides.keepUnfinished(::colorOf, force = true)
             files.clear()
         }
         val r = unfinished ?: RideRecorder(now)
         recorder = r
-        Ride.rideLog = files.log(r.startedAt)
+        Ride.rideLog = files.log(r.startedAt).apply { if (group == null) group = Ride.groupCode.value }
         destinations.clear()
     }
 
@@ -347,11 +347,11 @@ class RideService : Service() {
         val log = Ride.rideLog ?: return
         val end = System.currentTimeMillis()
         val halts = Ride.halts.value.count { !it.cancelled && it.ts in r.startedAt..end }
-        val (ride, trails) = PastRides.finish(r, log, end, halts, destinations, Ride.prefs.name, ::colorOf)
-        val s = ride.summary
+        val (ride, trails) = PastRides.finish(r, log, end, halts, destinations, ::colorOf)
+        val s = ride.part.summary
         Diag.log("ride: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}, ${trails.size} trail(s)")
         try {
-            if (PastRides.add(ride, trails)) PastRides.open.value = ride.id
+            if (PastRides.add(ride, trails)) PastRides.open.value = ride.part.id
             RideInProgress(filesDir).clear()
         } catch (e: Exception) {
             // Storage full, say. What was recorded so far stays, and is tried again later.

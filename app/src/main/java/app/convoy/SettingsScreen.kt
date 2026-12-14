@@ -321,7 +321,7 @@ fun SettingsScreen(
                 Section("Rides")
                 Row_(
                     Ic.history, "Past rides",
-                    if (pastRides.isNullOrEmpty()) "Rides you end are kept here, with everyone's trail" else RideText.total(pastRides),
+                    if (pastRides.isNullOrEmpty()) "Rides you end are saved for the group, with everyone's trail" else RideText.total(pastRides),
                     onClick = onPastRides, tag = "settings_past_rides",
                 )
 

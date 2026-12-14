@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
@@ -116,8 +117,8 @@ data class RideUiState(
     val trails: Map<String, Trail> = emptyMap(),
     /** Past rides, newest first; null until they've been read. */
     val pastRides: List<PastRide>? = null,
-    /** The past ride to show over everything else: picked from the list, or just ended. */
-    val openRide: Long? = null,
+    /** The past ride to show over everything else, by one of its parts: picked from the list, or just ended. */
+    val openRide: String? = null,
     /** Who gets to the destination and the regroup point when. */
     val arrivals: Map<PlaceKind, Arrivals> = emptyMap(),
 )
@@ -178,12 +179,11 @@ interface RideActions {
     /** Looking at when everyone gets to this place (null: not any more), so friends' times are wanted too. */
     fun watchArrivals(kind: PlaceKind?)
     /** Look at a past ride; null: done with it. */
-    fun openRide(id: Long?)
-    /** Everyone's trail on a past ride. */
-    suspend fun rideTrails(id: Long): List<RiderTrail>
-    /** Give a past ride a name; blank goes back to Convoy's own. */
-    fun renameRide(id: Long, name: String)
-    fun deleteRide(id: Long)
+    fun openRide(id: String?)
+    /** Everyone's trail on a past ride: what's on the phone, then again with what the server had. */
+    fun rideTrails(id: String): Flow<RideTrails>
+    /** Give a past ride a name, for everyone; blank goes back to Convoy's own. */
+    fun renameRide(id: String, name: String)
     /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
     fun setCrashDetection(on: Boolean)
@@ -349,7 +349,7 @@ fun RideScreen(code: String) {
     LaunchedEffect(resumes) { if (resumes > 0) Updates.check(context) } // the first resume comes right away
     // A ride the phone died on, say: nobody ended it, but it belongs with the others.
     LaunchedEffect(resumes) {
-        if (!Ride.rideActive.value) PastRides.keepUnfinished(Ride.prefs.name, { riderColor(it, Ride.riders.value.keys.sorted()) })
+        if (!Ride.rideActive.value) PastRides.keepUnfinished({ riderColor(it, Ride.riders.value.keys.sorted()) })
     }
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
@@ -455,10 +455,9 @@ fun RideScreen(code: String) {
                 Ride.prefs.arrivalTimes = on
             }
             override fun watchArrivals(kind: PlaceKind?) { arrivalsWatched.value = kind }
-            override fun openRide(id: Long?) { PastRides.open.value = id }
-            override suspend fun rideTrails(id: Long) = PastRides.trails(id)
-            override fun renameRide(id: Long, name: String) = PastRides.rename(id, name)
-            override fun deleteRide(id: Long) = PastRides.delete(id)
+            override fun openRide(id: String?) { PastRides.open.value = id }
+            override fun rideTrails(id: String) = PastRides.trails(id) { riderColor(it, Ride.riders.value.keys.sorted()) }
+            override fun renameRide(id: String, name: String) = PastRides.rename(id, name)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
             override fun setSosTexts(on: Boolean) {
@@ -852,12 +851,11 @@ fun RideContent(
         }
 
         // A past ride, also the one that just ended: over the map and pages (but under a crash countdown).
-        state.pastRides?.firstOrNull { it.id == state.openRide }?.let { ride ->
-            key(ride.id) {
+        state.openRide?.let { id -> state.pastRides?.firstOrNull { it.has(id) } }?.let { ride ->
+            key(state.openRide) {
                 PastRideScreen(
                     ride, now, actions::rideTrails, map, state.mapProvider,
                     onRename = { actions.renameRide(ride.id, it) },
-                    onDelete = { actions.deleteRide(ride.id) },
                     onShare = actions::shareRideImage,
                     onClose = { actions.openRide(null) },
                 )

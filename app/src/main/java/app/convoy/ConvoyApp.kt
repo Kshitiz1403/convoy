@@ -22,8 +22,8 @@ class ConvoyApp : Application() {
         Notifs.createChannels(this)
         AppVisibility.init()
         MapLibre.getInstance(this)
+        PastRides.init(filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }) // before [Ride], which starts it
         Ride.init(this)
-        PastRides.init(this)
         MapChoice.init(Ride.prefs)
         ThemeChoice.init(Ride.prefs)
         if (MapChoice.googleAvailable) {
