@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,10 +43,10 @@ class RouteScreenTest {
     }
     private var state by mutableStateOf(Fake.onTheWay)
 
-    private fun show(s: RideUiState, dialog: RideDialog? = null, page: RidePage = RidePage.MAP) {
+    private fun show(s: RideUiState, dialog: RideDialog? = null, page: RidePage = RidePage.MAP, settings: SettingsUiState = Fake.settings) {
         state = s
         compose.mainClock.autoAdvance = false
-        compose.setContent { ConvoyTheme { RideContent(state, Fake.settings, actions, FakeMap, dialog, page) } }
+        compose.setContent { ConvoyTheme { RideContent(state, settings, actions, FakeMap, dialog, page) } }
         settle()
     }
     private fun settle() = compose.mainClock.advanceTimeBy(700)
@@ -60,7 +62,7 @@ class RouteScreenTest {
         show(Fake.onTheWay)
         compose.onNodeWithTag("eta_stop1", useUnmergedTree = true).assertTextContains("12 min", substring = true)
         // 12 + 32 + 21 + 15 minutes
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 20 min", substring = true).assertTextContains("58 km", substring = true)
+        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 20 min", substring = true).assertTextContains("3 stops", substring = true)
         none("go_dest")
         tap("go_stop1")
         assertEquals(listOf("go s1"), did)
@@ -85,6 +87,43 @@ class RouteScreenTest {
         none("route")
         tap("go_dest")
         assertEquals(listOf("go dest"), did)
+    }
+
+    private fun textOf(tag: String) =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].single().text.replace(' ', ' ')
+    private fun says(tag: String, text: String) = assertTrue("$tag says ${textOf(tag)}", text in textOf(tag))
+
+    @Test fun `the route page has each stretch by itself, and when I get to its end`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        says("stretch_stop1", "12 min · 5.9 km from here")
+        says("stretch_stop2", "32 min · 23 km from stop 1")
+        says("stretch_stop3", "21 min · 17 km from stop 2")
+        says("stretch_dest", "15 min · 12 km from stop 3")
+        // 12, 44, 65 and 80 minutes from now
+        val times = listOf("stop1", "stop2", "stop3", "dest").map { textOf("arrive_$it") }
+        val clock = android.text.format.DateFormat.getTimeFormat(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        assertEquals(listOf(12, 44, 65, 80).map { clock.format(java.util.Date(Fake.NOW + it * 60_000L)) }, times)
+        says("route_total", "1 h 20 min of riding to go · 58 km")
+    }
+
+    @Test fun `from where I am, at a stop, and from the regroup point`() {
+        show(Fake.atBreakfast, page = RidePage.ROUTE)
+        says("stretch_stop2", "32 min · 23 km from here")
+        says("stretch_stop3", "from stop 2")
+        change { Fake.riding.copy(times = Fake.times) }
+        says("stretch_dest", "1 h 8 min · 54 km from the regroup point")
+    }
+
+    @Test fun `without times, the distance from the place before, not from me`() {
+        show(Fake.onTheWay.copy(times = Times()), page = RidePage.ROUTE, settings = Fake.settings.copy(arrivalTimes = false))
+        val km = Geo.shortDistance(Geo.distanceM(Fake.breakfast.lat, Fake.breakfast.lng, Fake.fuel.lat, Fake.fuel.lng))
+        compose.onNodeWithText("$km from stop 1 in a straight line").assertExists()
+        none("route_total")
+    }
+
+    @Test fun `a later stop's card says its times go by the ones before`() {
+        show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("s3"))
+        compose.onNodeWithText("by way of the stops before it", substring = true).assertExists()
     }
 
     // --- dragging stops into another order ---

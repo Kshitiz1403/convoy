@@ -258,6 +258,14 @@ object EtaText {
         return ArrivalRow.State.OnTheWay(seconds, meters, now + seconds * 1000, rough)
     }
 
+    /** The last stretch of a rider's way to [to]: from the place before it, or from [here] if it's their next one. Null if not known. */
+    fun stretchTo(uid: String, here: Spot?, to: RoutePlace, route: Route, times: Times, now: Long): RoadTrip? {
+        if (here == null || !to.aheadOf(uid)) return null
+        route.before(uid, to)?.let { return times.legs[Leg(it.spot, to.spot)] }
+        val eta = times.to[to.id]?.etas?.get(uid) ?: return null
+        return RoadTrip(eta.secondsLeft(here, now), eta.metersLeft(here, now), eta.trip.rough)
+    }
+
     /** Whose times to ask for, and where they are: you, and friends on a ride with a signal. */
     fun travellers(myId: String, me: Spot?, riders: Collection<Rider>, now: Long): Map<String, Spot> = buildMap {
         for (r in riders) {

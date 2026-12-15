@@ -62,6 +62,9 @@ data class Route(val places: List<RoutePlace> = emptyList()) {
     fun wayTo(uid: String, to: RoutePlace): List<RoutePlace> =
         if (to.aheadOf(uid)) ahead(uid).takeWhile { it.id != to.id } + to else listOf(to)
 
+    /** The place this rider comes from when they get to [to]; null if that's where they are now. */
+    fun before(uid: String, to: RoutePlace): RoutePlace? = wayTo(uid, to).let { it.getOrNull(it.size - 2) }
+
     /** The stop before ([by] -1) or after (1) this one, if the two can change places. Stops somebody has been to stay put. */
     fun movable(id: String, by: Int): String? {
         val stops = stops

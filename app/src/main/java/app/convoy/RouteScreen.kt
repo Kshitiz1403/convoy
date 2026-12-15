@@ -82,12 +82,22 @@ internal class PlaceLine(
     /** Behind me. [left]: when I set off from there, unless I skipped it. */
     val done: Boolean,
     val left: Long?,
+    /** The ride to it from the place before it; null if not known. */
+    val stretch: RoadTrip?,
+    /** What that stretch starts from: "here", "stop 1". */
+    val from: String,
+    /** Its length in a straight line, for when there's no better. */
+    val straightM: Double?,
+    /** Stops still to come before it. */
+    val stopsBefore: Int,
 )
 
 internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalTimes: Boolean): PlaceLine {
     val id = state.myId ?: "me"
     val me = state.me
     val here = p.isHere(id)
+    val before = route.before(id, p)
+    val start = before?.spot ?: me?.spot()
     return PlaceLine(
         place = p,
         arrival = if (!arrivalTimes || me == null) null else EtaText.stateOf(id, me.spot(), p, route, state.times, state.now),
@@ -99,6 +109,15 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
         here = here,
         done = !here && !p.aheadOf(id),
         left = p.visits[id]?.takeIf { it.at != null }?.left,
+        stretch = if (arrivalTimes) EtaText.stretchTo(id, me?.spot(), p, route, state.times, state.now) else null,
+        from = when (before?.kind) {
+            null -> "here"
+            PlaceKind.STOP -> "stop ${before.number}"
+            PlaceKind.REGROUP -> "the regroup point"
+            PlaceKind.DEST -> "the destination"
+        },
+        straightM = start?.let { p.distanceTo(it.lat, it.lng) },
+        stopsBefore = route.wayTo(id, p).count { it.kind == PlaceKind.STOP && it.id != p.id },
     )
 }
 
@@ -217,26 +236,61 @@ private fun PlaceRow(l: PlaceLine, onOpen: (RoutePlace) -> Unit, button: @Compos
     }
 }
 
-/** One line, the same height whatever it says, so the buttons below don't move when a time arrives. */
+/**
+ * In the panel: how long from now, all the way. "1 h 20 min · 12:36 PM · 58 km", or with stops in between "· 3 stops",
+ * so it doesn't read as the way straight there.
+ */
 @Composable
 private fun PlaceStatus(l: PlaceLine) {
     val a = l.arrival
-    val bold = l.here || a is ArrivalRow.State.OnTheWay
-    val text = when {
-        l.here -> listOfNotNull("You're here", l.company).joinToString(" · ")
-        l.done -> l.left?.let { "Left ${clock(it)}" } ?: "Skipped"
-        a is ArrivalRow.State.OnTheWay -> "${EtaText.duration(a.seconds, a.rough)} · ${clock(a)} · ${EtaText.distance(a.meters)}"
-        a == ArrivalRow.State.There -> "${l.about.substringBefore(" · ")} · you're there"
-        else -> l.about
-    }
+    StatusText(
+        bold = l.here || a is ArrivalRow.State.OnTheWay,
+        tag = if (a is ArrivalRow.State.OnTheWay) "eta_${tag(l.place)}" else null,
+        text = when {
+            l.here -> listOfNotNull("You're here", l.company).joinToString(" · ")
+            a is ArrivalRow.State.OnTheWay -> listOf(
+                EtaText.duration(a.seconds, a.rough), clock(a),
+                if (l.stopsBefore > 0) StopText.stops(l.stopsBefore) else EtaText.distance(a.meters),
+            ).joinToString(" · ")
+            a == ArrivalRow.State.There -> "${l.about.substringBefore(" · ")} · you're there"
+            else -> l.about
+        },
+    )
+}
+
+/** On the route page, each stretch by itself: "32 min · 23 km from stop 1". The time you get there is next to it. */
+@Composable
+private fun StretchStatus(l: PlaceLine) {
+    val s = l.stretch
+    val from = "from ${l.from}".replace(' ', ' ') // stays together if there's only room for it on a second line
+    StatusText(
+        bold = l.here,
+        maxLines = 2,
+        tag = if (s != null) "stretch_${tag(l.place)}" else null,
+        text = when {
+            l.here -> listOfNotNull("You're here", l.company).joinToString(" · ")
+            l.done -> l.left?.let { "Left ${clock(it)}" } ?: "Skipped"
+            l.arrival == ArrivalRow.State.There -> "You're there"
+            s != null -> "${EtaText.duration(s.seconds, s.rough)} · ${EtaText.distance(s.meters)} $from"
+            l.arrival == ArrivalRow.State.Working -> "Working it out…"
+            l.arrival is ArrivalRow.State.Unknown -> l.arrival.why
+            l.straightM != null -> "${Geo.shortDistance(l.straightM)} $from in a straight line"
+            else -> l.about
+        },
+    )
+}
+
+/** One line, the same height whatever it says, so the buttons below don't move when a time arrives. */
+@Composable
+private fun StatusText(text: String, bold: Boolean, tag: String?, maxLines: Int = 1) {
     Text(
         text,
         style = (if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall).copy(lineHeight = MaterialTheme.typography.bodyMedium.lineHeight),
         fontWeight = if (bold) FontWeight.Bold else null,
         color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (a is ArrivalRow.State.OnTheWay) Modifier.testTag("eta_${tag(l.place)}") else Modifier,
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
     )
 }
 
@@ -250,9 +304,10 @@ internal fun clock(s: ArrivalRow.State.OnTheWay): String = clock(EtaText.arrival
 
 /** Where the times come from, and what they leave out. */
 @Composable
-internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier) {
+internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The times go by way of other places. */ byWay: Boolean = false) {
+    val way = if (byWay) "Times go by way of the stops before it. " else ""
     Text(
-        if (rough) "“About” is a rough time, without traffic. Time at stops isn't counted. Data © OpenStreetMap contributors."
+        way + if (rough) "“About” is a rough time, without traffic. Time at stops isn't counted. Data © OpenStreetMap contributors."
         else "Times from Google Maps, with traffic. Time at stops isn't counted.",
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -310,6 +365,18 @@ internal fun RoutePage(
     Surface(Modifier.fillMaxSize().testTag("route_page"), color = colors.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             PageHeader("Route", onBack)
+            // All the way, as each line is only about its own stretch.
+            when (val a = lines.lastOrNull()?.arrival) {
+                is ArrivalRow.State.OnTheWay ->
+                    "${EtaText.duration(a.seconds, a.rough)} of riding to go · ${EtaText.distance(a.meters)}".replaceFirstChar { it.uppercase() }
+                ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
+                else -> null
+            }?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelLarge, color = colors.primary,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("route_total"),
+                )
+            }
             LazyColumn(Modifier.weight(1f).testTag("route_list"), state = list) {
                 itemsIndexed(lines, key = { _, l -> l.place.id }) { i, l ->
                     val id = l.place.id
@@ -419,9 +486,15 @@ private fun RouteRow(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f).alpha(if (l.done) 0.6f else 1f)) {
                     Text(l.place.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    PlaceStatus(l)
+                    StretchStatus(l)
+                }
+                (l.arrival as? ArrivalRow.State.OnTheWay)?.let {
+                    Spacer(Modifier.width(8.dp))
+                    Text(clock(it), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("arrive_${tag(l.place)}"))
                 }
             }
+            // The times stay in one column, with or without a handle.
+            if (!movable && l.arrival is ArrivalRow.State.OnTheWay) Spacer(Modifier.width(56.dp))
             if (movable) {
                 Box(
                     Modifier.size(width = 56.dp, height = 64.dp).testTag("drag_${l.place.id}")
