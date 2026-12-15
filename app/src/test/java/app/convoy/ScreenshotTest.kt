@@ -196,6 +196,10 @@ class ScreenshotTest {
         dialog = RideDialog.PlaceMenu("dest"),
     )
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun breakReminderSetting() = ride("23_settings_break_reminder", page = RidePage.SETTINGS)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun breakReminderSettingDark() = ride("23_settings_break_reminder_dark", page = RidePage.SETTINGS, dark = true)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun arrivalTimesSetting() = ride("21d_settings_arrival_times", page = RidePage.SETTINGS)
     @Test fun stopsOnTheWay() = ride("22_stops_on_the_way", Fake.onTheWay)
     @Test fun stopsOnTheWayDark() = ride("22_stops_on_the_way_dark", Fake.onTheWay, dark = true)

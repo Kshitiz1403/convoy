@@ -35,6 +35,7 @@ class AlertEngine(
         private const val ARRIVAL_FRESH_MS = 5 * 60_000L
         /** A place reached this soon after it was set was set there ("regroup here, where I am"). */
         private const val HERE_ALREADY_MS = 60_000L
+        private const val REMIND_AGAIN_MS = 30 * 60_000L
     }
 
     private val gapArmed = mutableMapOf<String, Boolean>()
@@ -232,6 +233,35 @@ class AlertEngine(
                 )
             )
         }
+    }
+
+    // --- breaks ---
+
+    /** How long I'd been on the road when last reminded. */
+    private var remindedAtMs = 0L
+
+    /**
+     * Time for a break? Once after [everyMs] on the road, then every half hour until there's one. Only while riding:
+     * someone who has just stopped needn't hear it.
+     *
+     * @param roadMs time on the road since the last break ([RideRecorder.onTheRoadMs]); null during one
+     */
+    fun checkBreak(roadMs: Long?, everyMs: Long, route: Route, myId: String?, me: Fix?, now: Long): List<AlertAction> {
+        if (roadMs == null || roadMs < remindedAtMs) remindedAtMs = 0 // had one
+        if (roadMs == null || everyMs <= 0 || roadMs < everyMs) return emptyList()
+        if (remindedAtMs > 0 && roadMs < remindedAtMs + REMIND_AGAIN_MS) return emptyList()
+        if (me == null || (me.speed ?: 0f) < 5f || now - me.time > 30_000) return emptyList()
+        remindedAtMs = roadMs
+        val next = myId?.let { route.ahead(it).firstOrNull { p -> p.kind != PlaceKind.DEST } }
+        val where = next?.let { "${StopText.next(it)}, ${Geo.spoken(me, it.place.lat, it.place.lng)}" } ?: "Time to stop for one?"
+        val hours = BreakText.hours(roadMs)
+        return listOf(
+            AlertAction.Chime(
+                spoken = "You've been on the road for ${BreakText.spoken(roadMs)} without a break. $where",
+                title = "$hours without a break",
+                text = next?.let(StopText::next) ?: "Open Convoy and tap Break to ask your friends to stop.",
+            )
+        )
     }
 
     /** Runs every few seconds: has anyone stopped for a while, or drifted far away? Stopping at one of [places] is what they're for. */
