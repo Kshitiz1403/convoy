@@ -282,7 +282,8 @@ internal fun RoutePage(
     val idsNow by rememberUpdatedState(ids)
     var moved by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
     val shown = moved?.takeIf { it.first == ids }?.let { route.reordered(it.second) } ?: route
-    val lines = shown.places.map { line(it, shown) }
+    // A regroup point is for the moment: an old one isn't part of the route. Stops that are over are, as what's been done.
+    val lines = shown.places.filterNot { it.kind == PlaceKind.REGROUP && it.over }.map { line(it, shown) }
 
     val list = rememberLazyListState()
     val drag = rememberRowDrag(

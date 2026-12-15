@@ -227,6 +227,15 @@ class RouteScreenTest {
         assertEquals(listOf("order [s1, s3, s2]"), did)
     }
 
+    @Test fun `an old regroup point isn't on the route page`() {
+        show(Fake.onTheWay.copy(regroup = Fake.regroup), page = RidePage.ROUTE)
+        exists("route_regroup")
+        change { it.copy(regroup = Fake.regroup.copy(ts = Fake.NOW - 13 * 3_600_000L)) }
+        none("route_regroup")
+        compose.onNodeWithText("Skipped").assertDoesNotExist()
+        exists("route_stop1")
+    }
+
     @Test fun `a stop added from the route page leads back to it`() {
         show(Fake.onTheWay, page = RidePage.ROUTE)
         tap("add_stop")
