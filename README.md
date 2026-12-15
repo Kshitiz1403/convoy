@@ -208,8 +208,8 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - Tapping a Google Maps link always opens Google Maps: Android gives those links to Google's own apps, even if you
     switch them on for Convoy in Android's settings.
 - **Arrival times**: the group's places show how long you still need, when you get there and how far it is by road
-  ("*1 h 33 min · 10:19 PM · 64 km*"), by way of the stops you still have before them. Time spent at stops isn't
-  counted. Tap one to see when **everyone** gets there, first to arrive
+  ("*1 h 33 min · 10:19 PM · 64 km*"), by way of the stops you still have before them. The **Route** page shows each
+  stretch by itself ("*32 min · 23 km from stop 1*") next to the time you get there. Time spent at stops isn't counted. Tap one to see when **everyone** gets there, first to arrive
   first. The times are Google's, for two-wheelers and with traffic. If someone stops, their arrival moves later.
   - Convoy asks Google again every 5 to 15 minutes, for you while Convoy is on screen and for your friends only while
     you have that list open, plus once an hour for the way from each stop to the next. If Google can't say, you get a

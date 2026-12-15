@@ -960,6 +960,7 @@ fun RideContent(
                         me = me,
                         rows = if (!settings.arrivalTimes) emptyList()
                         else EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
+                        byWay = p.aheadOf(myId) && route.before(myId, p) != null,
                         rowColor = { uid -> parse(riderColor(uid, ids)) },
                         watch = { on -> actions.watchArrivals(p.id.takeIf { on && settings.arrivalTimes }) },
                         onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },

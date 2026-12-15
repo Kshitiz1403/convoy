@@ -301,6 +301,8 @@ internal fun ColumnScope.GroupPlaceCard(
     me: Fix?,
     /** When everyone gets there; empty with arrival times off. */
     rows: List<ArrivalRow>,
+    /** There are stops to come before it. */
+    byWay: Boolean,
     rowColor: (String) -> Color,
     /** Called with true while this is open. */
     watch: (Boolean) -> Unit,
@@ -332,7 +334,7 @@ internal fun ColumnScope.GroupPlaceCard(
     ) { PlaceBadge(p, here, behind, 48.dp) }
 
     if (rows.isNotEmpty()) {
-        ArrivalList(rows, rowColor, Modifier.weight(1f, fill = false))
+        ArrivalList(rows, rowColor, byWay, Modifier.weight(1f, fill = false))
         Spacer(Modifier.height(14.dp))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -380,7 +382,7 @@ private fun RowScope.Tile(
 
 /** Who gets there when, first to arrive first. */
 @Composable
-private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, modifier: Modifier) {
+private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, /** Someone still has stops before it. */ byWay: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer) {
         Column(
@@ -414,7 +416,7 @@ private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, modifi
                 }
             }
             val times = rows.mapNotNull { it.state as? ArrivalRow.State.OnTheWay }
-            if (times.isNotEmpty()) TimesNote(times.any { it.rough })
+            if (times.isNotEmpty()) TimesNote(times.any { it.rough }, byWay = byWay)
         }
     }
 }

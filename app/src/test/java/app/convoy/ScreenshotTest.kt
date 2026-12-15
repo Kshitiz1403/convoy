@@ -210,6 +210,9 @@ class ScreenshotTest {
         ),
         dark = true, page = RidePage.ROUTE,
     )
+    @Test fun stopsRouteNoTimes() = ride("22j_stops_route_no_times", Fake.onTheWay, page = RidePage.ROUTE, settings = Fake.settings.copy(arrivalTimes = false))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun stopsRouteSmall() = ride("22k_stops_route_small_phone", Fake.onTheWay, page = RidePage.ROUTE)
     @Test fun stopsDragging() = dragging("22i_stops_dragging")
     @Test fun stopsDraggingDark() = dragging("22i_stops_dragging_dark", dark = true)
     /** The first stop, on its way to second place. */
