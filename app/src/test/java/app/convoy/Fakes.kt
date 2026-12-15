@@ -23,6 +23,9 @@ internal val FakeMap: MapSlot = { _, _, _, _, _, _, _ ->
 /** Does nothing; subclass to observe or stub one action. */
 internal open class NoActions : RideActions {
     override fun startRide() {}
+    override fun joinHandled() {}
+    override fun versionsShown(signature: String) {}
+    override fun askToUpdate(newest: String) {}
     override fun endRide() {}
     override fun halt(reason: Reason) {}
     override fun call(kind: RoadCall) {}
@@ -102,14 +105,15 @@ internal object Fake {
     const val NOW = 1_765_000_000_000L
     val me = Fix(lat = 18.500, lng = 73.800, speed = 14f, bearing = 0f, time = NOW)
 
+    const val VERSION = "0.23.0"
     val riders = mapOf(
-        "asha" to Rider("asha", "Asha", 18.500, 73.800, 14.0, 76, NOW, null, riding = true),
-        "ravi" to Rider("ravi", "Ravi", 18.490, 73.800, 13.4, 54, NOW - 2_000, null, riding = true),
-        "meera" to Rider("meera", "Meera", 18.512, 73.802, 0.0, 14, NOW - 3_000, NOW - 4 * 60_000, riding = true),
+        "asha" to Rider("asha", "Asha", 18.500, 73.800, 14.0, 76, NOW, null, riding = true, version = VERSION),
+        "ravi" to Rider("ravi", "Ravi", 18.490, 73.800, 13.4, 54, NOW - 2_000, null, riding = true, version = VERSION),
+        "meera" to Rider("meera", "Meera", 18.512, 73.802, 0.0, 14, NOW - 3_000, NOW - 4 * 60_000, riding = true, version = VERSION),
     )
     val extraRiders = mapOf(
-        "kabir" to Rider("kabir", "Kabir", 18.470, 73.790, 12.0, 88, NOW - 1_000, null, riding = true),
-        "zoya" to Rider("zoya", "Zoya", 18.495, 73.798, 0.0, 60, 0, null, riding = false),
+        "kabir" to Rider("kabir", "Kabir", 18.470, 73.790, 12.0, 88, NOW - 1_000, null, riding = true, version = VERSION),
+        "zoya" to Rider("zoya", "Zoya", 18.495, 73.798, 0.0, 60, 0, null, riding = false, version = VERSION),
     )
 
     val dest = Place(18.75, 73.41, "Lonavala", by = "ravi", byName = "Ravi", ts = NOW - 3_600_000)
@@ -138,7 +142,7 @@ internal object Fake {
     val riding = RideUiState(
         code = "K7QX2M", myId = "asha", me = me, riders = riders, dest = dest, regroup = regroup,
         halts = emptyList(), acks = emptyMap(), connected = true, rideActive = true, authError = null,
-        mapProvider = MapProvider.GOOGLE, googleFailed = false, now = NOW,
+        mapProvider = MapProvider.GOOGLE, googleFailed = false, now = NOW, myVersion = VERSION, myName = "Asha",
     )
 
     private fun spot(p: Place) = Spot(p.lat, p.lng)
@@ -178,6 +182,15 @@ internal object Fake {
             visits = mapOf("s1" to mapOf("asha" to Visit(NOW - 12 * 60_000L), "meera" to Visit(NOW - 14 * 60_000L))),
             riders = riders + ("meera" to riders.getValue("meera").copy(lat = breakfast.lat, lng = breakfast.lng, stillSince = NOW - 14 * 60_000L)),
             times = Times(mapOf("s2" to Arrivals(mapOf("asha" to Eta(spot(breakfast), spot(fuel), RoadTrip(1_920, 22_800.0), NOW)))), stopLegs),
+        )
+    }
+
+    /** Before a ride, with Ravi a version behind and Meera on one that doesn't say. */
+    val mixedVersions by lazy {
+        notRiding.copy(
+            riders = notRiding.riders + listOf(
+                notRiding.riders.getValue("ravi").copy(version = "0.21.4"), notRiding.riders.getValue("meera").copy(version = null),
+            ).associateBy { it.uid },
         )
     }
 

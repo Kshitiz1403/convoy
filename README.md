@@ -179,6 +179,10 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 
 - **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
+- **The same Convoy for everyone**: if not all of you have the same version, **Start ride** first shows who needs to update,
+  as phones only understand what their version knows. **Ask them to update** sends a message with the link. You can start
+  anyway; it isn't brought up again for 12 hours unless someone's version changes. Friends who haven't opened Convoy for
+  two weeks don't count. Versions before 0.23.0 don't say which one they are, so they show as "*an older one*".
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
 - **Stops on the way**: pick a place the same way and tap **Add as a stop** (up to 9). Convoy puts it where it adds the
   least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the

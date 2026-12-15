@@ -56,6 +56,14 @@ class Prefs(context: Context) {
         get() = sp.getInt("breakEveryMin", BreakText.DEFAULT_MIN)
         set(v) = sp.edit().putInt("breakEveryMin", v).apply()
 
+    /** Who had which version when that was last shown before a ride ([VersionCheck.signature]), and when. */
+    var versionsShown: String?
+        get() = sp.getString("versionsShown", null)
+        set(v) = sp.edit().putString("versionsShown", v).apply()
+    var versionsShownAt: Long
+        get() = sp.getLong("versionsShownAt", 0)
+        set(v) = sp.edit().putLong("versionsShownAt", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

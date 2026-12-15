@@ -32,7 +32,8 @@ import kotlin.random.Random
  *
  * Database layout:
  *   groups/{code}/meta                  {createdAt, createdBy}
- *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?}
+ *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?,
+ *                                        version, seen}  which Convoy they have, and when they last opened it
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
@@ -175,9 +176,15 @@ object Ride {
         _groupCode.value = prefs.groupCode
         scope.launch {
             val me = signIn() ?: return@launch
-            prefs.groupCode?.let { attach(it, me) }
+            prefs.groupCode?.let {
+                attach(it, me)
+                groupRef()?.child("riders/$me")?.updateChildren(presence())
+            }
         }
     }
+
+    /** What I tell the group whenever Convoy opens. */
+    private fun presence() = mapOf("name" to prefs.name, "version" to BuildConfig.VERSION_NAME, "seen" to ServerValue.TIMESTAMP)
 
     /** Serialises sign-in so two concurrent first-launch calls can't create two different anonymous users. */
     private val signInLock = Mutex()
@@ -441,7 +448,7 @@ object Ride {
         _groupCode.value = code
         attach(code, me)
         db.getReference("groups/$code/riders/$me")
-            .updateChildren(mapOf("name" to prefs.name, "riding" to rideActive.value, "phone" to sharedPhone()))
+            .updateChildren(presence() + mapOf("riding" to rideActive.value, "phone" to sharedPhone()))
     }
 
     private fun attach(code: String, me: String) {
@@ -533,6 +540,8 @@ object Ride {
             stillSince = s.num("stillSince")?.toLong(),
             riding = s.child("riding").value == true,
             phone = s.str("phone")?.takeIf { it.isNotBlank() },
+            version = s.str("version")?.takeIf { it.isNotBlank() },
+            seen = s.num("seen")?.toLong() ?: 0L,
         )
     }
 

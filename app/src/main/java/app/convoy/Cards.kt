@@ -154,7 +154,7 @@ private const val FADE_MS = 160
 private const val SLIDE_MS = 220
 
 @Composable
-private fun CardHeader(
+internal fun CardHeader(
     title: String,
     titleTag: String,
     about: String?,
@@ -182,7 +182,7 @@ private fun CardHeader(
 }
 
 @Composable
-private fun Badge(@DrawableRes icon: Int, color: Color, onColor: Color) {
+internal fun Badge(@DrawableRes icon: Int, color: Color, onColor: Color) {
     Box(Modifier.size(48.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, tint = onColor, modifier = Modifier.size(26.dp))
     }
@@ -425,7 +425,9 @@ private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, /** So
 
 /** A friend: how far and how they're doing, and Navigate to where they are now. */
 @Composable
-internal fun ColumnScope.FriendCard(r: Rider, color: Color, me: Fix?, now: Long, route: Route, onNavigate: () -> Unit, onClose: () -> Unit) {
+internal fun ColumnScope.FriendCard(
+    r: Rider, color: Color, me: Fix?, now: Long, route: Route, myVersion: String, onNavigate: () -> Unit, onClose: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val status = friendStatus(r, me, now, route)
     val located = r.lat != null && r.lng != null
@@ -436,6 +438,7 @@ internal fun ColumnScope.FriendCard(r: Rider, color: Color, me: Fix?, now: Long,
         Geo.describe(me, r.lat, r.lng)?.takeUnless { fresh },
         if (located && r.ts > 0 && !r.riding) "location from ${Geo.ago(age)} ago" else null, // riding: the status says it
         r.battery?.takeIf { fresh }?.let { "battery $it%" },
+        if (r.version == myVersion) null else r.version?.let { "Convoy $it" } ?: "an older Convoy",
     ).joinToString(" · ").replaceFirstChar { it.uppercase() }
     CardHeader(
         title = r.name, titleTag = "rider_card", about = status.text, more = details, onClose = onClose,

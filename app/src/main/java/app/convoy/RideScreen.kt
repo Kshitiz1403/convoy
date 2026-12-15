@@ -64,7 +64,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -125,6 +127,13 @@ data class RideUiState(
     /** The stops on the way to [dest], and who has been to the group's places: together, the [Route]. */
     val stops: List<Place> = emptyList(),
     val visits: Map<String, Map<String, Visit>> = emptyMap(),
+    /** The Convoy on this phone. */
+    val myVersion: String = "",
+    val myName: String = "",
+    /** The [VersionCheck.signature] shown lately: not again before every ride. */
+    val versionsShown: String? = null,
+    /** Tapped Join on an invite: start the ride as if they had tapped Start (then cleared with [RideActions.joinHandled]). */
+    val joinRequested: Boolean = false,
 )
 
 /** What the settings page shows. */
@@ -168,6 +177,12 @@ data class SettingsUiState(
 /** Everything the ride screen can ask for. */
 interface RideActions {
     fun startRide()
+    /** Done with [RideUiState.joinRequested]. */
+    fun joinHandled()
+    /** They've seen who has which version ([VersionCheck.signature]). */
+    fun versionsShown(signature: String)
+    /** Ask friends to update to [newest], through the share sheet. */
+    fun askToUpdate(newest: String)
     fun endRide()
     fun halt(reason: Reason)
     /** A heads-up to the group (no stop). */
@@ -262,13 +277,16 @@ sealed interface RideDialog {
     data object Update : RideDialog
     /** A friend: where they are, and Navigate. Shows them live, by [uid]. */
     data class Rider(val uid: String) : RideDialog
+    /** Before a ride: not everyone has the same Convoy. */
+    data object Versions : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
 private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
-private val RideDialog?.isCard: Boolean get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider
+private val RideDialog?.isCard: Boolean
+    get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -338,6 +356,10 @@ fun RideScreen(code: String) {
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
     var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
     var dragStops by remember { mutableStateOf(Ride.prefs.dragStops) }
+    var versionsShown by remember {
+        mutableStateOf(Ride.prefs.versionsShown.takeIf { System.currentTimeMillis() - Ride.prefs.versionsShownAt < VERSIONS_AGAIN_MS })
+    }
+    val joinRequested by Ride.joinRequested.collectAsStateWithLifecycle()
     val times by Ride.etas.times.collectAsStateWithLifecycle()
     val arrivalsWatched = remember { MutableStateFlow<String?>(null) }
     LaunchedEffect(arrivalTimes) {
@@ -454,6 +476,13 @@ fun RideScreen(code: String) {
                 if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
                 permissionLauncher.launch(perms.toTypedArray())
             }
+            override fun joinHandled() { Ride.joinRequested.value = false }
+            override fun versionsShown(signature: String) {
+                versionsShown = signature
+                Ride.prefs.versionsShown = signature
+                Ride.prefs.versionsShownAt = System.currentTimeMillis()
+            }
+            override fun askToUpdate(newest: String) = shareText(context, VersionCheck.shareText(newest), "Ask them to update")
             override fun endRide() = RideService.stop(context)
             override fun halt(reason: Reason) = Ride.sendHalt(reason)
             override fun call(kind: RoadCall) = Ride.sendCall(kind)
@@ -568,14 +597,6 @@ fun RideScreen(code: String) {
         wasAllowed = installAllowed
     }
 
-    // Tapped Join on a ride invite: start the ride the same way the Start button does.
-    val joinRequested by Ride.joinRequested.collectAsStateWithLifecycle()
-    LaunchedEffect(joinRequested) {
-        if (joinRequested) {
-            Ride.joinRequested.value = false
-            if (!Ride.rideActive.value) actions.startRide()
-        }
-    }
 
     // Invites are notifications. A friend who has never started a ride hasn't been asked yet.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -596,6 +617,7 @@ fun RideScreen(code: String) {
             update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
             haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, shared = sharedPlace, times = times,
             stops = stops, visits = visits.orEmpty(),
+            myVersion = BuildConfig.VERSION_NAME, myName = Ride.prefs.name, versionsShown = versionsShown, joinRequested = joinRequested,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -738,6 +760,29 @@ fun RideContent(
         val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
         MapTrail(uid, riderColor(uid, ids), segments, opacity = if (faded) 0.35 else 0.75)
     }
+    val latest = when (val u = state.update) {
+        is UpdateState.Available -> u.release.version
+        is UpdateState.Downloading -> u.release.version
+        is UpdateState.Ready -> u.release.version
+        is UpdateState.Failed -> u.release.version
+        else -> null
+    }
+    val versions = VersionCheck.of(state.myVersion, state.myId, state.myName, state.riders, latest, now)
+
+    /** Start, unless there's something to sort out first. */
+    fun start() {
+        if (versions != null && versions.signature != state.versionsShown) dialog = RideDialog.Versions else actions.startRide()
+    }
+    val ready by rememberUpdatedState(state.riders.isNotEmpty())
+    val startNow by rememberUpdatedState { start() } // not ::start, which counts as unchanged when what it looks at has
+    LaunchedEffect(state.joinRequested) {
+        if (!state.joinRequested) return@LaunchedEffect
+        // Convoy may have been opened just now, by that tap: wait a little for the others.
+        withTimeoutOrNull(3_000) { snapshotFlow { ready }.first { it } }
+        actions.joinHandled()
+        if (!state.rideActive) startNow()
+    }
+
     val myId = state.myId ?: "me"
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
         Route.of(state.dest, state.regroup, state.stops, state.visits, now)
@@ -894,7 +939,7 @@ fun RideContent(
                         connected = state.connected, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
                     )
                 } else {
-                    StartRide(onStart = actions::startRide, onPastRides = ::showPastRides)
+                    StartRide(onStart = { start() }, onPastRides = ::showPastRides)
                 }
             }
         }
@@ -949,6 +994,7 @@ fun RideContent(
             is RideDialog.Pin -> d
             is RideDialog.PlaceMenu -> d.takeIf { route.find(it.id) != null }
             is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
+            RideDialog.Versions -> d.takeIf { versions != null }
             else -> null
         }
         BottomCard(
@@ -958,6 +1004,7 @@ fun RideContent(
                     is RideDialog.Pin -> d.place.label
                     is RideDialog.PlaceMenu -> route.find(d.id)?.label
                     is RideDialog.Rider -> state.riders[d.uid]?.name
+                    RideDialog.Versions -> "Convoy versions"
                     else -> null
                 }.orEmpty()
             },
@@ -999,10 +1046,25 @@ fun RideContent(
                         me = me,
                         now = now,
                         route = route,
+                        myVersion = state.myVersion,
                         onNavigate = {
                             dialog = null
                             if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
                         },
+                        onClose = { dialog = null },
+                    )
+                }
+                RideDialog.Versions -> versions?.let { v ->
+                    VersionCard(
+                        check = v,
+                        color = { uid -> parse(riderColor(uid, ids)) },
+                        onUpdate = when (state.update) {
+                            is UpdateState.Available -> { -> dialog = RideDialog.Update }
+                            is UpdateState.Ready, is UpdateState.Failed -> { -> dialog = null; actions.update() }
+                            else -> null
+                        },
+                        onAsk = { actions.askToUpdate(v.newest) },
+                        onStart = { dialog = null; actions.versionsShown(v.signature); actions.startRide() },
                         onClose = { dialog = null },
                     )
                 }
@@ -1094,11 +1156,11 @@ private fun shareImage(context: Context, image: ImageBitmap) {
     }
 }
 
-private fun shareCode(context: Context, code: String) {
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, JoinLinks.shareText(code))
-    context.startActivity(Intent.createChooser(send, "Share group link"))
+private fun shareCode(context: Context, code: String) = shareText(context, JoinLinks.shareText(code), "Share group link")
+
+private fun shareText(context: Context, text: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, title))
 }
 
 private fun toast(context: Context, text: String, long: Boolean = true) =
@@ -1642,6 +1704,9 @@ private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit) {
 
 /** Without a ride running, your position is looked up again when you come back to Convoy after this long. */
 private const val OLD_FIX_MS = 2 * 60_000L
+
+/** The same different versions are brought up again before a ride after this long: likely the next ride. */
+private const val VERSIONS_AGAIN_MS = 12 * 60 * 60_000L
 
 @Composable
 private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
