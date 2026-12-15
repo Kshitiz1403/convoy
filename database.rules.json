@@ -20,6 +20,27 @@
         "regroup": {
           ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
         },
+        "stops": {
+          "$id": {
+            ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || (!data.exists() && newData.child('by').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['lat', 'lng', 'label', 'by', 'order']) && newData.child('lat').isNumber() && newData.child('lng').isNumber() && newData.child('label').isString() && newData.child('label').val().length <= 500",
+            "order": {
+              ".write": "auth != null && data.parent().exists() && newData.exists()",
+              ".validate": "newData.isNumber()"
+            }
+          }
+        },
+        "visits": {
+          "$place": {
+            ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && !newData.exists()",
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('groups/' + $code + '/meta').exists()",
+              "at": { ".validate": "newData.isNumber()" },
+              "left": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            }
+          }
+        },
         "ride": {
           ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && newData.child('by').val() === auth.uid",
           ".validate": "newData.hasChildren(['startedAt', 'by', 'name'])"

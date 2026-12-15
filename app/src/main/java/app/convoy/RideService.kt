@@ -58,6 +58,7 @@ class RideService : Service() {
         private const val HALT_COUNTDOWN_S = 5
         private const val CRASH_NOTIFICATION_ID = 7
         private const val CANCEL_TAG = ":cancelled"
+        private const val PROMPT_AFTER_LEAVING_MS = 5 * 60_000L
 
         fun start(context: Context) {
             Ride.prefs.rideActive = true
@@ -107,7 +108,13 @@ class RideService : Service() {
     // For the past rides: this phone's ride, added up fix by fix, everyone's path, and where the group was headed.
     private var recorder: RideRecorder? = null
     private val destinations = mutableListOf<Place>()
+    private val stopsSeen = mutableMapOf<String, Place>()
     private var ticks = 0
+
+    // The route: notices when this rider gets to the group's places and leaves them, and leads to the next one.
+    private var stopWatch = StopWatch()
+    /** Until when the notification for the next place stays, once they're riding again. */
+    private var promptUntil = 0L
 
     // SOS by text: when no friend's phone confirms an SOS in time, text it from this phone's SIM.
     private var sosFallback: SosFallback? = null
@@ -230,6 +237,15 @@ class RideService : Service() {
             }
         }
         s.launch { Ride.regroup.collect { perform(e.onPlace(PlaceKind.REGROUP, it, Ride.uid.value, myFix())) } }
+        s.launch {
+            Ride.stops.collect { stops ->
+                for (p in stops) stopsSeen[p.id] = p
+                perform(e.onStops(Ride.route(), Ride.uid.value, myFix(), mine = Ride.now() - Ride.routeChangedAt < 3_000))
+            }
+        }
+        s.launch {
+            Ride.visits.collect { perform(e.onVisits(Ride.route(), Ride.riders.value, Ride.uid.value, Ride.now())) }
+        }
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch { Ride.intercomHalt.collect { checkIntercom() } }
         s.launch {
@@ -238,7 +254,9 @@ class RideService : Service() {
         }
         s.launch {
             while (isActive) {
-                perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now()))
+                val route = Ride.route()
+                perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now(), route.places))
+                updatePrompt(route)
                 sosFallback?.let { f ->
                     for (h in f.due(Ride.halts.value, Ride.acks.value, Ride.uid.value, Ride.now())) textSos(h)
                     for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)
@@ -277,6 +295,8 @@ class RideService : Service() {
         engine = null
         bubble?.hide()
         bubble = null
+        stopWatch = StopWatch()
+        promptUntil = 0
         stopCrashDetection()
         endCrashCountdown()
         endHaltCountdown()
@@ -302,11 +322,11 @@ class RideService : Service() {
             when (action) {
                 is AlertAction.Alarm -> {
                     a.alarm(action.spoken, action.urgent)
-                    a.notify(action.title, action.text)
+                    a.notify(action.title, action.text, lasting = true)
                 }
                 is AlertAction.Chime -> {
                     a.chime(action.spoken)
-                    a.notify(action.title, action.text)
+                    if (action.notify) a.notify(action.title, action.text, lasting = false)
                 }
                 is AlertAction.Say -> if (action.vibrate) a.confirm(action.spoken) else a.say(action.spoken)
                 is AlertAction.Ack -> Ride.ack(action.haltId)
@@ -334,6 +354,7 @@ class RideService : Service() {
         recorder = r
         Ride.rideLog = files.log(r.startedAt).apply { if (group == null) group = Ride.groupCode.value }
         destinations.clear()
+        stopsSeen.clear()
     }
 
     private fun saveRecording() {
@@ -347,7 +368,9 @@ class RideService : Service() {
         val log = Ride.rideLog ?: return
         val end = System.currentTimeMillis()
         val halts = Ride.halts.value.count { !it.cancelled && it.ts in r.startedAt..end }
-        val (ride, trails) = PastRides.finish(r, log, end, halts, destinations, ::colorOf)
+        // The destination names the ride if they got there, else the last stop they got to.
+        val places = stopsSeen.values.sortedBy { it.order } + destinations
+        val (ride, trails) = PastRides.finish(r, log, end, halts, places, ::colorOf)
         val s = ride.part.summary
         Diag.log("ride: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}, ${trails.size} trail(s)")
         try {
@@ -362,6 +385,43 @@ class RideService : Service() {
     /** The colour a rider has on the map now. */
     private fun colorOf(uid: String): String =
         riderColor(if (uid == RideLog.ME) Ride.uid.value ?: uid else uid, Ride.riders.value.keys.sorted())
+
+    // --- the route ---
+
+    private fun checkRoute(loc: Location) {
+        val me = Ride.uid.value ?: return
+        if (Ride.visits.value == null) return // not known yet where they've been: it would count as arriving again
+        val still = anchor?.let { loc.time - it.time } ?: 0L
+        val event = stopWatch.onFix(
+            Ride.route(), me, loc.latitude, loc.longitude, if (loc.hasSpeed()) loc.speed else null, still,
+        ) ?: return
+        val now = Ride.now()
+        val p = event.place
+        when (event) {
+            is StopEvent.Reached -> {
+                event.leaving?.let { Ride.recordVisit(it, it.visits[me]?.copy(left = now)) }
+                for (s in event.skipped) Ride.recordVisit(s, Visit(left = now))
+                Ride.recordVisit(p, Visit(at = now))
+                alerts?.clearPassing()
+            }
+            is StopEvent.Left -> Ride.recordVisit(p, p.visits[me]?.copy(left = now))
+            is StopEvent.Passed -> Ride.recordVisit(p, Visit(left = now))
+        }
+        Diag.log("route: ${event.javaClass.simpleName.lowercase()} ${p.kind.key}")
+        val route = Ride.route()
+        engine?.let { perform(it.onStop(event, route, Ride.riders.value, me, myFix(), Ride.connected.value, now)) }
+        promptUntil = if (p.kind == PlaceKind.DEST) 0 else now + PROMPT_AFTER_LEAVING_MS
+        updatePrompt(route)
+    }
+
+    /** While they're at a stop, and for a few minutes after it. Not at the destination: there's nowhere to send them. */
+    private fun updatePrompt(route: Route) {
+        val me = Ride.uid.value ?: return
+        val now = Ride.now()
+        val at = route.at(me)
+        val show = if (at != null) at.kind != PlaceKind.DEST else now < promptUntil
+        alerts?.promptNext(if (show) NextPrompt.of(route, Ride.riders.value, me, Ride.connected.value, now) else null)
+    }
 
     // --- SOS by text ---
 
@@ -609,6 +669,7 @@ class RideService : Service() {
             if (a == null || a.distanceTo(loc) > Thresholds.STILL_RADIUS_M) anchor = loc
         }
         Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
+        if (loc.accuracy <= 50f) checkRoute(loc)
     }
 
     private fun batteryPercent(): Int? = getSystemService(BatteryManager::class.java)

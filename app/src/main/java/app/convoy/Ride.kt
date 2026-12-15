@@ -34,6 +34,8 @@ import kotlin.random.Random
  *   groups/{code}/meta                  {createdAt, createdBy}
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?}
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
+ *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
+ *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
  *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?, crash?}
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
  *                                       versions before 0.10.0 read every event as a halt)
@@ -68,6 +70,12 @@ object Ride {
     val dest: StateFlow<Place?> = _dest.asStateFlow()
     private val _regroup = MutableStateFlow<Place?>(null)
     val regroup: StateFlow<Place?> = _regroup.asStateFlow()
+    /** The stops on the way, in no particular order: [route] sorts them. */
+    private val _stops = MutableStateFlow<List<Place>>(emptyList())
+    val stops: StateFlow<List<Place>> = _stops.asStateFlow()
+    /** Who has been to the group's places, by [Route.key]; null until the server has said. */
+    private val _visits = MutableStateFlow<Map<String, Map<String, Visit>>?>(null)
+    val visits: StateFlow<Map<String, Map<String, Visit>>?> = _visits.asStateFlow()
     /** Recent halts, newest first. */
     private val _halts = MutableStateFlow<List<Halt>>(emptyList())
     val halts: StateFlow<List<Halt>> = _halts.asStateFlow()
@@ -114,23 +122,24 @@ object Ride {
     /** A location shared from another app (Google Maps, WhatsApp), as it came, until the ride screen deals with it. */
     val sharedPlace = MutableStateFlow<SharedText?>(null)
 
-    /** When everyone gets to the destination and the regroup point. */
+    /** The group's places in riding order, and who has been to them. */
+    fun route(): Route = Route.of(_dest.value, _regroup.value, _stops.value, _visits.value.orEmpty(), now())
+
+    /** When the rider last changed the route in Convoy themselves: they needn't be told about that. */
+    @Volatile var routeChangedAt = 0L
+        private set
+
+    /** When everyone gets to the group's places. */
     val etas = EtaBook { from, to ->
         Roads.times(from, to, prefs.twoWheeler, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
     }
 
-    /** Asks for the arrival times that are due: yours, and your friends' for the place whose times are being looked at. */
-    suspend fun updateEtas(everyoneTo: PlaceKind?) {
+    /** Asks for the arrival times that are due: yours, and your friends' for the place ([RoutePlace.id]) whose times are being looked at. */
+    suspend fun updateEtas(everyoneTo: String?) {
         val me = myLocation.value?.let { Spot(it.latitude, it.longitude) }
-        etas.update(
-            places = listOfNotNull(
-                _dest.value?.let { PlaceKind.DEST to Spot(it.lat, it.lng) },
-                _regroup.value?.let { PlaceKind.REGROUP to Spot(it.lat, it.lng) },
-            ).toMap(),
-            riders = { kind -> EtaText.travellers(_uid.value ?: "me", me, if (kind == everyoneTo) _riders.value.values else emptyList(), now()) },
-            mode = prefs.twoWheeler to MapChoice.effective.value,
-            now = now(),
-        )
+        val myId = _uid.value ?: "me"
+        val friends = EtaText.travellers(myId, null, _riders.value.values, now())
+        etas.update(Trips.of(route(), myId, me, friends, everyoneTo), mode = prefs.twoWheeler to MapChoice.effective.value, now = now())
     }
 
     /** Halt ids the service has already reacted to; outlives service restarts within the process. */
@@ -353,18 +362,74 @@ object Ride {
         groupRef()?.child("acks/$id/$me")?.setValue(ServerValue.TIMESTAMP)
     }
 
+    /** Sets the destination or regroup point, or adds a stop where it fits best. */
     fun setPlace(kind: PlaceKind, p: Place) {
         val me = _uid.value ?: return
-        groupRef()?.child(kind.key)?.setValue(
-            mapOf(
-                "lat" to p.lat, "lng" to p.lng, "label" to p.label,
-                "by" to me, "byName" to prefs.name, "ts" to ServerValue.TIMESTAMP,
-            )
+        val g = groupRef() ?: return
+        val fields = mapOf(
+            "lat" to p.lat, "lng" to p.lng, "label" to p.label.take(200),
+            "by" to me, "byName" to prefs.name, "ts" to ServerValue.TIMESTAMP,
         )
+        routeChangedAt = now()
+        if (kind == PlaceKind.STOP) {
+            val from = myLocation.value?.let { Spot(it.latitude, it.longitude) }
+            g.child(kind.key).push().setValue(fields + ("order" to route().orderFor(Spot(p.lat, p.lng), from)))
+        } else {
+            g.child(kind.key).setValue(fields)
+        }
     }
 
-    fun clearPlace(kind: PlaceKind) {
-        groupRef()?.child(kind.key)?.removeValue()
+    fun removePlace(p: RoutePlace) {
+        val g = groupRef() ?: return
+        routeChangedAt = now()
+        if (p.kind == PlaceKind.STOP) g.updateChildren(mapOf("stops/${p.id}" to null, "visits/${p.id}" to null))
+        else g.child(p.kind.key).removeValue()
+    }
+
+    /** Puts the stops in this order, for everyone. */
+    fun orderStops(ids: List<String>) {
+        val g = groupRef() ?: return
+        routeChangedAt = now()
+        g.updateChildren(ids.mapIndexed { i, id -> "stops/$id/order" to i + 1.0 }.toMap())
+    }
+
+    /** Leaves a place out of my own way, or with [skip] false puts it back. The others' stays as it is. */
+    fun skipPlace(p: RoutePlace, skip: Boolean) {
+        routeChangedAt = now()
+        recordVisit(p, if (skip) Visit(left = now()) else null)
+    }
+
+    /** I got to one of the group's places, or left it. */
+    fun recordVisit(p: RoutePlace, visit: Visit?) {
+        val me = _uid.value ?: return
+        val key = Route.key(p.kind, p.place)
+        // Right away: the database tells its listeners about it a moment later, and [route] is needed now.
+        _visits.value?.let { all ->
+            val here = all[key].orEmpty() - me
+            _visits.value = all + (key to if (visit == null) here else here + (me to visit))
+        }
+        val fields = visit?.let { v -> listOfNotNull(v.at?.let { "at" to it }, v.left?.let { "left" to it }).toMap() }
+        groupRef()?.child("visits/$key/$me")?.setValue(fields)
+    }
+
+    /** Stops the group was at long ago needn't stay: the ride is under past rides. */
+    private fun tidyRoute() {
+        val g = groupRef() ?: return
+        val gone = Route.old(_visits.value ?: return, now()).flatMap { key ->
+            when {
+                key.startsWith(PlaceKind.DEST.key) -> listOf("visits/$key")
+                // A place mustn't lose its visits and stay: it would look as if nobody had been there.
+                key.startsWith(PlaceKind.REGROUP.key) -> when (_regroup.value?.let { Route.key(PlaceKind.REGROUP, it) }) {
+                    null -> emptyList() // none, or not heard yet
+                    key -> listOf("visits/$key", PlaceKind.REGROUP.key)
+                    else -> listOf("visits/$key")
+                }
+                else -> listOf("visits/$key", "stops/$key")
+            }
+        }
+        if (gone.isEmpty()) return
+        g.updateChildren(gone.associateWith { null })
+        Log.i(TAG, "tidied the route: ${gone.size} old entries")
     }
 
     // --- internals ---
@@ -395,6 +460,14 @@ object Ride {
         }
         watch(g.child("dest")) { _dest.value = parsePlace(it) }
         watch(g.child("regroup")) { _regroup.value = parsePlace(it) }
+        watch(g.child("stops")) { s -> _stops.value = s.children.mapNotNull(::parsePlace) }
+        watch(g.child("visits")) { s ->
+            val first = _visits.value == null
+            _visits.value = s.children.associate { place ->
+                (place.key ?: "") to place.children.associate { (it.key ?: "") to Visit(it.num("at")?.toLong(), it.num("left")?.toLong()) }
+            }
+            if (first) tidyRoute()
+        }
         watch(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s ->
             _halts.value = s.children.mapNotNull(::parseHalt).sortedByDescending { it.ts }
         }
@@ -421,6 +494,8 @@ object Ride {
         _trails.value = emptyMap()
         _dest.value = null
         _regroup.value = null
+        _stops.value = emptyList()
+        _visits.value = null
         _halts.value = emptyList()
         _calls.value = emptyList()
         _acks.value = emptyMap()
@@ -464,7 +539,10 @@ object Ride {
     private fun parsePlace(s: DataSnapshot): Place? {
         val lat = s.num("lat")?.toDouble() ?: return null
         val lng = s.num("lng")?.toDouble() ?: return null
-        return Place(lat, lng, s.str("label") ?: "Pin", s.str("by"), s.str("byName"), s.num("ts")?.toLong() ?: 0L)
+        return Place(
+            lat, lng, s.str("label") ?: "Pin", s.str("by"), s.str("byName"), s.num("ts")?.toLong() ?: 0L,
+            id = s.key.orEmpty(), order = s.num("order")?.toDouble() ?: 0.0,
+        )
     }
 
     private fun parseHalt(s: DataSnapshot): Halt? {

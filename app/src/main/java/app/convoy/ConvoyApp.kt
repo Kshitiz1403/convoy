@@ -56,6 +56,8 @@ object Notifs {
     const val RIDE_ID = 1
     /** One invite at a time: a newer one replaces it. */
     const val INVITE_ID = 2
+    /** The next place on the route, with Go. */
+    const val NEXT_ID = 3
 
     /** "Kshitiz started a ride · Join". Join opens Convoy and starts your ride. */
     fun showInvite(context: Context, invite: Invite) {

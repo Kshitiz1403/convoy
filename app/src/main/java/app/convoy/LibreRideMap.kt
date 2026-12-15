@@ -224,7 +224,7 @@ private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.f
     map { p ->
         Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
             addStringProperty("id", p.id)
-            addStringProperty("label", p.label)
+            addStringProperty("label", if (p.number != null) "${p.number}. ${p.label}" else p.label) // places are plain dots here
             addStringProperty("color", p.color)
             addNumberProperty("opacity", p.opacity)
             addNumberProperty("radius", if (p.isMe) 11.0 else 9.0)

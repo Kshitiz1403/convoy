@@ -19,7 +19,7 @@ import kotlin.math.tan
 
 /** Something drawn on the map: a rider, the destination, the regroup point, or a halt. */
 data class MapPoint(
-    /** Stable identity (rider uid, "dest", "regroup", "halt-<id>"). */
+    /** Stable identity (rider uid, [RoutePlace.id], "halt-<id>"). */
     val id: String,
     val lat: Double,
     val lng: Double,
@@ -31,6 +31,8 @@ data class MapPoint(
     @param:DrawableRes val icon: Int? = null,
     /** Degrees clockwise; used for my heading arrow. */
     val rotation: Float = 0f,
+    /** Which stop it is, drawn inside its marker. */
+    val number: Int? = null,
 )
 
 /** A rider's path, drawn under the markers in their colour. Later ones in a list are drawn over earlier ones. */

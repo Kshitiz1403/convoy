@@ -28,7 +28,9 @@ internal open class NoActions : RideActions {
     override fun call(kind: RoadCall) {}
     override fun cancelHalt(id: String) {}
     override fun setPlace(kind: PlaceKind, place: Place) {}
-    override fun clearPlace(kind: PlaceKind) {}
+    override fun removePlace(place: RoutePlace) {}
+    override fun orderStops(ids: List<String>) {}
+    override fun skipPlace(place: RoutePlace, skip: Boolean) {}
     override fun navigate(lat: Double, lng: Double) {}
     override fun shareCode() {}
     override fun leaveGroup() {}
@@ -37,7 +39,7 @@ internal open class NoActions : RideActions {
     override fun setBubble(on: Boolean) {}
     override fun setShowTrails(on: Boolean) {}
     override fun setArrivalTimes(on: Boolean) {}
-    override fun watchArrivals(kind: PlaceKind?) {}
+    override fun watchArrivals(id: String?) {}
     override fun openRide(id: String?) {}
     override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))
     override fun renameRide(id: String, name: String) {}
@@ -137,19 +139,45 @@ internal object Fake {
         mapProvider = MapProvider.GOOGLE, googleFailed = false, now = NOW,
     )
 
-    /** Everyone's way to the places above: Lonavala by road, the pump just ahead. */
-    val arrivals = mapOf(
-        PlaceKind.DEST to Arrivals(
-            mapOf(
-                "asha" to Eta(Spot(18.500, 73.800), Spot(dest.lat, dest.lng), RoadTrip(4_620, 58_400.0), NOW),
-                "ravi" to Eta(Spot(18.490, 73.800), Spot(dest.lat, dest.lng), RoadTrip(4_890, 59_700.0), NOW),
-                "meera" to Eta(Spot(18.512, 73.802), Spot(dest.lat, dest.lng), RoadTrip(4_380, 56_900.0), NOW),
-            )
-        ),
-        PlaceKind.REGROUP to Arrivals(
-            mapOf("asha" to Eta(Spot(18.500, 73.800), Spot(regroup.lat, regroup.lng), RoadTrip(540, 4_700.0), NOW))
-        ),
+    private fun spot(p: Place) = Spot(p.lat, p.lng)
+    private fun spot(uid: String) = riders.getValue(uid).let { Spot(it.lat!!, it.lng!!) }
+    private fun trips(to: Place, vararg trips: Pair<String, RoadTrip>) =
+        Arrivals(trips.associate { (uid, trip) -> uid to Eta(spot(uid), spot(to), trip, NOW) })
+
+    /** Everyone's way to the places above: the pump just ahead, and on to Lonavala. */
+    val times = Times(
+        to = mapOf("regroup" to trips(regroup, "asha" to RoadTrip(540, 4_700.0), "ravi" to RoadTrip(810, 6_000.0), "meera" to RoadTrip(300, 3_200.0))),
+        legs = mapOf(Leg(spot(regroup), spot(dest)) to RoadTrip(4_080, 53_700.0)),
     )
+
+    // Three stops on the way to Lonavala.
+    val breakfast = Place(18.5306, 73.7690, "Cafe Goodluck", by = "asha", byName = "Asha", ts = NOW - 3_600_000, id = "s1", order = 1.0)
+    val fuel = Place(18.6400, 73.6200, "Shell, Somatane Phata", by = "ravi", byName = "Ravi", ts = NOW - 3_500_000, id = "s2", order = 2.0)
+    val view = Place(18.7050, 73.5000, "Karla Caves viewpoint", by = "asha", byName = "Asha", ts = NOW - 3_400_000, id = "s3", order = 3.0)
+    val stops = listOf(breakfast, fuel, view)
+    private val stopLegs = mapOf(
+        Leg(spot(breakfast), spot(fuel)) to RoadTrip(1_920, 22_800.0),
+        Leg(spot(fuel), spot(view)) to RoadTrip(1_260, 17_400.0),
+        Leg(spot(view), spot(dest)) to RoadTrip(900, 11_900.0),
+    )
+
+    /** On the way to breakfast. */
+    val onTheWay by lazy {
+        riding.copy(
+            regroup = null, stops = stops,
+            times = Times(mapOf("s1" to trips(breakfast, "asha" to RoadTrip(720, 5_900.0), "ravi" to RoadTrip(960, 7_200.0), "meera" to RoadTrip(480, 4_100.0))), stopLegs),
+        )
+    }
+
+    /** At breakfast with Meera. Ravi is still on his way. */
+    val atBreakfast by lazy {
+        onTheWay.copy(
+            me = me.copy(lat = breakfast.lat, lng = breakfast.lng, speed = 0f),
+            visits = mapOf("s1" to mapOf("asha" to Visit(NOW - 12 * 60_000L), "meera" to Visit(NOW - 14 * 60_000L))),
+            riders = riders + ("meera" to riders.getValue("meera").copy(lat = breakfast.lat, lng = breakfast.lng, stillSince = NOW - 14 * 60_000L)),
+            times = Times(mapOf("s2" to Arrivals(mapOf("asha" to Eta(spot(breakfast), spot(fuel), RoadTrip(1_920, 22_800.0), NOW)))), stopLegs),
+        )
+    }
 
     val notRiding = riding.copy(
         rideActive = false, dest = null, regroup = null,

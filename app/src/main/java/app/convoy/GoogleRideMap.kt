@@ -188,18 +188,18 @@ private suspend fun CameraPositionState.animateSafely(update: CameraUpdate) {
 @Composable
 @GoogleMapComposable
 private fun PointMarker(p: MapPoint, onClick: () -> Unit) {
-    val size = if (p.isMe || p.icon != null) BADGE else DOT
+    val size = if (p.isMe || p.icon != null || p.number != null) BADGE else DOT
     val showLabel = !p.isMe
     val total = if (showLabel) size + LABEL_GAP + LABEL_HEIGHT else size
     val heading = (p.rotation / 15f).roundToInt() // re-render in 15° steps, not on every jitter
     MarkerComposable(
-        p.label, p.color, p.isMe, p.icon ?: 0, heading, // re-render the marker image when these change
+        p.label, p.color, p.isMe, p.icon ?: 0, p.number ?: 0, heading, // re-render the marker image when these change
         state = rememberUpdatedMarkerState(LatLng(p.lat, p.lng)),
         alpha = p.opacity.toFloat(),
         anchor = Offset(0.5f, (size / 2) / total),
         zIndex = when {
             p.isMe -> 3f
-            p.icon != null -> 2f
+            p.icon != null || p.number != null -> 2f
             else -> 1f
         },
         onClick = { onClick(); true }, // true: no info window (the label is always visible)
@@ -218,7 +218,10 @@ private fun PointMarker(p: MapPoint, onClick: () -> Unit) {
                         modifier = Modifier.size(size * 0.55f).rotate(if (p.isMe) heading * 15f else 0f),
                     )
                 } else {
-                    Text(p.label.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        p.number?.toString() ?: p.label.take(1).uppercase(),
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (p.number != null) 17.sp else 14.sp,
+                    )
                 }
             }
             if (showLabel) {

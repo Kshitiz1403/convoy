@@ -109,7 +109,7 @@ class ScreenshotTest {
         )
     }
     @Test fun pinDialog() = ride("10_pin_dialog", dialog = RideDialog.Pin(Place(18.75, 73.41, "Highway Food Court, Lonavala")))
-    @Test fun placeMenu() = ride("11_place_menu", dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest))
+    @Test fun placeMenu() = ride("11_place_menu", dialog = RideDialog.PlaceMenu("dest"))
     @Test fun endRide() = ride("12_end_ride", dialog = RideDialog.EndRide)
 
     @Test fun updateAvailable() = ride("13_update_available", Fake.notRiding.copy(update = UpdateState.Available(Fake.release)))
@@ -170,23 +170,40 @@ class ScreenshotTest {
     @Test fun loudHaltsOff() = ride("08g_settings_loud_halts_off", page = RidePage.SETTINGS, settings = Fake.settings.copy(loudHalts = false))
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun loudHaltsOn() = ride("08g_settings_loud_halts_on_dark", dark = true, page = RidePage.SETTINGS)
-    @Test fun arrivalTimes() = ride("21_arrival_times", Fake.riding.copy(arrivals = Fake.arrivals))
-    @Test fun arrivalTimesDark() = ride("21_arrival_times_dark", Fake.riding.copy(arrivals = Fake.arrivals), dark = true)
+    @Test fun arrivalTimes() = ride("21_arrival_times", Fake.riding.copy(times = Fake.times))
+    @Test fun arrivalTimesDark() = ride("21_arrival_times_dark", Fake.riding.copy(times = Fake.times), dark = true)
     @Test fun arrivalTimesEveryone() = ride(
         "21b_arrivals",
-        Fake.riding.copy(arrivals = Fake.arrivals, riders = Fake.riders + Fake.extraRiders),
-        dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest),
+        Fake.riding.copy(times = Fake.times, riders = Fake.riders + Fake.extraRiders),
+        dialog = RideDialog.PlaceMenu("dest"),
     )
     @Test fun arrivalTimesRough() = ride(
         "21c_arrivals_rough_dark",
         Fake.riding.copy(
-            arrivals = Fake.arrivals.mapValues { (_, a) -> Arrivals(a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) },
+            times = Fake.times.copy(to = Fake.times.to.mapValues { (_, a) -> Arrivals(a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }),
         ),
         dark = true,
-        dialog = RideDialog.PlaceMenu(PlaceKind.DEST, Fake.dest),
+        dialog = RideDialog.PlaceMenu("dest"),
     )
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun arrivalTimesSetting() = ride("21d_settings_arrival_times", page = RidePage.SETTINGS)
+    @Test fun stopsOnTheWay() = ride("22_stops_on_the_way", Fake.onTheWay)
+    @Test fun stopsOnTheWayDark() = ride("22_stops_on_the_way_dark", Fake.onTheWay, dark = true)
+    @Test fun stopsAtAStop() = ride("22b_stops_at_a_stop", Fake.atBreakfast)
+    @Test fun stopsRoute() = ride("22c_stops_route", Fake.onTheWay, page = RidePage.ROUTE)
+    @Test fun stopsRouteAtAStop() = ride(
+        "22d_stops_route_at_a_stop_dark",
+        Fake.atBreakfast.copy(
+            regroup = Fake.regroup.copy(ts = Fake.NOW - 3_000_000),
+            visits = Fake.atBreakfast.visits +
+                (Route.key(PlaceKind.REGROUP, Fake.regroup) to mapOf("asha" to Visit(Fake.NOW - 2_700_000, Fake.NOW - 2_100_000))),
+        ),
+        dark = true, page = RidePage.ROUTE,
+    )
+    @Test fun stopsMenu() = ride("22e_stops_menu", Fake.atBreakfast, dialog = RideDialog.PlaceMenu("s1"))
+    @Test fun stopsMenuAhead() = ride("22f_stops_menu_ahead", Fake.onTheWay, dialog = RideDialog.PlaceMenu("s1"))
+    @Test fun stopsPlanning() = ride("22g_stops_planning", Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders, times = Times()))
+    @Test fun pinDialogFirst() = ride("10b_pin_dialog_no_destination", Fake.notRiding, dialog = RideDialog.Pin(Place(18.75, 73.41, "Lonavala")))
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

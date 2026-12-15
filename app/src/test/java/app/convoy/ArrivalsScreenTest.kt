@@ -26,7 +26,7 @@ class ArrivalsScreenTest {
     private val did = mutableListOf<String>()
     private val actions = object : NoActions() {
         override fun setArrivalTimes(on: Boolean) { did += "times $on" }
-        override fun watchArrivals(kind: PlaceKind?) { did += "watch $kind" }
+        override fun watchArrivals(id: String?) { did += "watch $id" }
     }
 
     private fun show(state: RideUiState, settings: SettingsUiState = Fake.settings, page: RidePage = RidePage.MAP) {
@@ -35,7 +35,7 @@ class ArrivalsScreenTest {
         compose.mainClock.advanceTimeBy(500)
     }
 
-    private val ridingWithTimes = Fake.riding.copy(arrivals = Fake.arrivals)
+    private val ridingWithTimes = Fake.riding.copy(times = Fake.times)
 
     @Test fun `my time and road distance in the destination's row`() {
         show(ridingWithTimes)
@@ -56,15 +56,15 @@ class ArrivalsScreenTest {
         compose.mainClock.advanceTimeBy(500)
         for (text in listOf("1 h 17 min · 58 km", "1 h 22 min · 60 km", "1 h 13 min · 57 km")) compose.onNodeWithText(text).assertExists()
         compose.onNodeWithText("with traffic", substring = true).assertExists()
-        assertEquals(listOf("watch DEST"), did)
+        assertEquals(listOf("watch dest"), did)
         compose.onNodeWithTag("place_show").performClick()
         compose.mainClock.advanceTimeBy(500)
-        assertEquals(listOf("watch DEST", "watch null"), did)
+        assertEquals(listOf("watch dest", "watch null"), did)
     }
 
     @Test fun `rough times say so and credit OpenStreetMap`() {
-        val rough = Fake.arrivals.mapValues { (_, a) -> a.copy(etas = a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }
-        show(Fake.riding.copy(arrivals = rough))
+        val rough = Fake.times.to.mapValues { (_, a) -> a.copy(etas = a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }
+        show(Fake.riding.copy(times = Fake.times.copy(to = rough)))
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("about 1 h 15 min", substring = true)
         compose.onNodeWithText("Lonavala").performClick()
         compose.mainClock.advanceTimeBy(500)
@@ -77,7 +77,7 @@ class ArrivalsScreenTest {
         compose.onNodeWithText("Lonavala").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("arrivals").assertDoesNotExist()
-        assertFalse("watch DEST" in did)
+        assertFalse("watch dest" in did)
     }
 
     @Test fun `on until the rider turns it off`() {

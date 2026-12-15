@@ -8,6 +8,8 @@ A small Android app for riding in a group of 2–3 friends:
 - **Live locations** of everyone on a map, with speed, distance, "stopped 4 min", "no signal" and battery.
 - **Shared destination and regroup point**: one person sets it, everyone gets an alert and a
   **Go** button that opens Google Maps navigation (two-wheeler mode).
+- **Stops on the way**: plan them before you leave or add them as you ride. Convoy says who's still missing at
+  each one and leads you on to the next.
 - **Arrival times**: how long you still need, and when each friend gets there.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
@@ -84,8 +86,9 @@ type-ahead requests and 10,000 picked places a month
 ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing)); a handful of riders won't get
 near that. Convoy only fetches a picked place's coordinates (the cheapest tier), never its details. Naming
 a dropped pin (Geocoding) is free up to 10,000 a month too. Arrival times (Routes) are billed per rider asked
-about. Two-wheeler times are the dearest tier: free up to 7,000 a month if Google bills you in India
-([pricing](https://developers.google.com/maps/billing-and-pricing/pricing-india)), but only 1,000 elsewhere.
+about, and per stretch between two stops. Two-wheeler times are the dearest tier: free up to 7,000 a month if
+Google bills you in India ([pricing](https://developers.google.com/maps/billing-and-pricing/pricing-india)), but
+only 1,000 elsewhere.
 
 **The key is inside the APK**, so anyone with the APK can extract it. The restrictions below limit what a
 copied key can do, and the daily caps in step 5 limit what it can cost.
@@ -177,19 +180,40 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
+- **Stops on the way**: pick a place the same way and tap **Add as a stop** (up to 9). Convoy puts it where it adds the
+  least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the
+  order, for everyone, and **Add a stop** adds more.
+  - **Go** always leads to your next stop. Further on, tap a place and then **Navigate**.
+  - **When you get there** (within 150 m and slow, or parked within 300 m for a minute), Convoy says "*You've reached
+    Cafe Goodluck. Waiting for Ravi. 4.0 kilometers away.*" and friends hear "*Asha reached Cafe Goodluck.*". The last
+    one in makes it "*Everyone's here.*"
+  - **While you're there**, the next stop is ready with its **Go** button, in Convoy (tap the floating bubble to get
+    there) and in a notification. Tap it when you set off.
+  - **When you've gone 500 m**, Convoy says "*Next stop: Tiger Point.*", and whether anyone hadn't got to the last one yet.
+  - **Everyone moves on by themselves.** A friend who's behind keeps the stop as their next one until they've been there.
+    Riding past without stopping moves you on too, and so does stopping at a later one (that takes two minutes to
+    count, so that a red light there on the way out doesn't).
+  - Not going to one? Tap it, then **Skip it, just for me**. **Remove for everyone** takes it off the route. If your next
+    stop changes because of someone else, Convoy tells you, as your directions still lead to the old one.
+  - A friend waiting at a stop isn't reported as "stopped for 3 minutes". The destination and the regroup point work the
+    same way, except that the destination stays until someone removes it.
+  - Two hours after the group has left a stop, it's off everyone's way; after 12 it's removed. Stops nobody got to stay
+    for another day. A regroup point only counts for 12 hours.
+  - Friends need 0.21.0 to see the stops. Older versions still show the destination and regroup point.
 - **From Google Maps or WhatsApp**: in Google Maps, open a place (or a dropped pin, or a route) and tap **Share →
-  Convoy**. Convoy finds the exact spot and offers **Set as destination** or **Regroup here**, so one person sharing it
-  sets it for everyone. Tapping a location in WhatsApp, or any `geo:` link, can open Convoy too, when the app asks
-  which map to use; if it goes straight to Google Maps, share it on from there. A Google Maps link can also be pasted
-  into Convoy's search box.
+  Convoy**. Convoy finds the exact spot and offers **Set as destination**, **Add as a stop** or **Regroup here**, so one
+  person sharing it sets it for everyone. Tapping a location in WhatsApp, or any `geo:` link, can open Convoy too, when
+  the app asks which map to use; if it goes straight to Google Maps, share it on from there. A Google Maps link can also
+  be pasted into Convoy's search box.
   - Tapping a Google Maps link always opens Google Maps: Android gives those links to Google's own apps, even if you
     switch them on for Convoy in Android's settings.
-- **Arrival times**: the destination and the regroup point show how long you still need, when you get there and how
-  far it is by road ("*1 h 33 min · 10:19 PM · 64 km*"). Tap one to see when **everyone** gets there, first to arrive
+- **Arrival times**: the group's places show how long you still need, when you get there and how far it is by road
+  ("*1 h 33 min · 10:19 PM · 64 km*"), by way of the stops you still have before them. Time spent at stops isn't
+  counted. Tap one to see when **everyone** gets there, first to arrive
   first. The times are Google's, for two-wheelers and with traffic. If someone stops, their arrival moves later.
   - Convoy asks Google again every 5 to 15 minutes, for you while Convoy is on screen and for your friends only while
-    you have that list open. If Google can't say, you get a rough time without traffic, marked "*about*". On 14 test
-    trips most of those were within 25%, but some were well off.
+    you have that list open, plus once an hour for the way from each stop to the next. If Google can't say, you get a
+    rough time without traffic, marked "*about*". On 14 test trips most of those were within 25%, but some were well off.
   - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Turn it off in
     ⚙️ → Map → **Arrival times** and nothing is sent.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
@@ -239,8 +263,8 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   ones you weren't on:
   - On the same road, the trails lie side by side as a ribbon. Tap a name to pick out one rider and see their
     numbers.
-  - A ride is named after the destination if someone got there, or after the day ("*Sunday morning ride*"). The
-    pencil renames it for everyone.
+  - A ride is named after the destination if someone got there, else after the last stop they got to, else after the
+    day ("*Sunday morning ride*"). The pencil renames it for everyone.
   - **Rides under 500 m aren't saved**, however long they ran.
   - **They're saved on the server for the whole group.** When you end a ride, your phone sends your own part:
     your numbers and your full trail, from your own GPS. Everyone's parts make up the ride, so a dead zone

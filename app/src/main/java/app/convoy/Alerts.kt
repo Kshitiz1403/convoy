@@ -184,7 +184,18 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
         say(spoken)
     }
 
-    fun notify(title: String, text: String) {
+    /** Alerts about the road and who's where: out of date once you've stopped. */
+    private val passing = mutableListOf<Int>()
+
+    /** Makes room for where to next: Android 16 bundles whatever else of Convoy's is there with it. */
+    fun clearPassing() {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        passing.forEach(nm::cancel)
+        passing.clear()
+    }
+
+    /** [lasting]: somebody needs something, so it isn't cleared by [clearPassing]. */
+    fun notify(title: String, text: String, lasting: Boolean) {
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -199,14 +210,54 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
             .setTimeoutAfter(Thresholds.HALT_VISIBLE_MS)
             .build()
         try {
+            if (!lasting) passing += notificationId
             ctx.getSystemService(NotificationManager::class.java).notify(notificationId++, n)
         } catch (_: SecurityException) {
             // Notifications not allowed; sound and speech still work.
         }
     }
 
+    private var prompt: NextPrompt? = null
+
+    /**
+     * Where to next, with a Go button that opens the directions: stays until it's answered, the rider swipes it
+     * away, or there's nothing to say ([p] null). Posted again only when it says something new.
+     */
+    fun promptNext(p: NextPrompt?) {
+        if (p == prompt) return
+        prompt = p
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (p == null) {
+            nm.cancel(Notifs.NEXT_ID)
+            return
+        }
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val go = PendingIntent.getActivity(ctx, 12, Nav.intent(ctx, p.go.place.lat, p.go.place.lng).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        val n = NotificationCompat.Builder(ctx, Notifs.CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_convoy)
+            .setContentTitle(p.title)
+            .setContentText(p.text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setOnlyAlertOnce(true)
+            // Android bundles an app's notifications, which would hide Go; before Android 16 not the ongoing ones.
+            // Swiping still removes it.
+            .setOngoing(true)
+            .setGroup("next")
+            .setContentIntent(open)
+            .addAction(R.drawable.ic_navigation, "Go", go)
+            .build()
+        try {
+            nm.notify(Notifs.NEXT_ID, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: Convoy itself shows the same.
+        }
+    }
+
     fun shutdown() {
         closed = true
+        promptNext(null)
         handler.removeCallbacksAndMessages(null)
         tts.stop()
         tts.shutdown()
