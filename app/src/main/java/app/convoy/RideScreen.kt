@@ -134,6 +134,12 @@ data class RideUiState(
     val versionsShown: String? = null,
     /** Tapped Join on an invite: start the ride as if they had tapped Start (then cleared with [RideActions.joinHandled]). */
     val joinRequested: Boolean = false,
+    /** A ride has just started, and the rider wants to be asked for the odometer. */
+    val askOdometer: Boolean = false,
+    /** What the odometer should say now, as far as Convoy knows. */
+    val odometerNow: Int? = null,
+    /** The ride that just ended, by its id. */
+    val endedRide: String? = null,
 )
 
 /** What the settings page shows. */
@@ -155,6 +161,8 @@ data class SettingsUiState(
 
     /** Minutes on the road after which Convoy reminds me to take a break; 0: it doesn't. */
     val breakEveryMin: Int = BreakText.DEFAULT_MIN,
+    /** Ask for the odometer at the start and end of each ride. */
+    val odometer: Boolean = false,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -216,6 +224,12 @@ interface RideActions {
     fun renameRide(id: String, name: String)
     /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
+    /** Asking for the odometer at the start and end of each ride, on or off. */
+    fun setOdometer(on: Boolean)
+    /** What the odometer says at the start of this ride; null: they'd rather not say. */
+    fun noteOdometer(km: Int?)
+    /** What it said before and after one of my past rides. */
+    fun setRideOdometer(rideId: String, start: Int?, end: Int?)
     fun setCrashDetection(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
@@ -279,6 +293,8 @@ sealed interface RideDialog {
     data class Rider(val uid: String) : RideDialog
     /** Before a ride: not everyone has the same Convoy. */
     data object Versions : RideDialog
+    /** A ride has just started: what does the odometer say? */
+    data object Odometer : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -286,7 +302,8 @@ private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
 private val RideDialog?.isCard: Boolean
-    get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions
+    get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
+        this is RideDialog.Odometer
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -360,6 +377,10 @@ fun RideScreen(code: String) {
         mutableStateOf(Ride.prefs.versionsShown.takeIf { System.currentTimeMillis() - Ride.prefs.versionsShownAt < VERSIONS_AGAIN_MS })
     }
     val joinRequested by Ride.joinRequested.collectAsStateWithLifecycle()
+    var odometerOn by remember { mutableStateOf(Ride.prefs.odometerOn) }
+    val askOdometer by Ride.askOdometer.collectAsStateWithLifecycle()
+    val endedRide by PastRides.ended.collectAsStateWithLifecycle()
+    val odometerNow = remember(askOdometer, endedRide, rideActive) { Ride.prefs.odometer?.expectedKm(Ride.prefs.riddenM) }
     val times by Ride.etas.times.collectAsStateWithLifecycle()
     val arrivalsWatched = remember { MutableStateFlow<String?>(null) }
     LaunchedEffect(arrivalTimes) {
@@ -518,7 +539,28 @@ fun RideScreen(code: String) {
                 Ride.prefs.arrivalTimes = on
             }
             override fun watchArrivals(id: String?) { arrivalsWatched.value = id }
-            override fun openRide(id: String?) { PastRides.open.value = id }
+            override fun openRide(id: String?) {
+                PastRides.ended.value = null
+                PastRides.open.value = id
+            }
+            override fun setOdometer(on: Boolean) {
+                odometerOn = on
+                Ride.prefs.odometerOn = on
+            }
+            override fun noteOdometer(km: Int?) {
+                if (km != null) Ride.noteOdometer(km) else Ride.askOdometer.value = false
+            }
+            override fun setRideOdometer(rideId: String, start: Int?, end: Int?) {
+                val mine = PastRides.rides.value.orEmpty().filter { it.me?.uid == Ride.uid.value }
+                val ride = mine.firstOrNull { it.has(rideId) } ?: return
+                // The latest ride's also tells what the odometer says now.
+                if (!Ride.rideActive.value && ride == mine.first()) {
+                    val ridden = Ride.prefs.riddenM
+                    if (end != null) Ride.prefs.odometer = Odometer(end, ridden)
+                    else if (start != null) Ride.prefs.odometer = Odometer(start, (ridden - (ride.me?.summary?.distanceM ?: 0.0)).coerceAtLeast(0.0))
+                }
+                PastRides.setOdometer(rideId, start, end)
+            }
             override fun rideTrails(id: String) = PastRides.trails(id) { riderColor(it, Ride.riders.value.keys.sorted()) }
             override fun renameRide(id: String, name: String) = PastRides.rename(id, name)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
@@ -618,6 +660,7 @@ fun RideScreen(code: String) {
             haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, shared = sharedPlace, times = times,
             stops = stops, visits = visits.orEmpty(),
             myVersion = BuildConfig.VERSION_NAME, myName = Ride.prefs.name, versionsShown = versionsShown, joinRequested = joinRequested,
+            askOdometer = askOdometer, odometerNow = odometerNow, endedRide = endedRide,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -625,7 +668,7 @@ fun RideScreen(code: String) {
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
-            breakEveryMin = breakEveryMin,
+            breakEveryMin = breakEveryMin, odometer = odometerOn,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
@@ -782,6 +825,8 @@ fun RideContent(
         actions.joinHandled()
         if (!state.rideActive) startNow()
     }
+
+    LaunchedEffect(state.askOdometer) { if (state.askOdometer && dialog == null) dialog = RideDialog.Odometer }
 
     val myId = state.myId ?: "me"
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
@@ -995,6 +1040,7 @@ fun RideContent(
             is RideDialog.PlaceMenu -> d.takeIf { route.find(it.id) != null }
             is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
             RideDialog.Versions -> d.takeIf { versions != null }
+            RideDialog.Odometer -> d.takeIf { state.rideActive }
             else -> null
         }
         BottomCard(
@@ -1005,10 +1051,14 @@ fun RideContent(
                     is RideDialog.PlaceMenu -> route.find(d.id)?.label
                     is RideDialog.Rider -> state.riders[d.uid]?.name
                     RideDialog.Versions -> "Convoy versions"
+                    RideDialog.Odometer -> "Odometer"
                     else -> null
                 }.orEmpty()
             },
-            onDismiss = { if (it is RideDialog.Pin) pinDone() else dialog = null },
+            onDismiss = {
+                if (it is RideDialog.Pin) pinDone() else dialog = null
+                if (it is RideDialog.Odometer) actions.noteOdometer(null)
+            },
             onHeight = { cardPx = it },
         ) { d ->
             when (d) {
@@ -1054,6 +1104,11 @@ fun RideContent(
                         onClose = { dialog = null },
                     )
                 }
+                RideDialog.Odometer -> OdometerStartCard(
+                    guess = state.odometerNow,
+                    onSave = { dialog = null; actions.noteOdometer(it) },
+                    onSkip = { dialog = null; actions.noteOdometer(null) },
+                )
                 RideDialog.Versions -> versions?.let { v ->
                     VersionCard(
                         check = v,
@@ -1077,6 +1132,12 @@ fun RideContent(
             key(state.openRide) {
                 PastRideScreen(
                     ride, now, actions::rideTrails, map, state.mapProvider,
+                    myId = state.myId,
+                    askOdometer = settings.odometer && state.endedRide?.let(ride::has) == true,
+                    odometerNow = state.odometerNow,
+                    asking = settings.odometer,
+                    onAsking = actions::setOdometer,
+                    onOdometer = { start, end -> actions.setRideOdometer(ride.id, start, end) },
                     onRename = { actions.renameRide(ride.id, it) },
                     onShare = actions::shareRideImage,
                     onClose = { actions.openRide(null) },

@@ -220,6 +220,12 @@ class PastRidesTest {
             has(group, parts.getValue("$group/$partId").copy(title = RideTitle(text, clock + 1)))
         }
 
+        override suspend fun odometer(group: String, partId: String, start: Int?, end: Int?) {
+            calls += "odometer $start $end"
+            signal.await()
+            has(group, parts.getValue("$group/$partId").copy(odoStart = start, odoEnd = end))
+        }
+
         override suspend fun trail(group: String, partId: String): String? {
             calls += "trail $partId"
             if (!signal.isCompleted) throw IOException("offline")
@@ -310,6 +316,95 @@ class PastRidesTest {
         server.refuse = false
         open()
         until("saved") { !rides.single().waiting }
+    }
+
+    // --- odometer readings ---
+
+    private val reading get() = rides.first().me?.let { it.odoStart to it.odoEnd }
+    private fun onServer(id: String) = server.parts.getValue("K7QX2M/$id").let { it.odoStart to it.odoEnd }
+
+    @Test fun `a reading from the start goes along with the ride, the one after it follows`() {
+        open()
+        val mine = part("asha", "Asha").copy(saved = false, odoStart = 24_318)
+        PastRides.add(MyRide(mine, "K7QX2M"), emptyList())
+        until("saved") { !rides.single().waiting }
+        assertEquals(24_318 to null, onServer(mine.id))
+        PastRides.setOdometer(mine.id, 24_318, 24_330)
+        assertEquals("shown at once", 24_318 to 24_330, reading)
+        until("sent") { onServer(mine.id) == 24_318 to 24_330 }
+        open()
+        settle()
+        assertEquals(24_318 to 24_330, reading)
+        assertEquals("not sent again", listOf("save ${mine.id}", "odometer 24318 24330"), server.calls)
+    }
+
+    @Test fun `without signal a reading waits, also if Convoy is closed`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        server.signal(false)
+        PastRides.setOdometer(id, 100, 112)
+        settle()
+        assertEquals(100 to 112, reading)
+        assertFalse("the ride itself isn't waiting", rides.single().waiting)
+        open()
+        assertEquals(100 to 112, reading)
+        server.signal(true)
+        until("sent") { onServer(id) == 100 to 112 }
+    }
+
+    @Test fun `changed again while it's being sent, the last one counts`() {
+        open()
+        server.signal(false)
+        val id = ended()
+        settle()
+        PastRides.setOdometer(id, 100, 111) // the ride itself is on its way without it
+        server.signal(true)
+        until("after the ride") { onServer(id) == 100 to 111 }
+        server.signal(false)
+        PastRides.setOdometer(id, 100, 112)
+        settle()
+        PastRides.setOdometer(id, 100, 113)
+        server.signal(true)
+        until("the last one") { onServer(id) == 100 to 113 }
+        assertEquals(100 to 113, reading)
+    }
+
+    @Test fun `a reading can be taken away, and a friend's name for the ride stays`() {
+        open()
+        val id = ended()
+        until("saved") { !rides.single().waiting }
+        PastRides.setOdometer(id, 100, 112)
+        until("sent") { onServer(id) == 100 to 112 }
+        server.has("K7QX2M", server.parts.getValue("K7QX2M/$id").copy(title = RideTitle("Ravi's name", server.clock + 5)))
+        until("renamed") { titles == listOf("Ravi's name") }
+        PastRides.setOdometer(id, null, null)
+        until("gone") { onServer(id) == null to null }
+        assertEquals(null to null, reading)
+        assertEquals(listOf("Ravi's name"), titles)
+    }
+
+    @Test fun `friends' readings come along, and only mine can be changed`() {
+        val ravis = part("ravi", "Ravi", t0 - 86_400_000).copy(odoStart = 7_000, odoEnd = 7_012)
+        server.has("K7QX2M", ravis)
+        open()
+        until("his ride") { rides.size == 1 }
+        assertEquals(7_000, rides.single().riders.single().odoStart)
+        PastRides.setOdometer(ravis.id, 1, 2)
+        settle()
+        assertEquals(7_000 to 7_012, onServer(ravis.id))
+    }
+
+    @Test fun `a ride in two parts - before the first, after the last`() {
+        open()
+        val one = part("asha", "Asha").copy(saved = false)
+        val two = part("asha", "Asha", t0 + 600_000).copy(saved = false)
+        PastRides.add(MyRide(one, "K7QX2M"), emptyList())
+        PastRides.add(MyRide(two, "K7QX2M"), emptyList())
+        until("one ride") { rides.size == 1 && !rides.single().waiting }
+        PastRides.setOdometer(two.id, 500, 524)
+        until("sent") { onServer(one.id) == 500 to null && onServer(two.id) == null to 524 }
+        assertEquals(500 to 524, reading)
     }
 
     @Test fun `a throwaway is neither kept nor sent`() {

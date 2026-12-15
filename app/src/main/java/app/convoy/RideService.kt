@@ -246,6 +246,12 @@ class RideService : Service() {
         s.launch {
             Ride.visits.collect { perform(e.onVisits(Ride.route(), Ride.riders.value, Ride.uid.value, Ride.now())) }
         }
+        s.launch {
+            Ride.odoStart.collect {
+                recorder?.odoStart = it
+                saveRecording()
+            }
+        }
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch { Ride.intercomHalt.collect { checkIntercom() } }
         s.launch {
@@ -307,6 +313,8 @@ class RideService : Service() {
         intercom = null
         recorder = null
         Ride.rideLog = null
+        Ride.odoStart.value = null
+        Ride.askOdometer.value = false
         outbox?.close()
         outbox = null
         sosFallback = null
@@ -355,6 +363,8 @@ class RideService : Service() {
         }
         val r = unfinished ?: RideRecorder(now)
         recorder = r
+        Ride.odoStart.value = r.odoStart
+        Ride.askOdometer.value = userStarted && unfinished == null && Ride.prefs.odometerOn
         Ride.rideLog = files.log(r.startedAt).apply { if (group == null) group = Ride.groupCode.value }
         destinations.clear()
         stopsSeen.clear()
@@ -377,8 +387,12 @@ class RideService : Service() {
         val s = ride.part.summary
         Diag.log("ride: ${RideText.distance(s.distanceM)} in ${RideText.duration(s.endedAt - s.startedAt)}, ${trails.size} trail(s)")
         try {
-            if (PastRides.add(ride, trails)) PastRides.open.value = ride.part.id
+            if (PastRides.add(ride, trails)) {
+                PastRides.ended.value = ride.part.id
+                PastRides.open.value = ride.part.id
+            }
             RideInProgress(filesDir).clear()
+            Ride.prefs.riddenM += r.distanceM
         } catch (e: Exception) {
             // Storage full, say. What was recorded so far stays, and is tried again later.
             Diag.error("couldn't keep the ride", e)

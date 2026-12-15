@@ -22,7 +22,9 @@ class ConvoyApp : Application() {
         Notifs.createChannels(this)
         AppVisibility.init()
         MapLibre.getInstance(this)
-        PastRides.init(filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }) // before [Ride], which starts it
+        PastRides.init( // before [Ride], which starts it
+            filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }, onRidden = { Ride.prefs.riddenM += it },
+        )
         Ride.init(this)
         MapChoice.init(Ride.prefs)
         ThemeChoice.init(Ride.prefs)

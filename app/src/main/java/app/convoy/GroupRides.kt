@@ -27,6 +27,9 @@ data class RidePart(
     val changedAt: Long = 0,
     /** False while it's only on this phone, waiting for signal. */
     val saved: Boolean = true,
+    /** What their bike's odometer said before and after, in km, if they noted it. */
+    val odoStart: Int? = null,
+    val odoEnd: Int? = null,
 ) {
     val id: String get() = id(summary.startedAt, uid)
 
@@ -46,6 +49,8 @@ data class RidePart(
         put("halts", summary.halts)
         if (summary.with.isNotEmpty()) put("with", summary.with)
         place?.let { put("place", it) }
+        odoStart?.let { put("odoStart", it) }
+        odoEnd?.let { put("odoEnd", it) }
         put("shape", PathCode.encode(listOf(summary.route), summary.startedAt))
     }
 
@@ -70,6 +75,8 @@ data class RidePart(
                 place = (fields["place"] as? String)?.ifBlank { null },
                 title = (fields["title"] as? Map<*, *>)?.let { RideTitle(it["text"] as String, (it["ts"] as Number).toLong()) },
                 changedAt = number("changedAt")?.toLong() ?: 0,
+                odoStart = number("odoStart")?.toInt(),
+                odoEnd = number("odoEnd")?.toInt(),
             )
         }.getOrNull()
     }
@@ -81,7 +88,10 @@ data class RideTitle(val text: String, val ts: Long)
 /** One rider on a past ride; more than one of their parts if they ended theirs and started again on the way. */
 data class RideRider(
     val uid: String, val name: String, val me: Boolean, val summary: RideSummary, val place: String?, val parts: List<RidePart>,
-)
+) {
+    val odoStart: Int? get() = parts.firstNotNullOfOrNull { it.odoStart }
+    val odoEnd: Int? get() = parts.asReversed().firstNotNullOfOrNull { it.odoEnd }
+}
 
 /** A past ride, put together from everyone's parts. */
 data class PastRide(

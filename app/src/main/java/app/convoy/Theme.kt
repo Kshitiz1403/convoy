@@ -169,6 +169,7 @@ object Ic {
     @DrawableRes val navigate = R.drawable.ic_navigation
     @DrawableRes val flag = R.drawable.ic_flag
     @DrawableRes val regroup = R.drawable.ic_groups
+    @DrawableRes val odometer = R.drawable.ic_speed
     @DrawableRes val route = R.drawable.ic_route
     @DrawableRes val add = R.drawable.ic_add
     @DrawableRes val skip = R.drawable.ic_skip_next

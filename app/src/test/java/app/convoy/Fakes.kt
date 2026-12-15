@@ -48,6 +48,9 @@ internal open class NoActions : RideActions {
     override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))
     override fun renameRide(id: String, name: String) {}
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
+    override fun setOdometer(on: Boolean) {}
+    override fun noteOdometer(km: Int?) {}
+    override fun setRideOdometer(rideId: String, start: Int?, end: Int?) {}
     override fun setCrashDetection(on: Boolean) {}
     override fun crashOk() {}
     override fun crashSosNow() {}

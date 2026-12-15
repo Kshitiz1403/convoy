@@ -261,6 +261,13 @@ fun SettingsScreen(
                     onClick = actions::openAppSettings,
                 )
 
+                Section("Your bike")
+                SwitchRow_(
+                    Ic.odometer, "Odometer readings",
+                    "Asks for it at the start and end of each ride and keeps it with your past rides, where your group can see it",
+                    settings.odometer, actions::setOdometer,
+                )
+
                 Section("SOS texts")
                 SwitchRow_(
                     Ic.person, "Text an SOS that doesn't get through",

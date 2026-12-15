@@ -46,6 +46,8 @@ data class MyRide(
     val part: RidePart,
     /** The group it was ridden with. Null in files from 0.19.0, which didn't keep it; blank if that can't be known any more. */
     val group: String?,
+    /** The odometer readings changed after the ride was saved, and the server doesn't have that yet. */
+    val odoWaiting: Boolean = false,
 ) {
     val startedAt: Long get() = part.summary.startedAt
 }
@@ -168,7 +170,7 @@ class RideStore(private val dir: File) {
     }
 
     fun update(ride: MyRide) = File(dir, "${ride.startedAt}.json").replace(
-        ride.part.toJson().putOpt("group", ride.group).put("saved", ride.part.saved).toString()
+        ride.part.toJson().putOpt("group", ride.group).put("saved", ride.part.saved).put("odoWaiting", ride.odoWaiting).toString()
     )
 
     fun trails(startedAt: Long): List<RiderTrail> =
@@ -178,7 +180,7 @@ class RideStore(private val dir: File) {
         val o = JSONObject(text)
         if (o.has("shape")) {
             val part = RidePart.from(o.toMap()) ?: return null
-            return MyRide(part.copy(saved = o.optBoolean("saved")), if (o.has("group")) o.getString("group") else null)
+            return MyRide(part.copy(saved = o.optBoolean("saved")), if (o.has("group")) o.getString("group") else null, o.optBoolean("odoWaiting"))
         }
         // From 0.19.0: the rider's id and name and the group weren't kept ([PastRides] fills them in).
         val s = RideSummary.fromJson(text) ?: return null
@@ -297,8 +299,19 @@ object PastRides {
     /** The ride being looked at, by one of its parts: one picked from the list, or the one that just ended. */
     val open = MutableStateFlow<String?>(null)
 
-    /** [groupNow]: the group this phone is in. Rides from 0.19.0, which didn't keep theirs, were with that one. */
-    fun init(filesDir: File, groupNow: String?, myName: () -> String, server: RideServer = FirebaseRides) {
+    /** The ride that just ended, until the rider has been asked for the odometer or closed it. */
+    val ended = MutableStateFlow<String?>(null)
+
+    private var onRidden: (Double) -> Unit = {}
+
+    /**
+     * @param groupNow the group this phone is in. Rides from 0.19.0, which didn't keep theirs, were with that one.
+     * @param onRidden told how many metres a ride came to that nobody ended, once it has been dealt with
+     */
+    fun init(
+        filesDir: File, groupNow: String?, myName: () -> String, server: RideServer = FirebaseRides, onRidden: (Double) -> Unit = {},
+    ) {
+        this.onRidden = onRidden
         stop()
         scope.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -374,8 +387,12 @@ object PastRides {
     /** What everyone saved, plus my own that aren't there yet, or were with another group. */
     private fun publish() {
         val (here, elsewhere) = mine.filter { it.part.id !in parts }.partition { it.group == group }
+        val ours = mine.associateBy { it.part.id }
         val known = (parts.values + here.map { it.part }).map { p ->
             names[p.id]?.takeIf { it.ts >= (p.title?.ts ?: 0) }?.let { p.copy(title = it) } ?: p
+        }.map { p ->
+            // Only this phone changes my readings, so it's the one to ask.
+            ours[p.id]?.let { p.copy(odoStart = it.part.odoStart, odoEnd = it.part.odoEnd) } ?: p
         }
         _rides.value = (
             GroupRides.of(known, me, myName()) +
@@ -412,8 +429,11 @@ object PastRides {
                     val trail = withContext(disk) { store.trails(r.startedAt) }.firstOrNull { it.me }?.trail ?: listOf(r.part.summary.route)
                     server.save(to, r.part, PathCode.encode(trail, r.startedAt))
                     Diag.log("ride saved for the group")
-                    // As it is now: it may have been renamed meanwhile.
-                    mine = mine.map { if (it.startedAt == r.startedAt) it.copy(part = it.part.copy(saved = true)) else it }
+                    // As it is now: it may have been renamed meanwhile, or got an odometer reading.
+                    mine = mine.map {
+                        if (it.startedAt != r.startedAt) it
+                        else it.copy(part = it.part.copy(saved = true), odoWaiting = !it.part.sameReadings(r.part))
+                    }
                     val saved = mine.first { it.startedAt == r.startedAt }
                     withContext(disk) { bestEffort { store.update(saved) } }
                 } catch (e: CancellationException) {
@@ -425,9 +445,58 @@ object PastRides {
                 }
                 if (group != null) publish()
                 sendNames()
+                sendReadings()
             }
         }
         sendNames()
+        sendReadings()
+    }
+
+    private fun RidePart.sameReadings(other: RidePart) = odoStart == other.odoStart && odoEnd == other.odoEnd
+
+    /** Notes what my odometer said before and after one of my rides; null for what isn't known. */
+    fun setOdometer(rideId: String, start: Int?, end: Int?) {
+        val theirs = find(rideId)?.me?.parts ?: return
+        val first = theirs.first().id
+        val last = theirs.last().id
+        val ids = theirs.map { it.id }
+        val changed = mutableListOf<MyRide>()
+        mine = mine.map { r ->
+            if (r.part.id !in ids) return@map r
+            val part = r.part.copy(odoStart = start.takeIf { r.part.id == first }, odoEnd = end.takeIf { r.part.id == last })
+            if (part.sameReadings(r.part)) r else r.copy(part = part, odoWaiting = part.saved).also { changed += it }
+        }
+        if (changed.isEmpty()) return
+        publish()
+        scope.launch(disk) { for (r in changed) bestEffort { store.update(r) } }
+        sendReadings()
+    }
+
+    private fun sendReadings() {
+        val sending = sending
+        for (r in mine) {
+            val to = r.group
+            if (!r.part.saved || !r.odoWaiting || to.isNullOrEmpty() || !sending.add("odo ${r.part.id}")) continue
+            scope.launch {
+                var sent = false
+                try {
+                    server.odometer(to, r.part.id, r.part.odoStart, r.part.odoEnd)
+                    sent = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Diag.error("couldn't save the odometer reading", e)
+                } finally {
+                    sending -= "odo ${r.part.id}"
+                }
+                if (!sent) return@launch
+                val now = mine.firstOrNull { it.startedAt == r.startedAt } ?: return@launch
+                val saved = now.copy(odoWaiting = !now.part.sameReadings(r.part)) // changed again meanwhile
+                mine = mine.map { if (it.startedAt == r.startedAt) saved else it }
+                withContext(disk) { bestEffort { store.update(saved) } }
+                if (saved.odoWaiting) sendReadings()
+            }
+        }
     }
 
     /** Renames a ride for everyone. A blank name goes back to Convoy's own. */
@@ -552,6 +621,7 @@ object PastRides {
             val (ride, trails) = finish(r, log, r.lastAt, halts = 0, places = emptyList(), color)
             if (add(ride, trails)) Diag.log("kept a ride that was never ended")
             inProgress.clear()
+            onRidden(r.distanceM)
         }
     }
 
@@ -565,7 +635,9 @@ object PastRides {
         val s = r.summary(endedAt, halts, log.friends())
         val trails = log.trails(color).map { if (it.me) it.copy(name = name) else it }
         // The place needs the route as it was; the list and the card only its shape.
-        val part = RidePart(me.orEmpty(), name, s.copy(route = Trails.shape(s.route)), RideNames.place(s.route, places), saved = false)
+        val part = RidePart(
+            me.orEmpty(), name, s.copy(route = Trails.shape(s.route)), RideNames.place(s.route, places), saved = false, odoStart = r.odoStart,
+        )
         return MyRide(part, log.group ?: group) to trails
     }
 

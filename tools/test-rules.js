@@ -59,12 +59,20 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await allowed("   (saving)", call("PATCH", G, "asha", ride("1_asha", "asha")));
   check("   (the name)", (await call("GET", `${G}/rides/1_asha/title/text`, "asha")).json === "Monsoon run");
 
+  const odo = (more) => ({ ...more, changedAt: NOW });
+  await allowed("Asha adds her odometer readings to a saved ride", call("PATCH", `${G}/rides/1_asha`, "asha", odo({ odoStart: 24318, odoEnd: 24401 })));
+  await allowed("...changes one and takes the other away", call("PATCH", `${G}/rides/1_asha`, "asha", odo({ odoStart: 24320, odoEnd: null })));
+  check("   (the readings)", (await call("GET", `${G}/rides/1_asha/odoStart`, "asha")).json === 24320);
+  check("   (the name is still there)", (await call("GET", `${G}/rides/1_asha/title/text`, "asha")).json === "Monsoon run");
+  await denied("nobody changes someone else's", call("PATCH", `${G}/rides/1_asha`, "ravi", odo({ odoStart: 1 })));
+  await allowed("a ride is saved with one", call("PATCH", G, "ravi", ride("4_ravi", "ravi", { name: "Ravi", odoStart: 7000 })));
+
   await denied("nobody deletes a ride, not even their own", call("DELETE", `${G}/rides/1_asha`, "asha"));
   await denied("...or a trail", call("DELETE", `${G}/trails/1_asha`, "asha"));
   await denied("...or the name of someone else's", call("DELETE", `${G}/rides/1_asha/title`, "ravi"));
 
   const since = await call("GET", `${G}/rides`, "meera");
-  check("a friend with the code sees both rides", Object.keys(since.json || {}).length === 2);
+  check("a friend with the code sees all rides", Object.keys(since.json || {}).length === 3);
   check("...and a trail", (await call("GET", `${G}/trails/3_ravi/path`, "meera")).json === "_p~iF~ps|U");
   await denied("nobody can list the groups", call("GET", "groups", "meera"));
   await denied("rides can't be read without signing in", call("GET", `${G}/rides`, null));

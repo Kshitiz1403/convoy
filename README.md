@@ -273,6 +273,10 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     numbers.
   - A ride is named after the destination if someone got there, else after the last stop they got to, else after the
     day ("*Sunday morning ride*"). The pencil renames it for everyone.
+  - **Odometer**: turn on ⚙️ → Your bike → **Odometer readings** and Convoy asks for it when you start and end a ride. The
+    number is filled in from your last reading and what you've ridden since, so mostly it only needs a look. The ride's
+    page then says "*Odometer 24,318 → 24,401 km*"; tap that to change it, or to add it to an older ride. Like the rest of
+    a ride, your group can see it.
   - **Rides under 500 m aren't saved**, however long they ran.
   - **They're saved on the server for the whole group.** When you end a ride, your phone sends your own part:
     your numbers and your full trail, from your own GPS. Everyone's parts make up the ride, so a dead zone

@@ -67,7 +67,10 @@ private const val ROUTE_STEP_M = 100.0
  * - A long gap between fixes (GPS off, phone asleep) counts as stopped, not riding.
  */
 class RideRecorder(val startedAt: Long) {
-    private var distanceM = 0.0
+    var distanceM = 0.0
+        private set
+    /** What the odometer said at the start, if the rider noted it. */
+    var odoStart: Int? = null
     private var movingMs = 0L
     private var topSpeedMs = 0.0
     /** When the latest fix came. */
@@ -152,6 +155,7 @@ class RideRecorder(val startedAt: Long) {
         .put("setOffAt", setOffAt).put("spotUntil", spotUntil)
         .apply { last?.let { put("last", routeJson(listOf(it))) } }
         .apply { spot?.let { put("spot", routeJson(listOf(it))) } }
+        .apply { odoStart?.let { put("odoStart", it) } }
         .toString()
 
     companion object {
@@ -176,6 +180,7 @@ class RideRecorder(val startedAt: Long) {
                 setOffAt = o.optLong("setOffAt", startedAt)
                 spotUntil = o.optLong("spotUntil", startedAt)
                 spot = routeFrom(o.optJSONArray("spot")).firstOrNull()
+                odoStart = if (o.has("odoStart")) o.getInt("odoStart") else null
             }
         }.getOrNull()
     }

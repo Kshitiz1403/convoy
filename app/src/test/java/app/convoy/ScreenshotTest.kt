@@ -205,6 +205,17 @@ class ScreenshotTest {
         ),
         dialog = RideDialog.Versions,
     )
+    private val bikeSettings = Fake.settings.copy(odometer = true)
+    private fun withOdometer(start: Int?, end: Int?): RideUiState {
+        val rides = GroupRides.of(Fake.ride.riders.flatMap { it.parts }.map { if (it.uid == "asha") it.copy(odoStart = start, odoEnd = end) else it }, "asha", "Asha")
+        return withRides.copy(pastRides = rides, openRide = rides.single().id)
+    }
+    @Test fun odometerStart() = ride("25_odometer_start", Fake.riding.copy(odometerNow = 24_318), settings = bikeSettings, dialog = RideDialog.Odometer)
+    @Test fun odometerEnd() = ride("25b_odometer_end", withOdometer(24_318, null).let { it.copy(endedRide = it.openRide) }, settings = bikeSettings)
+    @Test fun odometerEndDark() = ride("25b_odometer_end_dark", withOdometer(24_318, null).let { it.copy(endedRide = it.openRide) }, settings = bikeSettings, dark = true)
+    @Test fun odometerRide() = ride("25c_odometer_on_a_past_ride", withOdometer(24_318, 24_361))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun odometerRideSmall() = ride("25d_odometer_past_ride_small_phone", withOdometer(24_318, 24_361))
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun breakReminderSetting() = ride("23_settings_break_reminder", page = RidePage.SETTINGS)
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
