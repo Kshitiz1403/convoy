@@ -218,7 +218,7 @@ class ScreenshotTest {
     /** The first stop, on its way to second place. */
     @OptIn(ExperimentalRoborazziApi::class)
     private fun dragging(name: String, dark: Boolean = false) {
-        ride(name, Fake.onTheWay, dark = dark, page = RidePage.ROUTE)
+        ride(name, Fake.onTheWay, dark = dark, page = RidePage.ROUTE, settings = Fake.settings.copy(dragStops = true))
         val handle = compose.onNodeWithTag("drag_s1")
         handle.performTouchInput { down(center) }
         repeat(20) {

@@ -38,6 +38,7 @@ class RouteScreenTest {
         override fun setPlace(kind: PlaceKind, place: Place) { did += "$kind ${place.label}" }
         override fun removePlace(place: RoutePlace) { did += "remove ${place.id}" }
         override fun orderStops(ids: List<String>) { did += "order $ids" }
+        override fun setDragStops(on: Boolean) { did += "drag $on" }
         override fun skipPlace(place: RoutePlace, skip: Boolean) { did += "skip ${place.id} $skip" }
         override fun newSearch() = SearchSession(google = null, fallback = FakeSource(answer = { Fake.osmResults }))
     }
@@ -126,7 +127,64 @@ class RouteScreenTest {
         compose.onNodeWithText("by way of the stops before it", substring = true).assertExists()
     }
 
+    // --- another order, with the arrows ---
+
+    @Test fun `arrows move a stop one place, but not one somebody has been to`() {
+        show(Fake.atBreakfast, page = RidePage.ROUTE)
+        none("earlier_1")
+        none("drag_s2")
+        compose.onNodeWithTag("earlier_2").assertIsNotEnabled()
+        compose.onNodeWithTag("later_3").assertIsNotEnabled()
+        tap("later_2")
+        tap("earlier_3")
+        assertEquals(listOf("order [s1, s3, s2]", "order [s1, s3, s2]"), did)
+    }
+
+    /** One stop's down arrow is next to the next one's up arrow, so missing by a little doesn't matter. */
+    @Test fun `the arrows are big, and neighbours do the same`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        val down = compose.onNodeWithTag("later_1").getUnclippedBoundsInRoot()
+        val up = compose.onNodeWithTag("earlier_2").getUnclippedBoundsInRoot()
+        assertTrue("$down $up", down.bottom <= up.top && down.right - down.left >= 48.dp && down.bottom - down.top >= 48.dp)
+        tap("later_1")
+        tap("earlier_2")
+        assertEquals(listOf("order [s2, s1, s3]", "order [s2, s1, s3]"), did)
+    }
+
+    @Test fun `holding a row doesn't drag it, unless that's on`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("route_stop2", 1.1f, holdFirst = true)
+        assertEquals(emptyList<String>(), did)
+    }
+
+    @Test fun `drag and drop is switched on right there`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        compose.onNodeWithText("easier with gloves on", substring = true).assertExists()
+        compose.onNodeWithText("Drag and drop").performClick()
+        settle()
+        assertEquals(listOf("drag true"), did)
+    }
+
+    @Test fun `and off again, where it says why you might`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
+        none("later_1")
+        exists("drag_s1")
+        compose.onNodeWithText("With gloves on, the arrows are easier", substring = true).assertExists()
+        compose.onNodeWithText("Drag and drop").performClick()
+        settle()
+        assertEquals(listOf("drag false"), did)
+    }
+
+    @Test fun `arrows until the rider asks for dragging, and it's remembered`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals(false, Prefs(context).dragStops)
+        Prefs(context).dragStops = true
+        assertEquals(true, Prefs(context).dragStops)
+    }
+
     // --- dragging stops into another order ---
+
+    private val dragging = Fake.settings.copy(dragStops = true)
 
     /** Puts a finger on [tag] and moves it [rows] rows down (or up), a little at a time. */
     private fun drag(tag: String, rows: Float, holdFirst: Boolean = false, letGo: Boolean = true) {
@@ -148,7 +206,7 @@ class RouteScreenTest {
     private val rows get() = listOf("s1", "s2", "s3").sortedBy { top("drag_$it") }
 
     @Test fun `drag a stop down by its handle`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         assertEquals(listOf("s1", "s2", "s3"), rows)
         drag("drag_s1", 1.1f)
         assertEquals(listOf("order [s2, s1, s3]"), did)
@@ -156,21 +214,21 @@ class RouteScreenTest {
     }
 
     @Test fun `and up, past several at once`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s3", -2.2f)
         assertEquals(listOf("order [s3, s1, s2]"), did)
         assertEquals(listOf("s3", "s1", "s2"), rows)
     }
 
     @Test fun `holding the row works as well as the handle`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("route_stop2", 1.1f, holdFirst = true)
         assertEquals(listOf("order [s1, s3, s2]"), did)
         none("card") // it's not a tap
     }
 
     @Test fun `it follows the finger, with the numbers as they'd be`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         val from = top("drag_s1")
         drag("drag_s1", 1.1f, letGo = false)
         assertEquals(from + 1.1f * 72, top("drag_s1"), 2f)
@@ -183,7 +241,7 @@ class RouteScreenTest {
     }
 
     @Test fun `put back where it was, nothing changes`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s1", 1.1f, letGo = false)
         repeat(24) {
             compose.onNodeWithTag("drag_s1").performTouchInput { moveBy(Offset(0f, -1.1f * 72.dp.toPx() / 24)) }
@@ -195,7 +253,7 @@ class RouteScreenTest {
     }
 
     @Test fun `only among the stops - not past the destination, nor one somebody has been to`() {
-        show(Fake.atBreakfast, page = RidePage.ROUTE)
+        show(Fake.atBreakfast, page = RidePage.ROUTE, settings = dragging)
         none("drag_s1")
         none("drag_dest")
         drag("drag_s2", -2f)
@@ -205,13 +263,13 @@ class RouteScreenTest {
     }
 
     @Test fun `a single stop can't be dragged anywhere`() {
-        show(Fake.onTheWay.copy(stops = listOf(Fake.fuel)), page = RidePage.ROUTE)
+        show(Fake.onTheWay.copy(stops = listOf(Fake.fuel)), page = RidePage.ROUTE, settings = dragging)
         none("drag_s2")
-        compose.onNodeWithText("Drag a stop", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Drag and drop").assertDoesNotExist()
     }
 
     @Test fun `saved, the new order is the route's`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s1", 1.1f)
         change { it.copy(stops = listOf(Fake.breakfast.copy(order = 2.0), Fake.fuel.copy(order = 1.0), Fake.view)) }
         assertEquals(listOf("s2", "s1", "s3"), rows)
@@ -220,7 +278,7 @@ class RouteScreenTest {
     }
 
     @Test fun `a friend taking the stop off the route while it's dragged ends that`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s1", 0.8f, letGo = false)
         change { it.copy(stops = listOf(Fake.fuel, Fake.view)) }
         none("drag_s1")
@@ -234,7 +292,7 @@ class RouteScreenTest {
     @Config(qualifiers = "w411dp-h640dp-xxhdpi")
     @Test fun `a long list scrolls along`() {
         val nine = (1..9).map { Fake.fuel.copy(id = "n$it", label = "Place $it", order = it.toDouble(), lat = 18.6 + it / 100.0) }
-        show(Fake.onTheWay.copy(stops = nine), page = RidePage.ROUTE)
+        show(Fake.onTheWay.copy(stops = nine), page = RidePage.ROUTE, settings = dragging)
         drag("drag_n1", 6f, letGo = false) // to the bottom edge of what's shown
         compose.mainClock.advanceTimeBy(3_000)
         letGo("drag_n1")
@@ -242,7 +300,7 @@ class RouteScreenTest {
     }
 
     @Test fun `interrupted, say by a call, it goes back`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s1", 1.1f, letGo = false)
         compose.onNodeWithTag("drag_s1").performTouchInput { cancel() }
         settle()
@@ -251,7 +309,7 @@ class RouteScreenTest {
     }
 
     @Test fun `just touching the handle changes nothing`() {
-        show(Fake.onTheWay, page = RidePage.ROUTE)
+        show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         tap("drag_s2")
         assertEquals(emptyList<String>(), did)
         none("card")

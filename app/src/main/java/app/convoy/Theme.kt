@@ -174,6 +174,8 @@ object Ic {
     @DrawableRes val skip = R.drawable.ic_skip_next
     @DrawableRes val undo = R.drawable.ic_undo
     @DrawableRes val drag = R.drawable.ic_drag_handle
+    @DrawableRes val up = R.drawable.ic_arrow_up
+    @DrawableRes val down = R.drawable.ic_arrow_down
     @DrawableRes val bike = R.drawable.ic_two_wheeler
     @DrawableRes val batteryLow = R.drawable.ic_battery_alert
     @DrawableRes val battery = R.drawable.ic_battery_saver

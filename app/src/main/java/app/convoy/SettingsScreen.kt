@@ -436,7 +436,7 @@ private fun Row_(
 
 /** A row that toggles as a whole; the switch just shows the state. */
 @Composable
-private fun SwitchRow_(@DrawableRes icon: Int, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow_(@DrawableRes icon: Int, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         checked = checked,
         onCheckedChange = onChange,
