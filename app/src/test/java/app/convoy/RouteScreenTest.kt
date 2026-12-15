@@ -5,13 +5,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -82,17 +87,153 @@ class RouteScreenTest {
         assertEquals(listOf("go dest"), did)
     }
 
-    @Test fun `the route page moves stops, but not ones somebody has been to`() {
-        show(Fake.atBreakfast)
-        tap("route")
-        exists("route_page")
-        none("earlier_1")
-        compose.onNodeWithTag("earlier_2").assertIsNotEnabled()
-        compose.onNodeWithTag("later_2").assertIsEnabled()
-        compose.onNodeWithTag("later_3").assertIsNotEnabled()
-        tap("later_2")
-        tap("earlier_3")
-        assertEquals(listOf("order [s1, s3, s2]", "order [s1, s3, s2]"), did)
+    // --- dragging stops into another order ---
+
+    /** Puts a finger on [tag] and moves it [rows] rows down (or up), a little at a time. */
+    private fun drag(tag: String, rows: Float, holdFirst: Boolean = false, letGo: Boolean = true) {
+        val node = compose.onNodeWithTag(tag)
+        node.performTouchInput { down(center) }
+        if (holdFirst) compose.mainClock.advanceTimeBy(700)
+        val steps = 24
+        repeat(steps) {
+            node.performTouchInput { moveBy(Offset(0f, rows * 72.dp.toPx() / steps)) }
+            compose.mainClock.advanceTimeBy(32)
+        }
+        if (letGo) letGo(tag)
+    }
+    private fun letGo(tag: String) {
+        compose.onNodeWithTag(tag).performTouchInput { up() }
+        settle()
+    }
+    private fun top(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top.value
+    private val rows get() = listOf("s1", "s2", "s3").sortedBy { top("drag_$it") }
+
+    @Test fun `drag a stop down by its handle`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        assertEquals(listOf("s1", "s2", "s3"), rows)
+        drag("drag_s1", 1.1f)
+        assertEquals(listOf("order [s2, s1, s3]"), did)
+        assertEquals("stays there until it's saved", listOf("s2", "s1", "s3"), rows)
+    }
+
+    @Test fun `and up, past several at once`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("drag_s3", -2.2f)
+        assertEquals(listOf("order [s3, s1, s2]"), did)
+        assertEquals(listOf("s3", "s1", "s2"), rows)
+    }
+
+    @Test fun `holding the row works as well as the handle`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("route_stop2", 1.1f, holdFirst = true)
+        assertEquals(listOf("order [s1, s3, s2]"), did)
+        none("card") // it's not a tap
+    }
+
+    @Test fun `it follows the finger, with the numbers as they'd be`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        val from = top("drag_s1")
+        drag("drag_s1", 1.1f, letGo = false)
+        assertEquals(from + 1.1f * 72, top("drag_s1"), 2f)
+        exists("route_stop1")
+        compose.onNodeWithTag("route_stop1").assertTextContains("Shell, Somatane Phata")
+        compose.onNodeWithTag("route_stop2").assertTextContains("Cafe Goodluck")
+        assertEquals("nothing saved yet", emptyList<String>(), did)
+        letGo("drag_s1")
+        assertEquals(1, did.size)
+    }
+
+    @Test fun `put back where it was, nothing changes`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("drag_s1", 1.1f, letGo = false)
+        repeat(24) {
+            compose.onNodeWithTag("drag_s1").performTouchInput { moveBy(Offset(0f, -1.1f * 72.dp.toPx() / 24)) }
+            compose.mainClock.advanceTimeBy(32)
+        }
+        letGo("drag_s1")
+        assertEquals(emptyList<String>(), did)
+        assertEquals(listOf("s1", "s2", "s3"), rows)
+    }
+
+    @Test fun `only among the stops - not past the destination, nor one somebody has been to`() {
+        show(Fake.atBreakfast, page = RidePage.ROUTE)
+        none("drag_s1")
+        none("drag_dest")
+        drag("drag_s2", -2f)
+        assertEquals(emptyList<String>(), did)
+        drag("drag_s2", 3f)
+        assertEquals(listOf("order [s1, s3, s2]"), did)
+    }
+
+    @Test fun `a single stop can't be dragged anywhere`() {
+        show(Fake.onTheWay.copy(stops = listOf(Fake.fuel)), page = RidePage.ROUTE)
+        none("drag_s2")
+        compose.onNodeWithText("Drag a stop", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `saved, the new order is the route's`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("drag_s1", 1.1f)
+        change { it.copy(stops = listOf(Fake.breakfast.copy(order = 2.0), Fake.fuel.copy(order = 1.0), Fake.view)) }
+        assertEquals(listOf("s2", "s1", "s3"), rows)
+        drag("drag_s1", 1.1f)
+        assertEquals("order [s2, s3, s1]", did.last())
+    }
+
+    @Test fun `a friend taking the stop off the route while it's dragged ends that`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("drag_s1", 0.8f, letGo = false)
+        change { it.copy(stops = listOf(Fake.fuel, Fake.view)) }
+        none("drag_s1")
+        compose.onRoot().performTouchInput { up() }
+        settle()
+        assertEquals(emptyList<String>(), did)
+        drag("drag_s2", 1.1f)
+        assertEquals(listOf("order [s3, s2]"), did)
+    }
+
+    @Config(qualifiers = "w411dp-h640dp-xxhdpi")
+    @Test fun `a long list scrolls along`() {
+        val nine = (1..9).map { Fake.fuel.copy(id = "n$it", label = "Place $it", order = it.toDouble(), lat = 18.6 + it / 100.0) }
+        show(Fake.onTheWay.copy(stops = nine), page = RidePage.ROUTE)
+        drag("drag_n1", 6f, letGo = false) // to the bottom edge of what's shown
+        compose.mainClock.advanceTimeBy(3_000)
+        letGo("drag_n1")
+        assertEquals(listOf("order [n2, n3, n4, n5, n6, n7, n8, n9, n1]"), did)
+    }
+
+    @Test fun `interrupted, say by a call, it goes back`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        drag("drag_s1", 1.1f, letGo = false)
+        compose.onNodeWithTag("drag_s1").performTouchInput { cancel() }
+        settle()
+        assertEquals(emptyList<String>(), did)
+        assertEquals(listOf("s1", "s2", "s3"), rows)
+    }
+
+    @Test fun `just touching the handle changes nothing`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        tap("drag_s2")
+        assertEquals(emptyList<String>(), did)
+        none("card")
+    }
+
+    @Test fun `without dragging, for screen readers`() {
+        show(Fake.atBreakfast, page = RidePage.ROUTE)
+        val actions = compose.onNodeWithTag("route_stop2").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move later"), actions.map { it.label })
+        compose.runOnUiThread { actions.single().action() }
+        settle()
+        assertEquals(listOf("order [s1, s3, s2]"), did)
+    }
+
+    @Test fun `an old regroup point isn't on the route page`() {
+        show(Fake.onTheWay.copy(regroup = Fake.regroup), page = RidePage.ROUTE)
+        exists("route_regroup")
+        change { it.copy(regroup = Fake.regroup.copy(ts = Fake.NOW - 13 * 3_600_000L)) }
+        none("route_regroup")
+        compose.onNodeWithText("Skipped").assertDoesNotExist()
+        exists("route_stop1")
     }
 
     @Test fun `a stop added from the route page leads back to it`() {

@@ -5,6 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,30 +26,47 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import java.util.Date
 
 /** A place on my way, as the panel and the route page show it. */
@@ -239,11 +260,12 @@ internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
-/** All the group's places in riding order, as a full page over the map: to add stops and change their order. */
+/** All the group's places in riding order, as a full page over the map: to add stops and drag them into another order. */
 @Composable
 internal fun RoutePage(
     route: Route,
-    line: (RoutePlace) -> PlaceLine,
+    /** How a place is shown on a route: this one, or with the stops in the order they're being dragged into. */
+    line: (RoutePlace, Route) -> PlaceLine,
     onOpen: (RoutePlace) -> Unit,
     onOrder: (List<String>) -> Unit,
     onAddStop: () -> Unit,
@@ -251,22 +273,67 @@ internal fun RoutePage(
     onBack: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onBack)
-    val lines = route.places.map(line)
+
+    // The order they're being dragged into, and what it was: once that changes (it's been saved, or a friend
+    // changed the route meanwhile), this one no longer counts.
+    val ids = route.stops.map { it.id }
+    val idsNow by rememberUpdatedState(ids)
+    var moved by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
+    val shown = moved?.takeIf { it.first == ids }?.let { route.reordered(it.second) } ?: route
+    // A regroup point is for the moment: an old one isn't part of the route. Stops that are over are, as what's been done.
+    val lines = shown.places.filterNot { it.kind == PlaceKind.REGROUP && it.over }.map { line(it, shown) }
+
+    val list = rememberLazyListState()
+    val drag = rememberRowDrag(
+        list,
+        neighbour = { id, by -> shown.movable(id, by) },
+        move = { id, by ->
+            shown.swapped(id, by)?.let { moved = idsNow to it }
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        },
+    )
+    LaunchedEffect(ids) { if (drag.id != null && drag.id !in ids) drag.cancel() }
+    fun lift(id: String) {
+        drag.lift(id)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    /** [save] false: the drag was interrupted, so it goes back to where it was. */
+    fun drop(save: Boolean) {
+        if (!drag.held) return
+        drag.drop()
+        val new = moved?.takeIf { save && it.first == idsNow && it.second != idsNow }
+        if (new != null) onOrder(new.second) else moved = null
+    }
+
     Surface(Modifier.fillMaxSize().testTag("route_page"), color = colors.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             PageHeader("Route", onBack)
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f).testTag("route_list"), state = list) {
                 itemsIndexed(lines, key = { _, l -> l.place.id }) { i, l ->
+                    val id = l.place.id
+                    val up = drag.id == id
                     RouteRow(
-                        l, first = i == 0, last = i == lines.lastIndex, onOpen = { onOpen(l.place) },
-                        earlier = swapped(route, l.place, -1)?.let { ids -> { onOrder(ids) } },
-                        later = swapped(route, l.place, 1)?.let { ids -> { onOrder(ids) } },
+                        l, first = i == 0, last = i == lines.lastIndex, up = up,
+                        onOpen = { onOpen(l.place) },
+                        earlier = shown.swapped(id, -1)?.let { new -> { onOrder(new) } },
+                        later = shown.swapped(id, 1)?.let { new -> { onOrder(new) } },
+                        onLift = { lift(id) }, onDrag = { drag.by(it) }, onDrop = { save -> drop(save) },
+                        shift = { drag.shift(id) },
+                        // The others slide out of its way.
+                        modifier = if (up) Modifier.zIndex(1f) else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                     )
                 }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (route.places.none { it.kind == PlaceKind.DEST }) SetDestination(onSetDestination)
+                        if (ids.any { route.movable(it, 1) != null }) {
+                            Text(
+                                "Drag a stop by its handle to change the order for everyone.",
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            )
+                        }
                         val times = lines.mapNotNull { it.arrival as? ArrivalRow.State.OnTheWay }
                         if (times.isNotEmpty()) TimesNote(times.any { it.rough })
                     }
@@ -284,21 +351,33 @@ internal fun RoutePage(
     }
 }
 
-/** The stops' ids with this one moved up or down one place; null if it can't be. Stops somebody has been to stay put. */
-private fun swapped(route: Route, p: RoutePlace, by: Int): List<String>? {
-    if (p.kind != PlaceKind.STOP) return null
-    val stops = route.stops
-    val from = stops.indexOfFirst { it.id == p.id }
-    val other = stops.getOrNull(from + by) ?: return null
-    if (p.visits.isNotEmpty() || other.visits.isNotEmpty()) return null
-    return stops.map { it.id }.toMutableList().apply { add(from + by, removeAt(from)) }
-}
-
 @Composable
-private fun RouteRow(l: PlaceLine, first: Boolean, last: Boolean, onOpen: () -> Unit, earlier: (() -> Unit)?, later: (() -> Unit)?) {
+private fun RouteRow(
+    l: PlaceLine,
+    first: Boolean,
+    last: Boolean,
+    /** It's being dragged. */
+    up: Boolean,
+    onOpen: () -> Unit,
+    /** Move it one place, for those who can't drag; null where it can't go. */
+    earlier: (() -> Unit)?,
+    later: (() -> Unit)?,
+    onLift: () -> Unit,
+    onDrag: (Float) -> Unit,
+    /** True: let go. False: interrupted. */
+    onDrop: (Boolean) -> Unit,
+    /** How far it's drawn from its place in the list. */
+    shift: () -> Float,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag("route_${tag(l.place)}")
+    val movable = earlier != null || later != null
+    // The gestures outlive a change of place, so they must call what's current.
+    val lift by rememberUpdatedState(onLift)
+    val by by rememberUpdatedState(onDrag)
+    val drop by rememberUpdatedState(onDrop)
+    Box(
+        modifier.fillMaxWidth()
             // The road between the badges.
             .drawBehind {
                 val x = 36.dp.toPx()
@@ -307,21 +386,60 @@ private fun RouteRow(l: PlaceLine, first: Boolean, last: Boolean, onOpen: () -> 
                     strokeWidth = 3.dp.toPx(),
                 )
             }
-            .heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .graphicsLayer { translationY = shift() },
     ) {
-        PlaceBadge(l.place, l.here, l.done)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).alpha(if (l.done) 0.6f else 1f)) {
-            Text(l.place.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            PlaceStatus(l)
-        }
-        if (earlier != null || later != null) {
-            IconButton(onClick = { earlier?.invoke() }, enabled = earlier != null, modifier = Modifier.size(52.dp).testTag("earlier_${l.place.number}")) {
-                Icon(painterResource(Ic.up), "Move ${l.place.label} earlier", modifier = Modifier.size(28.dp))
+        Row(
+            Modifier.fillMaxWidth().then(
+                if (up) Modifier.padding(horizontal = 6.dp).shadow(8.dp, MaterialTheme.shapes.medium).background(colors.surfaceContainerHigh)
+                else Modifier.padding(horizontal = 6.dp)
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = onOpen).testTag("route_${tag(l.place)}")
+                    .then(
+                        if (!movable) Modifier
+                        else Modifier
+                            .semantics {
+                                customActions = listOfNotNull(
+                                    earlier?.let { CustomAccessibilityAction("Move earlier") { it(); true } },
+                                    later?.let { CustomAccessibilityAction("Move later") { it(); true } },
+                                )
+                            }
+                            .pointerInput(l.place.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { lift() }, onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
+                                ) { change, amount -> change.consume(); by(amount.y) }
+                            }
+                    )
+                    .heightIn(min = 72.dp).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlaceBadge(l.place, l.here, l.done)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f).alpha(if (l.done) 0.6f else 1f)) {
+                    Text(l.place.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    PlaceStatus(l)
+                }
             }
-            IconButton(onClick = { later?.invoke() }, enabled = later != null, modifier = Modifier.size(52.dp).testTag("later_${l.place.number}")) {
-                Icon(painterResource(Ic.down), "Move ${l.place.label} later", modifier = Modifier.size(28.dp))
+            if (movable) {
+                Box(
+                    Modifier.size(width = 56.dp, height = 64.dp).testTag("drag_${l.place.id}")
+                        // A handle is only for this, so it comes up at once and not after the first few millimetres.
+                        .pointerInput(l.place.id) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                lift()
+                                val letGo = drag(down.id) { change ->
+                                    by(change.positionChange().y)
+                                    change.consume()
+                                }
+                                drop(letGo)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(Ic.drag), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(28.dp)) }
             }
         }
     }
