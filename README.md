@@ -181,8 +181,9 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
 - **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
 - **Stops on the way**: pick a place the same way and tap **Add as a stop** (up to 9). Convoy puts it where it adds the
-  least distance, measured in straight lines. Once there's a stop, **Route** lists them all: drag one by its handle (or
-  hold it anywhere) to change the order, for everyone, and **Add a stop** adds more.
+  least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the
+  order, for everyone, and **Add a stop** adds more. To drag stops instead, turn on **Drag and drop** on that page; the
+  arrows are easier with gloves on.
   - **Go** always leads to your next stop. Further on, tap a place and then **Navigate**.
   - **When you get there** (within 150 m and slow, or parked within 300 m for a minute), Convoy says "*You've reached
     Cafe Goodluck. Waiting for Ravi. 4.0 kilometers away.*" and friends hear "*Asha reached Cafe Goodluck.*". The last

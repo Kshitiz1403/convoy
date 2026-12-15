@@ -141,6 +141,8 @@ data class SettingsUiState(
     val showTrails: Boolean = true,
     /** Show arrival times. */
     val arrivalTimes: Boolean = true,
+    /** Stops are dragged into order, instead of moved with arrows. */
+    val dragStops: Boolean = false,
 
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
@@ -185,6 +187,8 @@ interface RideActions {
     fun setShowTrails(on: Boolean)
     /** Arrival times on or off. */
     fun setArrivalTimes(on: Boolean)
+    /** Dragging stops into order on the route page, or the arrows (the default). */
+    fun setDragStops(on: Boolean)
     /** Looking at when everyone gets to this place ([RoutePlace.id]; null: not any more), so friends' times are wanted too. */
     fun watchArrivals(id: String?)
     /** Look at a past ride; null: done with it. */
@@ -328,6 +332,7 @@ fun RideScreen(code: String) {
 
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
     var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
+    var dragStops by remember { mutableStateOf(Ride.prefs.dragStops) }
     val times by Ride.etas.times.collectAsStateWithLifecycle()
     val arrivalsWatched = remember { MutableStateFlow<String?>(null) }
     LaunchedEffect(arrivalTimes) {
@@ -470,6 +475,10 @@ fun RideScreen(code: String) {
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
             override fun setShowTrails(on: Boolean) = Ride.setShowTrails(on)
+            override fun setDragStops(on: Boolean) {
+                dragStops = on
+                Ride.prefs.dragStops = on
+            }
             override fun setArrivalTimes(on: Boolean) {
                 arrivalTimes = on
                 Ride.prefs.arrivalTimes = on
@@ -583,7 +592,7 @@ fun RideScreen(code: String) {
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
-            showTrails = showTrails, arrivalTimes = arrivalTimes,
+            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
@@ -904,6 +913,8 @@ fun RideContent(
                 route = route,
                 line = { p, on -> placeLine(p, on, state, settings.arrivalTimes) },
                 onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
+                dragging = settings.dragStops,
+                onDragging = actions::setDragStops,
                 onOrder = actions::orderStops,
                 onAddStop = { search(fromRoute = true) },
                 onSetDestination = { search(fromRoute = true) },

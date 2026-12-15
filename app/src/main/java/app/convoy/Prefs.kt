@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("arrivalTimes", true)
         set(v) = sp.edit().putBoolean("arrivalTimes", v).apply()
 
+    /** Drag stops into order on the route page: off unless the rider turns it on, as arrows are easier with gloves. */
+    var dragStops: Boolean
+        get() = sp.getBoolean("dragStops", false)
+        set(v) = sp.edit().putBoolean("dragStops", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

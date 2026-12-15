@@ -39,6 +39,7 @@ internal open class NoActions : RideActions {
     override fun setBubble(on: Boolean) {}
     override fun setShowTrails(on: Boolean) {}
     override fun setArrivalTimes(on: Boolean) {}
+    override fun setDragStops(on: Boolean) {}
     override fun watchArrivals(id: String?) {}
     override fun openRide(id: String?) {}
     override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))

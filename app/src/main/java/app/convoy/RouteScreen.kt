@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -315,13 +316,30 @@ internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The ti
     )
 }
 
-/** All the group's places in riding order, as a full page over the map: to add stops and drag them into another order. */
+/** Big enough for a glove. [onClick] null: it can't go that way. */
+@Composable
+private fun Arrow(@DrawableRes icon: Int, label: String, tag: String, onClick: (() -> Unit)?) {
+    val haptics = LocalHapticFeedback.current
+    IconButton(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            onClick?.invoke()
+        },
+        enabled = onClick != null,
+        modifier = Modifier.size(width = 56.dp, height = 48.dp).testTag(tag),
+    ) { Icon(painterResource(icon), label, modifier = Modifier.size(32.dp)) }
+}
+
+/** All the group's places in riding order, as a full page over the map: to add stops and put them in another order. */
 @Composable
 internal fun RoutePage(
     route: Route,
     /** How a place is shown on a route: this one, or with the stops in the order they're being dragged into. */
     line: (RoutePlace, Route) -> PlaceLine,
     onOpen: (RoutePlace) -> Unit,
+    /** Stops are dragged; otherwise they have arrows, which are easier with gloves on. */
+    dragging: Boolean,
+    onDragging: (Boolean) -> Unit,
     onOrder: (List<String>) -> Unit,
     onAddStop: () -> Unit,
     onSetDestination: () -> Unit,
@@ -382,7 +400,7 @@ internal fun RoutePage(
                     val id = l.place.id
                     val up = drag.id == id
                     RouteRow(
-                        l, first = i == 0, last = i == lines.lastIndex, up = up,
+                        l, first = i == 0, last = i == lines.lastIndex, up = up, draggable = dragging,
                         onOpen = { onOpen(l.place) },
                         earlier = shown.swapped(id, -1)?.let { new -> { onOrder(new) } },
                         later = shown.swapped(id, 1)?.let { new -> { onOrder(new) } },
@@ -395,15 +413,17 @@ internal fun RoutePage(
                 item {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (route.places.none { it.kind == PlaceKind.DEST }) SetDestination(onSetDestination)
-                        if (ids.any { route.movable(it, 1) != null }) {
-                            Text(
-                                "Drag a stop by its handle to change the order for everyone.",
-                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                            )
-                        }
                         val times = lines.mapNotNull { it.arrival as? ArrivalRow.State.OnTheWay }
                         if (times.isNotEmpty()) TimesNote(times.any { it.rough })
                     }
+                }
+                if (ids.any { route.movable(it, 1) != null }) item {
+                    SwitchRow_(
+                        Ic.drag, "Drag and drop",
+                        if (dragging) "Drag a stop by its handle, or hold the row. With gloves on, the arrows are easier: turn this off to get them back."
+                        else "Move stops by dragging them instead. The arrows are easier with gloves on.",
+                        dragging, onDragging,
+                    )
                 }
             }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -425,8 +445,10 @@ private fun RouteRow(
     last: Boolean,
     /** It's being dragged. */
     up: Boolean,
+    /** It has a handle; otherwise arrows. */
+    draggable: Boolean,
     onOpen: () -> Unit,
-    /** Move it one place, for those who can't drag; null where it can't go. */
+    /** Move it one place; null where it can't go. */
     earlier: (() -> Unit)?,
     later: (() -> Unit)?,
     onLift: () -> Unit,
@@ -473,11 +495,14 @@ private fun RouteRow(
                                     later?.let { CustomAccessibilityAction("Move later") { it(); true } },
                                 )
                             }
-                            .pointerInput(l.place.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { lift() }, onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
-                                ) { change, amount -> change.consume(); by(amount.y) }
-                            }
+                            .then(
+                                if (!draggable) Modifier
+                                else Modifier.pointerInput(l.place.id) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { lift() }, onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
+                                    ) { change, amount -> change.consume(); by(amount.y) }
+                                }
+                            )
                     )
                     .heightIn(min = 72.dp).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -495,7 +520,15 @@ private fun RouteRow(
             }
             // The times stay in one column, with or without a handle.
             if (!movable && l.arrival is ArrivalRow.State.OnTheWay) Spacer(Modifier.width(56.dp))
-            if (movable) {
+            if (movable && !draggable) {
+                // One above the other: a stop's down arrow is next to the up arrow of the stop below, and both do the
+                // same, so missing by a little is fine.
+                Column(Modifier.padding(vertical = 3.dp).clip(MaterialTheme.shapes.medium).background(colors.surfaceContainer)) {
+                    Arrow(Ic.up, "Move ${l.place.label} earlier", "earlier_${l.place.number}", earlier)
+                    Arrow(Ic.down, "Move ${l.place.label} later", "later_${l.place.number}", later)
+                }
+            }
+            if (movable && draggable) {
                 Box(
                     Modifier.size(width = 56.dp, height = 64.dp).testTag("drag_${l.place.id}")
                         // A handle is only for this, so it comes up at once and not after the first few millimetres.
