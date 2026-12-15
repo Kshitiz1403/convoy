@@ -902,7 +902,7 @@ fun RideContent(
             }
             RidePage.ROUTE -> RoutePage(
                 route = route,
-                line = { placeLine(it, route, state, settings.arrivalTimes) },
+                line = { p, on -> placeLine(p, on, state, settings.arrivalTimes) },
                 onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
                 onOrder = actions::orderStops,
                 onAddStop = { search(fromRoute = true) },

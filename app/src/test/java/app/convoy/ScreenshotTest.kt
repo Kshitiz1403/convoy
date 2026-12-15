@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
@@ -206,6 +210,21 @@ class ScreenshotTest {
         ),
         dark = true, page = RidePage.ROUTE,
     )
+    @Test fun stopsDragging() = dragging("22i_stops_dragging")
+    @Test fun stopsDraggingDark() = dragging("22i_stops_dragging_dark", dark = true)
+    /** The first stop, on its way to second place. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun dragging(name: String, dark: Boolean = false) {
+        ride(name, Fake.onTheWay, dark = dark, page = RidePage.ROUTE)
+        val handle = compose.onNodeWithTag("drag_s1")
+        handle.performTouchInput { down(center) }
+        repeat(20) {
+            handle.performTouchInput { moveBy(Offset(0f, 2.6.dp.toPx())) }
+            compose.mainClock.advanceTimeBy(32)
+        }
+        compose.mainClock.advanceTimeBy(600)
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
     @Test fun stopsMenu() = ride("22e_stops_menu", Fake.atBreakfast, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun stopsMenuAhead() = ride("22f_stops_menu_ahead", Fake.onTheWay, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun stopsPlanning() = ride("22g_stops_planning", Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders, times = Times()))

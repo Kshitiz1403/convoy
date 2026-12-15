@@ -62,6 +62,29 @@ data class Route(val places: List<RoutePlace> = emptyList()) {
     fun wayTo(uid: String, to: RoutePlace): List<RoutePlace> =
         if (to.aheadOf(uid)) ahead(uid).takeWhile { it.id != to.id } + to else listOf(to)
 
+    /** The stop before ([by] -1) or after (1) this one, if the two can change places. Stops somebody has been to stay put. */
+    fun movable(id: String, by: Int): String? {
+        val stops = stops
+        val from = stops.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return null
+        val other = stops.getOrNull(from + by) ?: return null
+        return other.id.takeIf { stops[from].visits.isEmpty() && other.visits.isEmpty() }
+    }
+
+    /** The stops' ids with this one moved up (-1) or down (1) one place; null if it can't be. */
+    fun swapped(id: String, by: Int): List<String>? {
+        movable(id, by) ?: return null
+        val from = stops.indexOfFirst { it.id == id }
+        return stops.map { it.id }.toMutableList().apply { add(from + by, removeAt(from)) }
+    }
+
+    /** The same route with the stops in this order. */
+    fun reordered(ids: List<String>): Route {
+        val stops = ids.mapNotNull(::find).mapIndexed { i, p -> p.copy(number = i + 1, place = p.place.copy(order = i + 1.0)) }
+        if (stops.size != this.stops.size) return this
+        val next = stops.iterator()
+        return Route(places.map { if (it.kind == PlaceKind.STOP) next.next() else it })
+    }
+
     /**
      * Where a new stop goes: wherever it adds the least distance, measured in straight lines from [from]. Never
      * before a stop somebody has already been to. The result is its [Place.order].
