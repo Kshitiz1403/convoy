@@ -43,7 +43,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.util.Date
 
 /** A place on my way, as the panel and the route page show it. */
@@ -153,7 +155,7 @@ private fun RouteButton(onClick: () -> Unit) {
 
 /** The place's marker, as on the map: the stop's number, or its icon. A tick once you're there. */
 @Composable
-private fun PlaceBadge(p: RoutePlace, here: Boolean, done: Boolean) {
+internal fun PlaceBadge(p: RoutePlace, here: Boolean, done: Boolean, size: Dp = 40.dp) {
     val signals = LocalSignals.current
     val colors = MaterialTheme.colorScheme
     val (bg, fg) = when {
@@ -168,9 +170,12 @@ private fun PlaceBadge(p: RoutePlace, here: Boolean, done: Boolean) {
         p.kind == PlaceKind.DEST -> Ic.flag
         else -> null
     }
-    Box(Modifier.size(40.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(painterResource(icon), null, tint = fg, modifier = Modifier.size(22.dp))
-        else Text("${p.number}", color = fg, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Box(Modifier.size(size).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+        if (icon != null) Icon(painterResource(icon), null, tint = fg, modifier = Modifier.size(size * 0.55f))
+        else Text(
+            "${p.number}", color = fg, fontWeight = FontWeight.Bold,
+            style = if (size > 40.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+        )
     }
 }
 
@@ -228,7 +233,8 @@ internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier) {
     Text(
         if (rough) "“About” is a rough time, without traffic. Time at stops isn't counted. Data © OpenStreetMap contributors."
         else "Times from Google Maps, with traffic. Time at stops isn't counted.",
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
     )
 }

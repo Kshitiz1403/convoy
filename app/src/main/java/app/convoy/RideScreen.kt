@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -72,6 +74,7 @@ internal val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C
 private const val DEST_COLOR = "#263238"
 private const val REGROUP_COLOR = "#E07A00"
 private const val HALT_COLOR = "#D32F2F"
+private const val PIN_COLOR = "#1B5EBF"
 private const val LOW_BATTERY = 20
 
 /** Same colour for a rider on every phone: index in the sorted member list. */
@@ -252,6 +255,12 @@ sealed interface RideDialog {
     /** A friend: where they are, and Navigate. Shows them live, by [uid]. */
     data class Rider(val uid: String) : RideDialog
 }
+
+/** Where the map should go. [zoom] null: as it is. */
+private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
+
+/** Shown as a card at the bottom ([BottomCard]), not as a popup. */
+private val RideDialog?.isCard: Boolean get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -619,10 +628,15 @@ fun RideContent(
     // How much of the map the top and bottom panels cover, so the map keeps things clear of them.
     var topPanelPx by remember { mutableIntStateOf(0) }
     var bottomPanelPx by remember { mutableIntStateOf(0) }
-    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = bottomPanelPx.toDp()) }
+    var cardPx by remember { mutableIntStateOf(0) }
     var fallbackNoticeHidden by remember { mutableStateOf(false) }
     var updateHidden by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(initialDialog) }
+    var aim by remember { mutableStateOf<Aim?>(null) }
+    // The map centres on what these two are about, so keep that clear of their card. Looking up one of the
+    // group's places leaves the map alone.
+    val cardOnMap = if (dialog is RideDialog.Pin || dialog is RideDialog.Rider) cardPx else 0
+    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
     var page by remember { mutableStateOf(initialPage) }
     /** Past rides open from the map and from Settings; Back goes where you came from. */
     var pastRidesFrom by remember { mutableStateOf(RidePage.MAP) }
@@ -660,8 +674,8 @@ fun RideContent(
         opening = true
         when (val found = actions.locate(shared)) {
             is Located.Here -> {
-                mapHandle.focus(found.place.lat, found.place.lng, 14.0)
                 dialog = RideDialog.Pin(found.place)
+                aim = Aim(found.place.lat, found.place.lng, 14.0)
             }
             is Located.Search -> {
                 searchFor = found.query
@@ -733,9 +747,21 @@ fun RideContent(
         }
     }
 
+    // Centre on what the card is about once it's up: in the part of the map it leaves free.
+    LaunchedEffect(aim, cardOnMap > 0) {
+        val a = aim
+        if (a == null || cardOnMap == 0) return@LaunchedEffect
+        repeat(2) { withFrameNanos {} } // the map hears about the card a frame later
+        mapHandle.focus(a.lat, a.lng, a.zoom)
+        aim = null
+    }
+    // Where the place on the card is, until it's decided what it's for.
+    val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, PIN_COLOR, icon = Ic.place) }
+
     Box(Modifier.fillMaxSize()) {
-        map(mapHandle, riderPoints, placePoints, trailLines, mapPadding, { lat, lng ->
+        map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
             dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
+            aim = Aim(lat, lng, null)
         }) { id ->
             // A friend, or one of the group's places: the same as tapping them in the panels.
             if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
@@ -778,8 +804,8 @@ fun RideContent(
                 }
                 // Centres on them behind their card, so closing it leaves them in view.
                 FriendStrip(friends, me, now, ids, route, onShare = actions::shareCode) { r ->
-                    if (r.lat != null && r.lng != null) mapHandle.focus(r.lat, r.lng)
                     dialog = RideDialog.Rider(r.uid)
+                    if (r.lat != null && r.lng != null) aim = Aim(r.lat, r.lng, 15.0)
                 }
             }
             state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
@@ -808,9 +834,10 @@ fun RideContent(
             }
         }
 
-        // --- bottom: map buttons, then the panel ---
+        // --- bottom: map buttons, then the panel. Out of the way while a card is there: the panel can be taller. ---
+        val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -867,7 +894,7 @@ fun RideContent(
                     onPick = { p ->
                         page = RidePage.MAP
                         dialog = RideDialog.Pin(p)
-                        mapHandle.focus(p.lat, p.lng, 13.0)
+                        aim = Aim(p.lat, p.lng, 13.0)
                     },
                     onBack = { page = if (forRoute) RidePage.ROUTE else RidePage.MAP },
                     initialQuery = searchFor,
@@ -896,6 +923,71 @@ fun RideContent(
             RidePage.MAP -> Unit
         }
 
+        // A card about something on the map. It goes by itself if that's gone.
+        val card = when (val d = dialog) {
+            is RideDialog.Pin -> d
+            is RideDialog.PlaceMenu -> d.takeIf { route.find(it.id) != null }
+            is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
+            else -> null
+        }
+        BottomCard(
+            card,
+            name = { d ->
+                when (d) {
+                    is RideDialog.Pin -> d.place.label
+                    is RideDialog.PlaceMenu -> route.find(d.id)?.label
+                    is RideDialog.Rider -> state.riders[d.uid]?.name
+                    else -> null
+                }.orEmpty()
+            },
+            onDismiss = { if (it is RideDialog.Pin) pinDone() else dialog = null },
+            onHeight = { cardPx = it },
+        ) { d ->
+            when (d) {
+                is RideDialog.Pin -> PickedPlaceCard(
+                    place = d.place,
+                    me = me,
+                    placeName = actions::placeName,
+                    dest = state.dest,
+                    stopsFull = route.full,
+                    onSet = { kind, place -> actions.setPlace(kind, place); pinDone() },
+                    onClose = ::pinDone,
+                )
+                is RideDialog.PlaceMenu -> route.find(d.id)?.let { p ->
+                    GroupPlaceCard(
+                        p = p,
+                        myId = myId,
+                        me = me,
+                        rows = if (!settings.arrivalTimes) emptyList()
+                        else EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
+                        rowColor = { uid -> parse(riderColor(uid, ids)) },
+                        watch = { on -> actions.watchArrivals(p.id.takeIf { on && settings.arrivalTimes }) },
+                        onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },
+                        onShow = { dialog = null; page = RidePage.MAP; mapHandle.focus(p.place.lat, p.place.lng, 14.0) },
+                        onAddStop = { dialog = null; search(fromRoute = page == RidePage.ROUTE) },
+                        onSkip = { skip -> dialog = null; actions.skipPlace(p, skip) },
+                        onRemove = { dialog = null; actions.removePlace(p) },
+                        onClose = { dialog = null },
+                    )
+                }
+                is RideDialog.Rider -> state.riders[d.uid]?.let { r ->
+                    FriendCard(
+                        r = r,
+                        color = parse(riderColor(r.uid, ids)),
+                        me = me,
+                        now = now,
+                        route = route,
+                        onNavigate = {
+                            dialog = null
+                            if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
+                        },
+                        onClose = { dialog = null },
+                    )
+                }
+                else -> Unit
+            }
+        }
+
         // A past ride, also the one that just ended: over the map and pages (but under a crash countdown).
         state.openRide?.let { id -> state.pastRides?.firstOrNull { it.has(id) } }?.let { ride ->
             key(state.openRide) {
@@ -912,34 +1004,7 @@ fun RideContent(
         state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
     }
 
-    when (val d = dialog) {
-        is RideDialog.Pin -> PinDialog(
-            place = d.place,
-            me = me,
-            placeName = actions::placeName,
-            // With somewhere to go already, another place is more likely on the way there.
-            stopFirst = state.dest != null,
-            stopsFull = route.full,
-            onSet = { kind, place -> actions.setPlace(kind, place); pinDone() },
-            onDismiss = ::pinDone,
-        )
-        is RideDialog.PlaceMenu -> route.find(d.id)?.let { p ->
-            PlaceMenuDialog(
-                p = p,
-                myId = myId,
-                me = me,
-                rows = if (!settings.arrivalTimes) emptyList()
-                else EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
-                rowColor = { uid -> parse(riderColor(uid, ids)) },
-                watch = { on -> actions.watchArrivals(p.id.takeIf { on && settings.arrivalTimes }) },
-                onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },
-                onShow = { dialog = null; page = RidePage.MAP; mapHandle.focus(p.place.lat, p.place.lng, 14.0) },
-                onAddStop = { dialog = null; search(fromRoute = page == RidePage.ROUTE) },
-                onSkip = { skip -> dialog = null; actions.skipPlace(p, skip) },
-                onRemove = { dialog = null; actions.removePlace(p) },
-                onDismiss = { dialog = null },
-            )
-        }
+    when (dialog) {
         RideDialog.EndRide -> AlertDialog(
             modifier = DialogTags,
             onDismissRequest = { dialog = null },
@@ -964,21 +1029,7 @@ fun RideContent(
                 onDismiss = { dialog = null },
             )
         }
-        is RideDialog.Rider -> state.riders[d.uid]?.let { r ->
-            RiderDialog(
-                r = r,
-                color = parse(riderColor(r.uid, ids)),
-                me = me,
-                now = now,
-                route = route,
-                onNavigate = {
-                    dialog = null
-                    if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
-                },
-                onDismiss = { dialog = null },
-            )
-        }
-        null -> Unit
+        else -> Unit // the cards, above
     }
 
     // Opened a group link while in a group: the same group needs nothing; another one, ask first.
@@ -1203,9 +1254,9 @@ private fun FriendStrip(
     }
 }
 
-private data class FriendStatus(val text: String, val alarming: Boolean = false, val faded: Boolean = false)
+internal data class FriendStatus(val text: String, val alarming: Boolean = false, val faded: Boolean = false)
 
-private fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendStatus {
+internal fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendStatus {
     if (!r.riding) return FriendStatus("Not riding", faded = true)
     if (r.ts == 0L) return FriendStatus("Waiting for GPS", faded = true)
     val age = now - r.ts
@@ -1221,7 +1272,7 @@ private fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendSta
 }
 
 @Composable
-private fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false) {
+internal fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false) {
     Box(
         Modifier.size(size).alpha(if (faded) 0.45f else 1f).background(color, CircleShape).border(2.dp, Color.White, CircleShape),
         contentAlignment = Alignment.Center,
@@ -1567,246 +1618,8 @@ private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit) {
 
 // --- dialogs ---
 
-@Composable
-private fun PinDialog(
-    place: Place,
-    me: Fix?,
-    placeName: suspend (Double, Double) -> String?,
-    /** Which button stands out. Their order stays the same. */
-    stopFirst: Boolean,
-    /** No more stops fit. */
-    stopsFull: Boolean,
-    onSet: (PlaceKind, Place) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var label by remember(place) { mutableStateOf(place.label) }
-    var lookingUp by remember(place) { mutableStateOf(place.label == DROPPED_PIN) }
-    LaunchedEffect(place) {
-        if (place.label == DROPPED_PIN) {
-            placeName(place.lat, place.lng)?.let { label = it }
-            lookingUp = false
-        }
-    }
-    val signals = LocalSignals.current
-    AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = onDismiss,
-        icon = { Icon(painterResource(Ic.pin), null) },
-        title = { PinTitle(label, lookingUp) },
-        text = {
-            Text(
-                listOfNotNull(Geo.describe(me, place.lat, place.lng), "Everyone gets an alert and a Go button.").joinToString(". "),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            // Full-width, well-separated targets: easier with gloves, harder to hit the wrong one.
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val strong = ButtonDefaults.buttonColors()
-                val quiet = ButtonDefaults.filledTonalButtonColors()
-                Button(
-                    onClick = { onSet(PlaceKind.DEST, place.copy(label = label)) },
-                    colors = if (stopFirst) quiet else strong,
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pin_dest"),
-                ) {
-                    Icon(painterResource(Ic.flag), null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (stopFirst) "Change destination to this" else "Set as destination")
-                }
-                Button(
-                    onClick = { onSet(PlaceKind.STOP, place.copy(label = label)) },
-                    enabled = !stopsFull,
-                    colors = if (stopFirst) strong else quiet,
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pin_stop"),
-                ) {
-                    Icon(painterResource(Ic.route), null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (stopsFull) "${Route.MOST_STOPS} stops is the most" else "Add as a stop")
-                }
-                FilledTonalButton(
-                    onClick = { onSet(PlaceKind.REGROUP, place.copy(label = label)) },
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = signals.regroup, contentColor = signals.onRegroup),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pin_regroup"),
-                ) {
-                    Icon(painterResource(Ic.regroup), null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Regroup here")
-                }
-                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
-            }
-        },
-    )
-}
-
-@Composable
-private fun PlaceMenuDialog(
-    p: RoutePlace,
-    myId: String,
-    me: Fix?,
-    /** When everyone gets there; empty with arrival times off. */
-    rows: List<ArrivalRow>,
-    rowColor: (String) -> Color,
-    /** Called with true while this is open. */
-    watch: (Boolean) -> Unit,
-    onNavigate: () -> Unit,
-    onShow: () -> Unit,
-    onAddStop: () -> Unit,
-    /** True: not for me. False: for me after all. */
-    onSkip: (Boolean) -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val place = p.place
-    DisposableEffect(p.id) {
-        watch(true)
-        onDispose { watch(false) }
-    }
-    AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                painterResource(
-                    when (p.kind) {
-                        PlaceKind.DEST -> Ic.flag
-                        PlaceKind.REGROUP -> Ic.regroup
-                        PlaceKind.STOP -> Ic.route
-                    }
-                ),
-                null,
-            )
-        },
-        title = { Text(place.label, textAlign = TextAlign.Center) },
-        text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    listOfNotNull(
-                        if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
-                        // With arrival times, each line has the distance by road.
-                        if (rows.isEmpty()) Geo.describe(me, place.lat, place.lng) else null,
-                        place.byName?.let { if (p.kind == PlaceKind.STOP) "added by $it" else "set by $it" },
-                    ).joinToString(" · "),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (rows.isNotEmpty()) ArrivalList(rows, rowColor)
-            }
-        },
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                Button(onClick = onNavigate, modifier = Modifier.testTag("place_navigate")) {
-                    Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Navigate")
-                }
-                TextButton(onClick = onShow, modifier = Modifier.testTag("place_show")) { Text("Show on map") }
-                when {
-                    p.kind == PlaceKind.DEST ->
-                        TextButton(onClick = onAddStop, modifier = Modifier.testTag("place_add_stop")) { Text("Add a stop on the way") }
-                    p.aheadOf(myId) -> TextButton(onClick = { onSkip(true) }, modifier = Modifier.testTag("place_skip")) { Text("Skip it, just for me") }
-                    // Riding past too close can look like having been there.
-                    !p.isHere(myId) && !p.over ->
-                        TextButton(onClick = { onSkip(false) }, modifier = Modifier.testTag("place_unskip")) { Text("I'm still going there") }
-                }
-                TextButton(
-                    onClick = onRemove,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("place_remove"),
-                ) { Text("Remove for everyone") }
-            }
-        },
-    )
-}
-
-/** Who gets there when, first to arrive first. */
-@Composable
-private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color) {
-    val colors = MaterialTheme.colorScheme
-    val shown = rows.mapNotNull { it.state as? ArrivalRow.State.OnTheWay }
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).testTag("arrivals"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (r in rows) {
-            val onTheWay = r.state as? ArrivalRow.State.OnTheWay
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("arrival_${r.name}")) {
-                Avatar(r.name, color(r.uid), 36.dp, faded = r.state is ArrivalRow.State.Unknown || r.state is ArrivalRow.State.Gone)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(r.name, style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        when (val s = r.state) {
-                            is ArrivalRow.State.OnTheWay -> "${EtaText.duration(s.seconds, s.rough)} · ${EtaText.distance(s.meters)}"
-                            ArrivalRow.State.There -> "There now"
-                            ArrivalRow.State.Working -> "Working it out…"
-                            is ArrivalRow.State.Gone -> s.at?.let { "Left ${clock(it)}" } ?: "Skipped it"
-                            is ArrivalRow.State.Unknown -> s.why
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                onTheWay?.let { Text(clock(it), style = MaterialTheme.typography.titleMedium, color = colors.onSurface) }
-                if (r.state == ArrivalRow.State.There) Icon(painterResource(Ic.check), null, tint = LocalSignals.current.go, modifier = Modifier.size(22.dp))
-            }
-        }
-    }
-    if (shown.isNotEmpty()) TimesNote(shown.any { it.rough })
-}
-
-/** A friend's card: how far and how they're doing, and Navigate to where they are now. */
-@Composable
-private fun RiderDialog(r: Rider, color: Color, me: Fix?, now: Long, route: Route, onNavigate: () -> Unit, onDismiss: () -> Unit) {
-    val status = friendStatus(r, me, now, route)
-    val located = r.lat != null && r.lng != null
-    val age = now - r.ts
-    val fresh = r.riding && r.ts > 0 && age <= Thresholds.STALE_MS
-    val details = listOfNotNull(
-        // The chip's status only gives the distance while they're riding with a signal.
-        Geo.describe(me, r.lat, r.lng)?.takeUnless { fresh },
-        if (located && r.ts > 0 && !r.riding) "location from ${Geo.ago(age)} ago" else null, // riding: the status says it
-        r.battery?.takeIf { fresh }?.let { "battery $it%" },
-    )
-    AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = onDismiss,
-        icon = { Avatar(r.name, color, 48.dp, faded = status.faded) },
-        title = { Text(r.name, modifier = Modifier.testTag("rider_card")) },
-        text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    status.text,
-                    textAlign = TextAlign.Center,
-                    color = if (status.alarming) MaterialTheme.colorScheme.error else Color.Unspecified,
-                )
-                if (details.isNotEmpty()) Text(details.joinToString(" · ").replaceFirstChar { it.uppercase() }, textAlign = TextAlign.Center)
-                val note = when {
-                    !located -> "${r.name}'s location isn't known yet."
-                    // Google Maps gets a fixed point; it can't follow someone who's moving.
-                    fresh && r.speed >= MOVING_M_S -> "Navigate takes you to where ${r.name} is now. It won't follow them as they ride."
-                    else -> null
-                }
-                note?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onNavigate, enabled = located, modifier = Modifier.testTag("rider_navigate")) {
-                Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Navigate")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("rider_close")) { Text("Close") } },
-    )
-}
-
 /** Without a ride running, your position is looked up again when you come back to Convoy after this long. */
 private const val OLD_FIX_MS = 2 * 60_000L
-
-/** Faster than walking pace: about 7 km/h. */
-private const val MOVING_M_S = 2.0
 
 @Composable
 private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
@@ -1831,20 +1644,3 @@ private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
 /** Popups are separate windows; expose their test tags too, for on-device automation. */
 internal val DialogTags = Modifier.semantics { testTagsAsResourceId = true }
 
-/**
- * The pin popup's title. Always exactly two lines tall, loading or loaded, short name or long, so
- * the buttons under it don't jump when the name arrives mid-tap.
- */
-@Composable
-internal fun PinTitle(label: String, lookingUp: Boolean) {
-    Text(
-        if (lookingUp) "Finding the place name…" else label,
-        style = MaterialTheme.typography.headlineSmall,
-        textAlign = TextAlign.Center,
-        minLines = 2,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        color = if (lookingUp) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-        modifier = Modifier.fillMaxWidth().testTag("pin_title"),
-    )
-}

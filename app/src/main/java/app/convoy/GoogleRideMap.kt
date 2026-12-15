@@ -106,7 +106,9 @@ fun GoogleRideMap(
         handle.attach(
             owner = camera,
             focus = { lat, lng, zoom ->
-                scope.launch { camera.animateSafely(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lng), zoom.toFloat())) }
+                val at = LatLng(lat, lng)
+                val update = if (zoom == null) CameraUpdateFactory.newLatLng(at) else CameraUpdateFactory.newLatLngZoom(at, zoom.toFloat())
+                scope.launch { camera.animateSafely(update) }
             },
             fit = { points ->
                 val bounds = LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()

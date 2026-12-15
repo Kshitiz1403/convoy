@@ -120,7 +120,7 @@ fun LibreRideMap(
             handle.attach(
                 owner = mapView,
                 focus = { lat, lng, zoom ->
-                    m.animateCamera(CameraUpdateFactory.newCameraPosition(centred(lat, lng, zoom)), 600)
+                    m.animateCamera(CameraUpdateFactory.newCameraPosition(centred(lat, lng, zoom ?: m.cameraPosition.zoom)), 600)
                 },
                 fit = { points ->
                     val bounds = LatLngBounds.Builder()

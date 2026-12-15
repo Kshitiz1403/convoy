@@ -75,7 +75,7 @@ class RiderCardTest {
     @Test fun `Close just closes`() {
         show()
         tap("rider_Ravi")
-        tap("rider_close")
+        tap("card_close")
         compose.onNodeWithTag("rider_card").assertDoesNotExist()
         assertEquals(emptyList<Pair<Double, Double>>(), navigatedTo)
     }

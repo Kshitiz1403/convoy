@@ -140,6 +140,18 @@ class RouteScreenTest {
     @Test fun `remove one for everyone`() {
         show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("s2"))
         tap("place_remove")
+        assertEquals("asks first", emptyList<String>(), did)
+        compose.onNodeWithText("Tap again").assertExists()
+        tap("place_remove")
         assertEquals(listOf("remove s2"), did)
+        none("card")
+    }
+
+    @Test fun `thinking twice about removing one`() {
+        show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("s2"))
+        tap("place_remove")
+        compose.mainClock.advanceTimeBy(5_000)
+        tap("place_remove")
+        assertEquals(emptyList<String>(), did)
     }
 }
