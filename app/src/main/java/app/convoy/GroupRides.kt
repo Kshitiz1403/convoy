@@ -184,11 +184,13 @@ object GroupRides {
 object RideNames {
     private const val REACHED_M = 1_000.0
 
-    /** The last place the group set that this ride got to: "Lonavala". */
-    fun place(route: List<TrailPoint>, places: List<Place>): String? =
-        places.lastOrNull { p ->
-            p.label != DROPPED_PIN && p.label.isNotBlank() && route.any { Geo.distanceM(it.lat, it.lng, p.lat, p.lng) <= REACHED_M }
-        }?.label?.substringBefore(",")?.trim()
+    /** The last place the group set that this ride got to: "Lonavala". On a round trip, rather one on the way than "Home". */
+    fun place(route: List<TrailPoint>, places: List<Place>): String? {
+        fun near(p: Place, at: TrailPoint) = Geo.distanceM(at.lat, at.lng, p.lat, p.lng) <= REACHED_M
+        val reached = places.filter { p -> p.label != DROPPED_PIN && p.label.isNotBlank() && route.any { near(p, it) } }
+        val named = reached.lastOrNull { !near(it, route.first()) } ?: reached.lastOrNull()
+        return named?.label?.substringBefore(",")?.trim()
+    }
 
     /** "Sunday morning ride" */
     fun day(at: Long, zone: TimeZone = TimeZone.getDefault()): String {

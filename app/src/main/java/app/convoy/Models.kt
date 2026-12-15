@@ -26,6 +26,9 @@ data class Place(
     val by: String? = null,
     val byName: String? = null,
     val ts: Long = 0,
+    /** Stops only: which one it is, and where it comes among them (lowest first). */
+    val id: String = "",
+    val order: Double = 0.0,
 )
 
 data class Halt(
@@ -124,6 +127,8 @@ const val DROPPED_PIN = "Dropped pin"
 enum class PlaceKind(val key: String, val label: String, val spoken: String) {
     DEST("dest", "Destination", "destination"),
     REGROUP("regroup", "Regroup", "regroup point"),
+    /** One of several on the way: see [Route]. */
+    STOP("stops", "Stop", "stop"),
 }
 
 /** Tunables for the automatic alerts. */

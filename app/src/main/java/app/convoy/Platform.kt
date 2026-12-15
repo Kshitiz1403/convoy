@@ -34,17 +34,29 @@ import java.security.MessageDigest
 
 /** Hands turn-by-turn navigation to Google Maps. */
 object Nav {
+    private const val MAPS = "com.google.android.apps.maps"
+
     fun open(context: Context, lat: Double, lng: Double) {
-        // mode=l is Google Maps' two-wheeler mode (where available); d is driving.
-        val mode = if (Ride.prefs.twoWheeler) "l" else "d"
-        val maps = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng&mode=$mode"))
-            .setPackage("com.google.android.apps.maps")
         try {
-            context.startActivity(maps)
+            context.startActivity(directions(lat, lng))
         } catch (_: ActivityNotFoundException) {
-            bestEffort { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))) }
+            bestEffort { context.startActivity(onAnyMap(lat, lng)) }
         }
     }
+
+    /** For a notification, which can't try one and then the other. */
+    fun intent(context: Context, lat: Double, lng: Double): Intent {
+        val hasMaps = context.packageManager.getLaunchIntentForPackage(MAPS) != null
+        return if (hasMaps) directions(lat, lng) else onAnyMap(lat, lng)
+    }
+
+    private fun directions(lat: Double, lng: Double): Intent {
+        // mode=l is Google Maps' two-wheeler mode (where available); d is driving.
+        val mode = if (Ride.prefs.twoWheeler) "l" else "d"
+        return Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng&mode=$mode")).setPackage(MAPS)
+    }
+
+    private fun onAnyMap(lat: Double, lng: Double) = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
 }
 
 /**

@@ -48,10 +48,51 @@ data class Arrivals(
     val failed: Boolean = false,
 )
 
+/** The road from one of the group's places to the next. */
+data class Leg(val from: Spot, val to: Spot)
+
+/** What has been worked out so far. Places are known by [RoutePlace.id]. */
+data class Times(
+    val to: Map<String, Arrivals> = emptyMap(),
+    /** Null where there's no road. */
+    val legs: Map<Leg, RoadTrip?> = emptyMap(),
+    /** The last try for one of [legs] got no answer. */
+    val legsFailed: Boolean = false,
+)
+
 /**
- * Keeps arrival times for the destination and the regroup point, asking for new ones only when they'd matter:
- * Google's are limited per day (see the README). Your own are kept up while Convoy is on screen; everyone's
- * only while you're looking at them.
+ * What to ask for: each rider's way to the place they get to next, and the ways between the places after
+ * that. Those are the same for everyone, so someone's arrival at the fourth place takes one question about
+ * them, not four.
+ */
+data class Trips(
+    val places: Map<String, Spot>,
+    /** Who's on their way to a place first, and where they are. */
+    val riders: Map<String, Map<String, Spot>>,
+    val legs: Set<Leg>,
+) {
+    companion object {
+        /** Mine along the whole route; friends' ([uid to where they are][friends]) as far as the place being looked at. */
+        fun of(route: Route, myId: String, me: Spot?, friends: Map<String, Spot>, watched: String?): Trips {
+            val riders = mutableMapOf<String, MutableMap<String, Spot>>()
+            val legs = mutableSetOf<Leg>()
+            fun add(uid: String, here: Spot, way: List<RoutePlace>) {
+                riders.getOrPut(way.firstOrNull()?.id ?: return) { mutableMapOf() }[uid] = here
+                legs += way.zipWithNext { a, b -> Leg(a.spot, b.spot) }
+            }
+            me?.let { add(myId, it, route.ahead(myId)) }
+            route.find(watched.orEmpty())?.let { to ->
+                for ((uid, here) in friends) if (to.aheadOf(uid)) add(uid, here, route.wayTo(uid, to))
+            }
+            return Trips(route.places.associate { it.id to it.spot }, riders, legs)
+        }
+    }
+}
+
+/**
+ * Keeps arrival times for the group's places, asking for new ones only when they'd matter: Google's are
+ * limited per day (see the README). Your own are kept up while Convoy is on screen; everyone's only while
+ * you're looking at them.
  */
 class EtaBook(private val roads: RoadTimes) {
     private class Entry(val from: Spot, val at: Long, val trip: RoadTrip?)
@@ -61,30 +102,33 @@ class EtaBook(private val roads: RoadTimes) {
         var failedAt: Long? = null
     }
 
-    private val pages = mutableMapOf<PlaceKind, Page>()
+    private val pages = mutableMapOf<String, Page>()
+    private val legs = mutableMapOf<Leg, Entry>()
+    private var legsFailedAt: Long? = null
     private var mode: Any? = null
 
-    private val _arrivals = MutableStateFlow<Map<PlaceKind, Arrivals>>(emptyMap())
-    val arrivals: StateFlow<Map<PlaceKind, Arrivals>> = _arrivals.asStateFlow()
+    private val _times = MutableStateFlow(Times())
+    val times: StateFlow<Times> = _times.asStateFlow()
 
     /**
      * Brings the times up to date, asking for those that are due.
      *
-     * @param places the destination and regroup point, where set
-     * @param riders who to keep times for, per place, and where they are
      * @param mode how times are worked out (two-wheeler or car, Google or not): a change starts over
      */
-    suspend fun update(places: Map<PlaceKind, Spot>, riders: (PlaceKind) -> Map<String, Spot>, mode: Any, now: Long) {
+    suspend fun update(trips: Trips, mode: Any, now: Long) {
         if (mode != this.mode) {
             this.mode = mode
             pages.clear()
+            legs.clear()
+            legsFailedAt = null
         }
-        pages.entries.removeAll { (kind, page) -> places[kind] != page.to }
+        pages.entries.removeAll { (id, page) -> trips.places[id] != page.to }
         publish()
-        for ((kind, to) in places) {
-            val page = pages.getOrPut(kind) { Page(to) }
+        for ((id, riders) in trips.riders) {
+            val to = trips.places[id] ?: continue
+            val page = pages.getOrPut(id) { Page(to) }
             if (page.failedAt?.let { now - it < RETRY_MS } == true) continue
-            val due = riders(kind).filter { (uid, here) ->
+            val due = riders.filter { (uid, here) ->
                 metres(here, to) > ARRIVED_M && isDue(page.entries[uid], here, to, now)
             }.toList()
             if (due.isEmpty()) continue
@@ -96,6 +140,27 @@ class EtaBook(private val roads: RoadTimes) {
                 throw e
             } catch (_: Exception) {
                 page.failedAt = now
+            }
+            publish()
+        }
+        updateLegs(trips.legs, now)
+    }
+
+    /** The places don't move, so once an hour is plenty, for the traffic. */
+    private suspend fun updateLegs(wanted: Set<Leg>, now: Long) {
+        // Those not on anyone's way now are kept a while: a friend's card opened again shouldn't ask again.
+        legs.entries.removeAll { (leg, e) -> leg !in wanted && now - e.at >= LEG_MS }
+        for (leg in wanted) {
+            if (legs[leg]?.let { now - it.at < LEG_MS } == true) continue
+            if (legsFailedAt?.let { now - it < RETRY_MS } == true) break
+            try {
+                val trip = if (metres(leg.from, leg.to) <= ARRIVED_M) RoadTrip(0, 0.0) else roads(listOf(leg.from), leg.to).single()
+                legs[leg] = Entry(leg.from, now, trip)
+                legsFailedAt = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                legsFailedAt = now
             }
             publish()
         }
@@ -112,13 +177,17 @@ class EtaBook(private val roads: RoadTimes) {
     }
 
     private fun publish() {
-        _arrivals.value = pages.mapValues { (_, page) ->
-            Arrivals(
-                etas = page.entries.mapNotNull { (uid, e) -> e.trip?.let { uid to Eta(e.from, page.to, it, e.at) } }.toMap(),
-                noRoad = page.entries.filterValues { it.trip == null }.keys.toSet(),
-                failed = page.failedAt != null,
-            )
-        }
+        _times.value = Times(
+            to = pages.mapValues { (_, page) ->
+                Arrivals(
+                    etas = page.entries.mapNotNull { (uid, e) -> e.trip?.let { uid to Eta(e.from, page.to, it, e.at) } }.toMap(),
+                    noRoad = page.entries.filterValues { it.trip == null }.keys.toSet(),
+                    failed = page.failedAt != null,
+                )
+            },
+            legs = legs.mapValues { it.value.trip },
+            legsFailed = legsFailedAt != null,
+        )
     }
 
     companion object {
@@ -128,6 +197,7 @@ class EtaBook(private val roads: RoadTimes) {
         private const val SHORTEST_MS = 5 * 60_000L
         private const val LONGEST_MS = 15 * 60_000L
         private const val RETRY_MS = 60_000L
+        private const val LEG_MS = 60 * 60_000L
     }
 }
 
@@ -141,6 +211,8 @@ data class ArrivalRow(
         /** [at]: epoch ms. */
         data class OnTheWay(val seconds: Long, val meters: Double, val at: Long, val rough: Boolean) : State
         data object There : State
+        /** Been there and set off again ([at]: when), or null: went past or skipped it. */
+        data class Gone(val at: Long?) : State
         /** Being worked out. */
         data object Working : State
         /** No time for them, and why. */
@@ -149,20 +221,41 @@ data class ArrivalRow(
 }
 
 object EtaText {
-    /** When a rider who's [here] gets to [to]. */
-    fun stateOf(uid: String, here: Spot?, to: Place, arrivals: Arrivals?, now: Long): ArrivalRow.State {
+    private val noRoad = ArrivalRow.State.Unknown("No road found")
+    private val failed = ArrivalRow.State.Unknown("Couldn't work it out. Trying again…")
+
+    /** When a rider who's [here] gets to [to], by way of the places they still have before it. */
+    fun stateOf(uid: String, here: Spot?, to: RoutePlace, route: Route, times: Times, now: Long): ArrivalRow.State {
+        if (to.isHere(uid)) return ArrivalRow.State.There
+        if (!to.aheadOf(uid)) return ArrivalRow.State.Gone(to.visits[uid]?.takeIf { it.at != null }?.left)
         if (here == null) return ArrivalRow.State.Unknown("Location not known yet")
-        if (metres(here, Spot(to.lat, to.lng)) <= EtaBook.ARRIVED_M) return ArrivalRow.State.There
+        if (metres(here, to.spot) <= EtaBook.ARRIVED_M) return ArrivalRow.State.There
+        val way = route.wayTo(uid, to)
+        val next = way.first()
+        val arrivals = times.to[next.id]
         val eta = arrivals?.etas?.get(uid)
-        return when {
+        var rough = false
+        var seconds = 0L
+        var meters = 0.0
+        when {
+            metres(here, next.spot) <= EtaBook.ARRIVED_M -> Unit
             eta != null -> {
-                val s = eta.secondsLeft(here, now)
-                ArrivalRow.State.OnTheWay(s, eta.metersLeft(here, now), now + s * 1000, eta.trip.rough)
+                seconds = eta.secondsLeft(here, now)
+                meters = eta.metersLeft(here, now)
+                rough = eta.trip.rough
             }
-            arrivals != null && uid in arrivals.noRoad -> ArrivalRow.State.Unknown("No road found")
-            arrivals?.failed == true -> ArrivalRow.State.Unknown("Couldn't work it out. Trying again…")
-            else -> ArrivalRow.State.Working
+            arrivals != null && uid in arrivals.noRoad -> return noRoad
+            arrivals?.failed == true -> return failed
+            else -> return ArrivalRow.State.Working
         }
+        for (leg in way.zipWithNext { a, b -> Leg(a.spot, b.spot) }) {
+            if (leg !in times.legs) return if (times.legsFailed) failed else ArrivalRow.State.Working
+            val trip = times.legs[leg] ?: return noRoad
+            seconds += trip.seconds
+            meters += trip.meters
+            rough = rough || trip.rough
+        }
+        return ArrivalRow.State.OnTheWay(seconds, meters, now + seconds * 1000, rough)
     }
 
     /** Whose times to ask for, and where they are: you, and friends on a ride with a signal. */
@@ -174,14 +267,16 @@ object EtaText {
     }
 
     /** You and your friends, first to arrive first; whoever has no time comes last. */
-    fun rows(myId: String, me: Spot?, friends: List<Rider>, to: Place, arrivals: Arrivals?, now: Long): List<ArrivalRow> {
-        val mine = ArrivalRow(myId, "You", stateOf(myId, me, to, arrivals, now))
+    fun rows(myId: String, me: Spot?, friends: List<Rider>, to: RoutePlace, route: Route, times: Times, now: Long): List<ArrivalRow> {
+        val mine = ArrivalRow(myId, "You", stateOf(myId, me, to, route, times, now))
         val theirs = friends.map { r ->
             val here = if (r.lat != null && r.lng != null) Spot(r.lat, r.lng) else null
             val state = when {
                 !r.riding -> ArrivalRow.State.Unknown("Not riding")
-                r.ts > 0 && now - r.ts > Thresholds.STALE_MS -> ArrivalRow.State.Unknown("No signal · ${Geo.ago(now - r.ts)}")
-                else -> stateOf(r.uid, here, to, arrivals, now)
+                // They've been there, whatever their signal is now.
+                to.visits[r.uid] == null && r.ts > 0 && now - r.ts > Thresholds.STALE_MS ->
+                    ArrivalRow.State.Unknown("No signal · ${Geo.ago(now - r.ts)}")
+                else -> stateOf(r.uid, here, to, route, times, now)
             }
             ArrivalRow(r.uid, r.name, state)
         }
@@ -194,7 +289,8 @@ object EtaText {
         ArrivalRow.State.There -> 0
         is ArrivalRow.State.OnTheWay -> 1
         ArrivalRow.State.Working -> 2
-        is ArrivalRow.State.Unknown -> 3
+        is ArrivalRow.State.Gone -> 3
+        is ArrivalRow.State.Unknown -> 4
     }
 
     /** "25 min", "1 h 5 min"; a rough one is "about 1 h 5 min", to the nearest 5 minutes. */

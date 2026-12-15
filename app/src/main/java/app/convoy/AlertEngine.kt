@@ -5,8 +5,8 @@ sealed interface AlertAction {
     /** Loud: alarm tone and vibration, then speech, plus a notification. */
     data class Alarm(val spoken: String, val urgent: Boolean, val title: String, val text: String) : AlertAction
 
-    /** Soft: a short chime, then speech, plus a notification. */
-    data class Chime(val spoken: String, val title: String, val text: String) : AlertAction
+    /** Soft: a short chime, then speech, plus a notification unless what's on screen says it already. */
+    data class Chime(val spoken: String, val title: String, val text: String, val notify: Boolean = true) : AlertAction
 
     /** Speech only, optionally with a short buzz (feedback on something you did). */
     data class Say(val spoken: String, val vibrate: Boolean) : AlertAction
@@ -31,6 +31,10 @@ class AlertEngine(
     companion object {
         /** Halts sent shortly before the ride started still alert (e.g. you started late). */
         const val GRACE_MS = 2 * 60_000L
+        /** Friends' arrivals are announced only this soon. */
+        private const val ARRIVAL_FRESH_MS = 5 * 60_000L
+        /** A place reached this soon after it was set was set there ("regroup here, where I am"). */
+        private const val HERE_ALREADY_MS = 60_000L
     }
 
     private val gapArmed = mutableMapOf<String, Boolean>()
@@ -125,8 +129,115 @@ class AlertEngine(
         )
     }
 
-    /** Runs every few seconds: has anyone stopped for a while, or drifted far away? */
-    fun checkRiders(riders: Map<String, Rider>, myId: String?, me: Fix?, now: Long): List<AlertAction> = buildList {
+    // --- the route ---
+
+    private val stopsSeen = mutableSetOf<String>()
+    private val visitsSeen = mutableMapOf<Pair<String, String>, Long>()
+    private var lastNext: RoutePlace? = null
+    /** Leaving aside the regroup point, which can be anywhere along the way. */
+    private fun nextOnRoute(route: Route, myId: String?) =
+        myId?.let { route.ahead(it).firstOrNull { p -> p.kind != PlaceKind.REGROUP } }
+
+    /**
+     * The stops changed. A friend's new stop is announced, and so is any other change that leaves me with another
+     * next stop, since the directions I'm following still go to the old one. [mine]: I changed it myself just now.
+     */
+    fun onStops(route: Route, myId: String?, me: Fix?, mine: Boolean): List<AlertAction> = buildList {
+        val next = nextOnRoute(route, myId)
+        val before = lastNext
+        lastNext = next
+        val added = route.stops.filter { stopsSeen.add(it.id) && it.place.ts >= startedAt && it.place.by != myId }
+        for (p in added) {
+            val by = p.place.byName ?: "the group"
+            val first = if (p.id == next?.id) " It's your next stop." else ""
+            add(
+                AlertAction.Chime(
+                    spoken = "New stop from $by: ${p.label}. ${Geo.spoken(me, p.place.lat, p.place.lng)}".trim() + first,
+                    title = "New stop: ${p.label}",
+                    text = "Added by $by.$first Open Convoy to navigate.",
+                )
+            )
+        }
+        // My own progress also changes what's next; that's [onStop]'s to say.
+        if (mine || added.isNotEmpty() || before?.kind != PlaceKind.STOP || before.id == next?.id) return@buildList
+        val now = route.find(before.id)
+        val said = next?.let(StopText::next)
+        when {
+            now == null -> add(
+                AlertAction.Chime(
+                    spoken = listOfNotNull("${before.label} was taken off the route.", said?.let { "$it." }).joinToString(" "),
+                    title = "${before.label} is off the route", text = said ?: "Tap to open Convoy",
+                )
+            )
+            myId != null && now.aheadOf(myId) && said != null -> add(
+                AlertAction.Chime(spoken = "The order of the stops changed. $said.", title = said, text = "The order of the stops changed.")
+            )
+        }
+    }
+
+    /**
+     * I got to a place, left it, or rode past. [route] already knows. Without a connection, nothing is said about
+     * friends: where they were last heard of may be long out of date.
+     */
+    fun onStop(
+        event: StopEvent, route: Route, riders: Map<String, Rider>, myId: String?, me: Fix?, connected: Boolean, now: Long,
+    ): List<AlertAction> {
+        val p = event.place
+        val next = myId?.let { route.ahead(it).firstOrNull() }
+        lastNext = nextOnRoute(route, myId)
+        val said = next?.let { "${StopText.next(it)}." }
+        val spoken = when (event) {
+            is StopEvent.Reached -> {
+                // Set where I already was.
+                if (p.place.by == myId && now - p.place.ts < HERE_ALREADY_MS) return emptyList()
+                val missing = StopText.missing(p, riders, myId, now)
+                val company = if (!connected) null else when (missing.size) {
+                    0 -> if (StopText.others(riders, myId, now).isEmpty()) null else "Everyone's here."
+                    1 -> "Waiting for ${missing[0].name}. ${Geo.spoken(me, missing[0].lat, missing[0].lng)}".trim()
+                    else -> "Waiting for ${StopText.names(missing.map { it.name })}."
+                }
+                listOfNotNull("You've reached ${p.label}.", company)
+            }
+            is StopEvent.Left -> {
+                if (p.kind == PlaceKind.DEST) return emptyList()
+                val missing = StopText.missing(p, riders, myId, now).map { it.name }
+                val behind = if (!connected) null else when (missing.size) {
+                    0 -> null
+                    1 -> "${missing[0]} hasn't reached ${p.label} yet."
+                    else -> "${StopText.names(missing)} haven't reached ${p.label} yet."
+                }
+                listOfNotNull(said, behind)
+            }
+            is StopEvent.Passed -> listOfNotNull("You passed ${p.label}.", said)
+        }
+        return if (spoken.isEmpty()) emptyList() else listOf(AlertAction.Say(spoken.joinToString(" "), vibrate = true))
+    }
+
+    /** Friends getting to the group's places. Arrivals that only get through much later (no signal there) aren't news. */
+    fun onVisits(route: Route, riders: Map<String, Rider>, myId: String?, now: Long): List<AlertAction> = buildList {
+        for (p in route.places) for ((uid, visit) in p.visits) {
+            val at = visit.at ?: continue
+            if (uid == myId || visitsSeen.put(Route.key(p.kind, p.place) to uid, at) == at) continue
+            if (at < startedAt || now - at > ARRIVAL_FRESH_MS || !visit.here) continue
+            if (p.place.by == uid && at - p.place.ts < HERE_ALREADY_MS) continue // set where they already were
+            val name = riders[uid]?.name ?: continue
+            val all = myId != null && p.isHere(myId) && StopText.missing(p, riders, myId, now).isEmpty()
+            add(
+                AlertAction.Chime(
+                    spoken = "$name reached ${p.label}." + if (all) " Everyone's here." else "",
+                    title = "$name reached ${p.label}",
+                    text = if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
+                    // Where I am too: the notification for the next place says who's missing.
+                    notify = myId == null || !p.isHere(myId),
+                )
+            )
+        }
+    }
+
+    /** Runs every few seconds: has anyone stopped for a while, or drifted far away? Stopping at one of [places] is what they're for. */
+    fun checkRiders(
+        riders: Map<String, Rider>, myId: String?, me: Fix?, now: Long, places: List<RoutePlace> = emptyList(),
+    ): List<AlertAction> = buildList {
         if (me == null) return@buildList
         val iAmMoving = (me.speed ?: 0f) > 5f && now - me.time < 30_000
         for (r in riders.values) {
@@ -152,7 +263,7 @@ class AlertEngine(
             // Stopped while I'm still riding: maybe a breakdown or a fall. Once per stop.
             val since = r.stillSince
             if (since != null && iAmMoving && now - since > Thresholds.STOPPED_ALERT_MS &&
-                stopAnnounced[r.uid] != since
+                stopAnnounced[r.uid] != since && places.none { it.distanceTo(r.lat, r.lng) <= StopWatch.PARKED_M }
             ) {
                 stopAnnounced[r.uid] = since
                 val mins = (now - since) / 60_000

@@ -69,11 +69,37 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await denied("nobody can list the groups", call("GET", "groups", "meera"));
   await denied("rides can't be read without signing in", call("GET", `${G}/rides`, null));
 
+  const stop = (by, more = {}) => ({ lat: 18.5, lng: 73.8, label: "Tea", by, byName: "Asha", ts: NOW, order: 1, ...more });
+  await allowed("Asha adds a stop", call("PUT", `${G}/stops/s1`, "asha", stop("asha")));
+  await allowed("...and another", call("PUT", `${G}/stops/s2`, "asha", stop("asha", { order: 2 })));
+  await denied("nobody adds one in someone else's name", call("PUT", `${G}/stops/s3`, "ravi", stop("asha")));
+  await denied("...or changes where it is", call("PUT", `${G}/stops/s1`, "ravi", stop("ravi", { lat: 0 })));
+  await denied("......not even that alone", call("PUT", `${G}/stops/s1/lat`, "ravi", 0));
+  await denied("a stop needs a place", call("PUT", `${G}/stops/s3`, "asha", { label: "Tea", by: "asha", order: 1 }));
+  await denied("...and a group", call("PUT", "groups/NOPE22/stops/s1", "asha", stop("asha")));
+  await denied("...and signing in", call("PUT", `${G}/stops/s3`, null, stop("asha")));
+  await allowed("anyone puts the stops in another order", call("PATCH", G, "ravi", { "stops/s1/order": 2, "stops/s2/order": 1 }));
+  check("   (the order)", (await call("GET", `${G}/stops/s1/order`, "asha")).json === 2);
+  await denied("not one that's gone", call("PATCH", G, "ravi", { "stops/s1/order": 1, "stops/gone/order": 2 }));
+  await denied("not to something that isn't a number", call("PUT", `${G}/stops/s1/order`, "ravi", "first"));
+
+  await allowed("Ravi gets to a stop", call("PUT", `${G}/visits/s1/ravi`, "ravi", { at: 1000 }));
+  await allowed("...and leaves", call("PUT", `${G}/visits/s1/ravi`, "ravi", { at: 1000, left: 2000 }));
+  await allowed("Asha skips it", call("PUT", `${G}/visits/s1/asha`, "asha", { left: 1500 }));
+  await allowed("...or not", call("DELETE", `${G}/visits/s1/asha`, "asha"));
+  await denied("not for someone else", call("PUT", `${G}/visits/s1/ravi`, "asha", { left: 1 }));
+  await denied("only times", call("PUT", `${G}/visits/s1/asha`, "asha", { at: "noon" }));
+  await denied("...and nothing else", call("PUT", `${G}/visits/s1/asha`, "asha", { at: 1, note: "x" }));
+  await allowed("anyone removes a stop, with its visits", call("PATCH", G, "asha", { "stops/s1": null, "visits/s1": null }));
+  check("   (both gone)", (await call("GET", `${G}/visits/s1`, "asha")).json === null && (await call("GET", `${G}/stops/s1`, "asha")).json === null);
+  await allowed("...also one a friend removed just before", call("PATCH", G, "ravi", { "stops/s1": null, "visits/s1": null }));
+
   // What was there before still works.
   await allowed("a position", call("PUT", `${G}/riders/ravi`, "ravi", { name: "Ravi", riding: true }));
   await denied("...not someone else's", call("PUT", `${G}/riders/asha`, "ravi", { name: "Ravi" }));
   await allowed("a halt", call("PUT", `${G}/events/e1`, "ravi", { uid: "ravi", ts: NOW }));
   await allowed("a destination", call("PUT", `${G}/dest`, "ravi", { by: "ravi", lat: 1, lng: 1 }));
+  await allowed("...removed", call("DELETE", `${G}/dest`, "asha"));
 
   console.log(failed ? `${failed} failed` : "all good");
   process.exit(failed ? 1 : 0);

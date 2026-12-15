@@ -169,6 +169,10 @@ object Ic {
     @DrawableRes val navigate = R.drawable.ic_navigation
     @DrawableRes val flag = R.drawable.ic_flag
     @DrawableRes val regroup = R.drawable.ic_groups
+    @DrawableRes val route = R.drawable.ic_route
+    @DrawableRes val add = R.drawable.ic_add
+    @DrawableRes val up = R.drawable.ic_arrow_up
+    @DrawableRes val down = R.drawable.ic_arrow_down
     @DrawableRes val bike = R.drawable.ic_two_wheeler
     @DrawableRes val batteryLow = R.drawable.ic_battery_alert
     @DrawableRes val battery = R.drawable.ic_battery_saver
