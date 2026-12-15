@@ -193,7 +193,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - **Everyone moves on by themselves.** A friend who's behind keeps the stop as their next one until they've been there.
     Riding past without stopping moves you on too, and so does stopping at a later one (that takes two minutes to
     count, so that a red light there on the way out doesn't).
-  - Not going to one? Tap it, then **Skip it, just for me**. **Remove for everyone** takes it off the route. If your next
+  - Not going to one? Tap it, then **Skip for me**. **Remove for all** (tap it twice) takes it off the route. If your next
     stop changes because of someone else, Convoy tells you, as your directions still lead to the old one.
   - A friend waiting at a stop isn't reported as "stopped for 3 minutes". The destination and the regroup point work the
     same way, except that the destination stays until someone removes it.

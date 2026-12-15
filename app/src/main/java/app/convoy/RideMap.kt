@@ -136,13 +136,13 @@ class InitialCamera {
 /** Lets buttons outside the map move the camera, whichever map is showing. It opens at [start], or on the riders ([InitialCamera]). */
 class MapHandle(val start: MapStart? = null) {
     private var owner: Any? = null
-    private var focusImpl: ((lat: Double, lng: Double, zoom: Double) -> Unit)? = null
+    private var focusImpl: ((lat: Double, lng: Double, zoom: Double?) -> Unit)? = null
     private var fitImpl: ((List<MapPoint>) -> Unit)? = null
     private var centerImpl: (() -> Fix?)? = null
 
     fun attach(
         owner: Any,
-        focus: (Double, Double, Double) -> Unit,
+        focus: (Double, Double, Double?) -> Unit,
         fit: (List<MapPoint>) -> Unit,
         center: () -> Fix?,
     ) {
@@ -164,7 +164,8 @@ class MapHandle(val start: MapStart? = null) {
         centerImpl = null
     }
 
-    fun focus(lat: Double, lng: Double, zoom: Double = 15.0) {
+    /** [zoom] null: as it is. */
+    fun focus(lat: Double, lng: Double, zoom: Double? = 15.0) {
         focusImpl?.invoke(lat, lng, zoom)
     }
 

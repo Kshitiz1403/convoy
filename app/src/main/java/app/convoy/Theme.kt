@@ -171,6 +171,8 @@ object Ic {
     @DrawableRes val regroup = R.drawable.ic_groups
     @DrawableRes val route = R.drawable.ic_route
     @DrawableRes val add = R.drawable.ic_add
+    @DrawableRes val skip = R.drawable.ic_skip_next
+    @DrawableRes val undo = R.drawable.ic_undo
     @DrawableRes val up = R.drawable.ic_arrow_up
     @DrawableRes val down = R.drawable.ic_arrow_down
     @DrawableRes val bike = R.drawable.ic_two_wheeler

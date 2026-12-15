@@ -125,6 +125,12 @@ class ScreenshotTest {
     @Test fun updateDark() = ride("13e_update_available_dark", Fake.notRiding.copy(update = UpdateState.Available(Fake.release)), dark = true)
 
     @Test fun riderCard() = ride("14_rider_card", dialog = RideDialog.Rider("ravi"))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun placeMenuSmallPhone() = ride(
+        "11b_place_menu_small_phone", Fake.riding.copy(times = Fake.times, riders = Fake.riders + Fake.extraRiders), dialog = RideDialog.PlaceMenu("dest"),
+    )
+    @Test fun pinDialogDark() = ride("10c_pin_dialog_dark", Fake.onTheWay, dark = true, dialog = RideDialog.Pin(Place(18.75, 73.41, "Highway Food Court, Lonavala")))
+    @Test fun stopsMenuDark() = ride("22h_stops_menu_dark", Fake.onTheWay, dark = true, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
     @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
     @Test fun switchGroup() = ride("15_switch_group", Fake.riding.copy(linkedCode = "P4WN8Q"))
