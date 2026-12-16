@@ -76,11 +76,38 @@ class Prefs(context: Context) {
 
     /** The latest odometer reading. */
     var odometer: Odometer?
-        get() = if (sp.contains("odoKm")) Odometer(sp.getInt("odoKm", 0), sp.getLong("odoAtM", 0).toDouble()) else null
+        get() = if (sp.contains("odoKm")) Odometer(sp.getInt("odoKm", 0), sp.getLong("odoAtM", 0).toDouble(), sp.getLong("odoAt", 0)) else null
         set(v) = sp.edit().apply {
-            if (v == null) remove("odoKm").remove("odoAtM")
-            else putInt("odoKm", v.readingKm).putLong("odoAtM", v.atRiddenM.toLong())
+            if (v == null) remove("odoKm").remove("odoAtM").remove("odoAt")
+            else putInt("odoKm", v.readingKm).putLong("odoAtM", v.atRiddenM.toLong()).putLong("odoAt", v.at)
         }.apply()
+
+    /** Show how far the tank still goes, and warn: on unless the rider turns it off. Nothing happens until they fill it in. */
+    var fuelOn: Boolean
+        get() = sp.getBoolean("fuelOn", true)
+        set(v) = sp.edit().putBoolean("fuelOn", v).apply()
+
+    var fuel: Fuel?
+        get() = if (sp.contains("fuelRangeKm")) {
+            Fuel(sp.getFloat("fuelRangeKm", 0f).toDouble(), sp.getLong("fuelAtM", 0).toDouble(), sp.getLong("fuelAt", 0))
+        } else null
+        set(v) = sp.edit().apply {
+            if (v == null) remove("fuelRangeKm").remove("fuelAtM").remove("fuelAt")
+            else putFloat("fuelRangeKm", v.rangeKm.toFloat()).putLong("fuelAtM", v.atRiddenM.toLong()).putLong("fuelAt", v.at)
+        }.apply()
+
+    /** The bike's: km per litre, and how many litres a full tank is. 0: not known. */
+    var kmPerLitre: Float
+        get() = sp.getFloat("kmPerLitre", 0f)
+        set(v) = sp.edit().putFloat("kmPerLitre", v).apply()
+    var tankLitres: Float
+        get() = sp.getFloat("tankLitres", 0f)
+        set(v) = sp.edit().putFloat("tankLitres", v).apply()
+
+    /** They last typed the range from the bike's display, rather than litres. */
+    var fuelByRange: Boolean
+        get() = sp.getBoolean("fuelByRange", false)
+        set(v) = sp.edit().putBoolean("fuelByRange", v).apply()
 
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean

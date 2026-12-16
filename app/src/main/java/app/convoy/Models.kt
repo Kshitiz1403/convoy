@@ -21,6 +21,8 @@ data class Rider(
     val version: String? = null,
     /** When they last opened it (0.23.0 and later). */
     val seen: Long = 0,
+    /** About how far their tank still goes, in km, if they filled that in (0.25.0 and later). */
+    val fuelKm: Int? = null,
 )
 
 data class Place(

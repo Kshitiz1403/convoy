@@ -36,6 +36,16 @@ import java.security.MessageDigest
 object Nav {
     private const val MAPS = "com.google.android.apps.maps"
 
+    /** Petrol pumps nearby, in Google Maps. Convoy doesn't look for them itself: that search isn't free. */
+    fun petrolPumps(context: Context) {
+        val search = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=petrol+pump"))
+        try {
+            context.startActivity(Intent(search).setPackage(MAPS))
+        } catch (_: ActivityNotFoundException) {
+            bestEffort { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/petrol+pump"))) }
+        }
+    }
+
     fun open(context: Context, lat: Double, lng: Double) {
         try {
             context.startActivity(directions(lat, lng))

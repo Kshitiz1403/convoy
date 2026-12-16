@@ -5,8 +5,13 @@ sealed interface AlertAction {
     /** Loud: alarm tone and vibration, then speech, plus a notification. */
     data class Alarm(val spoken: String, val urgent: Boolean, val title: String, val text: String) : AlertAction
 
-    /** Soft: a short chime, then speech, plus a notification unless what's on screen says it already. */
-    data class Chime(val spoken: String, val title: String, val text: String, val notify: Boolean = true) : AlertAction
+    /**
+     * Soft: a short chime, then speech, plus a notification unless what's on screen says it already.
+     * [fuel]: tapping that opens the fuel card.
+     */
+    data class Chime(
+        val spoken: String, val title: String, val text: String, val notify: Boolean = true, val fuel: Boolean = false,
+    ) : AlertAction
 
     /** Speech only, optionally with a short buzz (feedback on something you did). */
     data class Say(val spoken: String, val vibrate: Boolean) : AlertAction
@@ -36,6 +41,9 @@ class AlertEngine(
         /** A place reached this soon after it was set was set there ("regroup here, where I am"). */
         private const val HERE_ALREADY_MS = 60_000L
         private const val REMIND_AGAIN_MS = 30 * 60_000L
+        private const val JUST_FILLED_IN_MS = 30 * 60_000L
+        /** Standing this long may be a fuel stop. */
+        private const val FUEL_STOP_MS = 2 * 60_000L
     }
 
     private val gapArmed = mutableMapOf<String, Boolean>()
@@ -262,6 +270,76 @@ class AlertEngine(
                 text = next?.let(StopText::next) ?: "Open Convoy and tap Break to ask your friends to stop.",
             )
         )
+    }
+
+    // --- fuel ---
+
+    private var fuelNoted: Long? = null
+    private var fuelLevel = FuelLevel.FINE
+    /** When I stood still and was asked whether I'm filling up. */
+    private var askedAtStop = 0L
+
+    /**
+     * My own tank: tells me once at 50 and 20 km, and when it should be empty. Also asks for the new number when I'm
+     * standing somewhere that looks like a fuel stop.
+     *
+     * @param stillSince since when I've been in one spot
+     * @param askedFor someone has asked for a fuel stop in the last half hour
+     */
+    fun checkFuel(fuel: Fuel?, riddenM: Double, stillSince: Long?, askedFor: Boolean, now: Long): List<AlertAction> {
+        if (fuel == null) {
+            fuelNoted = null
+            return emptyList()
+        }
+        val left = fuel.leftKm(riddenM)
+        val level = FuelLevel.of(left)
+        if (fuel.at != fuelNoted) {
+            fuelNoted = fuel.at
+            // Filled in just now: they know. From a while before this ride, they may have forgotten.
+            fuelLevel = if (fuel.at >= startedAt - JUST_FILLED_IN_MS) level else FuelLevel.FINE
+        }
+        val about = FuelText.about(left)
+        if (level > fuelLevel) {
+            fuelLevel = level
+            return listOf(
+                when (level) {
+                    FuelLevel.EMPTY -> AlertAction.Chime(
+                        "By Convoy's count your tank is empty. If you've filled up, tell Convoy.",
+                        "Your tank should be empty", "Filled up? Tap to update it.", fuel = true,
+                    )
+                    FuelLevel.VERY_LOW -> AlertAction.Chime(
+                        "Only about $about kilometers of fuel left. Look for a petrol pump.",
+                        "Fuel for about $about km", "Tap to find a petrol pump", fuel = true,
+                    )
+                    else -> AlertAction.Chime(
+                        "You have fuel for about $about kilometers.", "Fuel for about $about km", "Tap to find a petrol pump, or to update it", fuel = true,
+                    )
+                }
+            )
+        }
+        val fuelStop = stillSince != null && now - stillSince >= FUEL_STOP_MS && (askedFor || level > FuelLevel.FINE)
+        if (fuelStop && askedAtStop != stillSince && fuel.at < stillSince) {
+            askedAtStop = stillSince
+            return listOf(
+                AlertAction.Chime("If you're filling up, tell Convoy how much is in the tank.", "Filling up?", "Tap to update your fuel", fuel = true)
+            )
+        }
+        return emptyList()
+    }
+
+    private val friendsFuel = mutableMapOf<String, FuelLevel>()
+
+    /** A friend's tank is getting low: told once at 50 and 20 km, again after they've filled up. */
+    fun checkFriendsFuel(riders: Map<String, Rider>, myId: String?, now: Long): List<AlertAction> = buildList {
+        for (r in riders.values) {
+            val left = r.fuelKm
+            if (r.uid == myId || !r.riding || now - r.ts > Thresholds.STALE_MS || left == null) continue
+            val level = FuelLevel.of(left.toDouble())
+            val before = friendsFuel.put(r.uid, level) ?: FuelLevel.FINE
+            if (level > before) {
+                add(AlertAction.Chime("${r.name} has fuel for about $left kilometers.", "${r.name}: fuel for about $left km", "Plan a petrol pump soon"))
+            }
+        }
     }
 
     /** Runs every few seconds: has anyone stopped for a while, or drifted far away? Stopping at one of [places] is what they're for. */

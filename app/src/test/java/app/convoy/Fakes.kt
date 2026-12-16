@@ -49,6 +49,10 @@ internal open class NoActions : RideActions {
     override fun renameRide(id: String, name: String) {}
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun setOdometer(on: Boolean) {}
+    override fun setFuelOn(on: Boolean) {}
+    override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {}
+    override fun findPetrolPump() {}
+    override fun fuelHandled() {}
     override fun noteOdometer(km: Int?) {}
     override fun setRideOdometer(rideId: String, start: Int?, end: Int?) {}
     override fun setCrashDetection(on: Boolean) {}

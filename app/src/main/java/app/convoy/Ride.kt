@@ -33,7 +33,8 @@ import kotlin.random.Random
  * Database layout:
  *   groups/{code}/meta                  {createdAt, createdBy}
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?,
- *                                        version, seen}  which Convoy they have, and when they last opened it
+ *                                        version, seen, (which Convoy they have, and when they last opened it)
+ *                                        fuelKm?}  about how far their tank still goes
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
@@ -125,9 +126,55 @@ object Ride {
 
     fun noteOdometer(km: Int) {
         askOdometer.value = false
-        prefs.odometer = Odometer(km, prefs.riddenM)
+        readOdometer(Odometer(km, prefs.riddenM, System.currentTimeMillis()))
         odoStart.value = km
     }
+
+    /** The latest reading. It also shows how much of the tank was used without Convoy knowing. */
+    fun readOdometer(now: Odometer) {
+        setFuel(prefs.fuel?.corrected(prefs.odometer, now))
+        prefs.odometer = now
+    }
+
+    /** Every metre ridden with Convoy, the ride in progress included (to 100 m or so). */
+    private val _riddenM = MutableStateFlow(0.0)
+    val riddenM: StateFlow<Double> = _riddenM.asStateFlow()
+
+    /** The ride service: how far this ride is now. It's only added to [Prefs.riddenM] when it's over ([addRidden]). */
+    fun riding(distanceM: Double) {
+        val now = prefs.riddenM + distanceM
+        if (now - _riddenM.value >= 100 || now < _riddenM.value) _riddenM.value = now
+    }
+
+    fun addRidden(distanceM: Double) {
+        prefs.riddenM += distanceM
+        _riddenM.value = prefs.riddenM
+    }
+
+    /** What's in my tank; null if not known. */
+    private val _fuel = MutableStateFlow<Fuel?>(null)
+    val fuel: StateFlow<Fuel?> = _fuel.asStateFlow()
+
+    private val _fuelOn = MutableStateFlow(true)
+    val fuelOn: StateFlow<Boolean> = _fuelOn.asStateFlow()
+
+    /** From a fuel notification: show the fuel card, until the ride screen has. */
+    val fuelRequested = MutableStateFlow(false)
+
+    fun noteFuel(rangeKm: Double) = setFuel(Fuel(rangeKm, _riddenM.value, System.currentTimeMillis()))
+
+    private fun setFuel(v: Fuel?) {
+        prefs.fuel = v
+        _fuel.value = v
+    }
+
+    fun setFuelOn(on: Boolean) {
+        prefs.fuelOn = on
+        _fuelOn.value = on
+    }
+
+    /** How far my tank still goes; null if that's not known, or it should have run out. */
+    fun fuelLeftKm(): Double? = if (!_fuelOn.value) null else _fuel.value?.leftKm(_riddenM.value)
 
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
@@ -170,6 +217,10 @@ object Ride {
         _crashDetection.value = prefs.crashDetection
         _intercomHalt.value = prefs.intercomHalt
         _showTrails.value = prefs.trails
+        // With a ride Android or a phone maker cut short: it's still going to be added, when it's resumed or kept.
+        _riddenM.value = prefs.riddenM + (runCatching { RideInProgress(context.filesDir).recorder()?.distanceM }.getOrNull() ?: 0.0)
+        _fuel.value = prefs.fuel
+        _fuelOn.value = prefs.fuelOn
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
             return
@@ -312,6 +363,7 @@ object Ride {
                 "ts" to loc.time,
                 "stillSince" to stillSince,
                 "riding" to true,
+                "fuelKm" to fuelLeftKm()?.takeIf { it > 0 }?.let(FuelText::about),
             )
         )
     }
@@ -554,6 +606,7 @@ object Ride {
             phone = s.str("phone")?.takeIf { it.isNotBlank() },
             version = s.str("version")?.takeIf { it.isNotBlank() },
             seen = s.num("seen")?.toLong() ?: 0L,
+            fuelKm = s.num("fuelKm")?.toInt(),
         )
     }
 

@@ -263,6 +263,12 @@ fun SettingsScreen(
 
                 Section("Your bike")
                 SwitchRow_(
+                    Ic.of(Reason.FUEL), "Fuel range",
+                    if (settings.fuel) "Tell Convoy what's in the tank and it counts down as you ride. Your group sees it, and you all hear at 50 and 20 km."
+                    else "Counts down how far your tank still goes, and warns when someone's gets low",
+                    settings.fuel, actions::setFuelOn,
+                )
+                SwitchRow_(
                     Ic.odometer, "Odometer readings",
                     "Asks for it at the start and end of each ride and keeps it with your past rides, where your group can see it",
                     settings.odometer, actions::setOdometer,

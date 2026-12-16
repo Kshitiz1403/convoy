@@ -263,6 +263,11 @@ class RideService : Service() {
                 val route = Ride.route()
                 perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now(), route.places))
                 updatePrompt(route)
+                if (Ride.fuelOn.value) {
+                    val askedFor = Ride.halts.value.any { it.reason == Reason.FUEL && !it.cancelled && Ride.now() - it.ts < 30 * 60_000L }
+                    perform(e.checkFuel(Ride.fuel.value, Ride.riddenM.value, anchor?.time, askedFor, System.currentTimeMillis()))
+                    perform(e.checkFriendsFuel(Ride.riders.value, Ride.uid.value, Ride.now()))
+                }
                 recorder?.let { r ->
                     perform(e.checkBreak(r.onTheRoadMs(System.currentTimeMillis()), Ride.prefs.breakEveryMin * 60_000L, route, Ride.uid.value, myFix(), Ride.now()))
                 }
@@ -337,7 +342,7 @@ class RideService : Service() {
                 }
                 is AlertAction.Chime -> {
                     a.chime(action.spoken)
-                    if (action.notify) a.notify(action.title, action.text, lasting = false)
+                    if (action.notify) a.notify(action.title, action.text, lasting = action.fuel, opens = if (action.fuel) MainActivity.ACTION_FUEL else null)
                 }
                 is AlertAction.Say -> if (action.vibrate) a.confirm(action.spoken) else a.say(action.spoken)
                 is AlertAction.Ack -> Ride.ack(action.haltId)
@@ -363,6 +368,7 @@ class RideService : Service() {
         }
         val r = unfinished ?: RideRecorder(now)
         recorder = r
+        Ride.riding(r.distanceM)
         Ride.odoStart.value = r.odoStart
         Ride.askOdometer.value = userStarted && unfinished == null && Ride.prefs.odometerOn
         Ride.rideLog = files.log(r.startedAt).apply { if (group == null) group = Ride.groupCode.value }
@@ -392,7 +398,7 @@ class RideService : Service() {
                 PastRides.open.value = ride.part.id
             }
             RideInProgress(filesDir).clear()
-            Ride.prefs.riddenM += r.distanceM
+            Ride.addRidden(r.distanceM)
         } catch (e: Exception) {
             // Storage full, say. What was recorded so far stays, and is tried again later.
             Diag.error("couldn't keep the ride", e)
@@ -678,6 +684,7 @@ class RideService : Service() {
             accuracyM = if (loc.hasAccuracy()) loc.accuracy else null,
             at = loc.time,
         )
+        recorder?.let { Ride.riding(it.distanceM) }
         if (loc.accuracy <= 30f) Ride.rideLog?.add(RideLog.ME, Ride.prefs.name, loc.latitude, loc.longitude, loc.time)
         if (loc.hasSpeed()) crashDetector?.onSpeed(loc.speed.toDouble(), SystemClock.elapsedRealtime())
         // Ignore poor fixes for stop detection so GPS jitter doesn't look like movement.
