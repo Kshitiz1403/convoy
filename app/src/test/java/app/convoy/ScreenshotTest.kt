@@ -195,6 +195,16 @@ class ScreenshotTest {
         dark = true,
         dialog = RideDialog.PlaceMenu("dest"),
     )
+    @Test fun versionsFriendsBehind() = ride("24_versions_friends_behind", Fake.mixedVersions, dialog = RideDialog.Versions)
+    @Test fun versionsFriendsBehindDark() = ride("24_versions_friends_behind_dark", Fake.mixedVersions, dialog = RideDialog.Versions, dark = true)
+    @Test fun versionsMeBehind() = ride(
+        "24b_versions_me_behind",
+        Fake.notRiding.copy(
+            myVersion = "0.21.4", update = UpdateState.Available(Fake.release.copy(version = "0.23.0")),
+            riders = Fake.notRiding.riders + ("ravi" to Fake.notRiding.riders.getValue("ravi").copy(version = "0.22.0")),
+        ),
+        dialog = RideDialog.Versions,
+    )
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun breakReminderSetting() = ride("23_settings_break_reminder", page = RidePage.SETTINGS)
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")

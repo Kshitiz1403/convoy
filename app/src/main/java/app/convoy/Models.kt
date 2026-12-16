@@ -17,6 +17,10 @@ data class Rider(
     val riding: Boolean,
     /** Their own number, if they added it, so SOS texts can reach them. */
     val phone: String? = null,
+    /** The Convoy they have; null for one from before 0.23.0. */
+    val version: String? = null,
+    /** When they last opened it (0.23.0 and later). */
+    val seen: Long = 0,
 )
 
 data class Place(
