@@ -76,9 +76,48 @@ class RideRecorder(val startedAt: Long) {
     private var last: TrailPoint? = null
     private var lastSpeed = 0.0
     private val route = mutableListOf<TrailPoint>()
+    /** Where they've been since when, until they're well away from it: staying long enough is a break. */
+    private var spot: TrailPoint? = null
+    private var spotUntil = startedAt
+    /** When they set off, at the start or after the latest break. */
+    private var setOffAt = startedAt
+
+    /**
+     * How long they've been on the road without a break. Null while they're having one. Waiting at a light or filling
+     * up is too short to count as one.
+     */
+    fun onTheRoadMs(now: Long): Long? {
+        val here = spot ?: return 0
+        return if (spotUntil - here.ts >= BREAK_MS) null else (now - setOffAt).coerceAtLeast(0)
+    }
+
+    /**
+     * Keeps track of breaks. Poor fixes help here: indoors at lunch there are no others. No fixes at all and then
+     * somewhere else (a tunnel) isn't a break.
+     */
+    private fun trackBreak(lat: Double, lng: Double, speedMs: Double, accuracyM: Float, at: Long) {
+        if (at < spotUntil) return
+        val here = spot
+        if (here != null && speedMs >= RIDING_MS && accuracyM <= MAX_ACCURACY_M && at - here.ts < MIN_STAY_MS) {
+            // Still riding: the spot goes along, so that it ends up right where they stop.
+            spot = TrailPoint(lat, lng, at)
+            spotUntil = at
+            return
+        }
+        val away = if (here == null) 0.0 else Geo.distanceM(here.lat, here.lng, lat, lng)
+        if (here != null && away <= SPOT_M + accuracyM) {
+            spotUntil = at
+            return
+        }
+        if (accuracyM > MAX_ACCURACY_M || away / ((at - spotUntil).coerceAtLeast(1) / 1000.0) > MAX_SPEED_MS) return
+        if (here != null && spotUntil - here.ts >= BREAK_MS) setOffAt = at
+        spot = TrailPoint(lat, lng, at)
+        spotUntil = at
+    }
 
     fun onFix(lat: Double, lng: Double, speedMs: Double?, accuracyM: Float?, at: Long) {
         if (at <= lastAt && last != null) return
+        trackBreak(lat, lng, speedMs ?: 0.0, accuracyM ?: 0f, at)
         if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return
         val prev = last
         val step = prev?.let { Geo.distanceM(it.lat, it.lng, lat, lng) } ?: 0.0
@@ -110,10 +149,20 @@ class RideRecorder(val startedAt: Long) {
     fun toJson(): String = JSONObject()
         .put("startedAt", startedAt).put("distanceM", distanceM).put("movingMs", movingMs).put("topSpeedMs", topSpeedMs)
         .put("lastAt", lastAt).put("lastSpeed", lastSpeed).put("route", routeJson(route))
+        .put("setOffAt", setOffAt).put("spotUntil", spotUntil)
         .apply { last?.let { put("last", routeJson(listOf(it))) } }
+        .apply { spot?.let { put("spot", routeJson(listOf(it))) } }
         .toString()
 
     companion object {
+        /** Staying this long in one place is a break. */
+        const val BREAK_MS = 10 * 60_000L
+        /** One place: room to walk around at a stop. */
+        private const val SPOT_M = 150.0
+        private const val RIDING_MS = 5.0
+        /** Having stayed this long, a burst of speed (a GPS glitch, moving the bike) doesn't end the stay. */
+        private const val MIN_STAY_MS = 2 * 60_000L
+
         fun fromJson(json: String?): RideRecorder? = runCatching {
             val o = JSONObject(json ?: return null)
             RideRecorder(o.getLong("startedAt")).apply {
@@ -124,6 +173,9 @@ class RideRecorder(val startedAt: Long) {
                 lastSpeed = o.getDouble("lastSpeed")
                 route += routeFrom(o.getJSONArray("route"))
                 last = routeFrom(o.optJSONArray("last")).firstOrNull()
+                setOffAt = o.optLong("setOffAt", startedAt)
+                spotUntil = o.optLong("spotUntil", startedAt)
+                spot = routeFrom(o.optJSONArray("spot")).firstOrNull()
             }
         }.getOrNull()
     }

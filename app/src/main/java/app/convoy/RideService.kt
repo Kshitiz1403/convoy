@@ -257,6 +257,9 @@ class RideService : Service() {
                 val route = Ride.route()
                 perform(e.checkRiders(Ride.riders.value, Ride.uid.value, myFix(), Ride.now(), route.places))
                 updatePrompt(route)
+                recorder?.let { r ->
+                    perform(e.checkBreak(r.onTheRoadMs(System.currentTimeMillis()), Ride.prefs.breakEveryMin * 60_000L, route, Ride.uid.value, myFix(), Ride.now()))
+                }
                 sosFallback?.let { f ->
                     for (h in f.due(Ride.halts.value, Ride.acks.value, Ride.uid.value, Ride.now())) textSos(h)
                     for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)

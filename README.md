@@ -237,6 +237,9 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
   announced.
+- **Break reminder**: after 2 hours on the road, Convoy says so, and names the next stop if there is one. Then every half
+  hour until you've stopped somewhere for 10 minutes; a fuel stop or a red light doesn't count. Pick 1, 1½, 2 or 3 hours,
+  or turn it off, in ⚙️ → During a ride.
 - **Crash detection (beta, off by default: ⚙️ → During a ride)**: a hard jolt at 25+ km/h followed by 20 seconds
   without riding on starts a loud 30-second countdown with a big **I'M OK** button (over Google Maps too, if
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"

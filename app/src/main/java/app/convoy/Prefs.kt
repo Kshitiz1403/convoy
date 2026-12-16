@@ -51,6 +51,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("dragStops", false)
         set(v) = sp.edit().putBoolean("dragStops", v).apply()
 
+    /** Remind me to take a break after this many minutes on the road; 0: don't. */
+    var breakEveryMin: Int
+        get() = sp.getInt("breakEveryMin", BreakText.DEFAULT_MIN)
+        set(v) = sp.edit().putInt("breakEveryMin", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

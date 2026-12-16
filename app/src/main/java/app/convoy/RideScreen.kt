@@ -144,6 +144,8 @@ data class SettingsUiState(
     /** Stops are dragged into order, instead of moved with arrows. */
     val dragStops: Boolean = false,
 
+    /** Minutes on the road after which Convoy reminds me to take a break; 0: it doesn't. */
+    val breakEveryMin: Int = BreakText.DEFAULT_MIN,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -214,6 +216,8 @@ interface RideActions {
     fun crashOk()
     /** Send the crash SOS now instead of waiting out the countdown. */
     fun crashSosNow()
+    /** Remind me to take a break after this many minutes; 0: don't. */
+    fun setBreakEvery(minutes: Int)
     /** Turning the phone up for halts on or off. */
     fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
@@ -329,6 +333,7 @@ fun RideScreen(code: String) {
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
     var loudHalts by remember { mutableStateOf(Ride.prefs.loudHalts) }
+    var breakEveryMin by remember { mutableIntStateOf(Ride.prefs.breakEveryMin) }
 
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
     var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
@@ -509,6 +514,10 @@ fun RideScreen(code: String) {
             override fun allowSms() = smsPermission.launch(Manifest.permission.SEND_SMS)
             override fun crashOk() = RideService.crashOk(context)
             override fun crashSosNow() = RideService.crashSosNow(context)
+            override fun setBreakEvery(minutes: Int) {
+                breakEveryMin = minutes
+                Ride.prefs.breakEveryMin = minutes
+            }
             override fun setLoudHalts(on: Boolean) {
                 loudHalts = on
                 Ride.prefs.loudHalts = on
@@ -594,6 +603,7 @@ fun RideScreen(code: String) {
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
+            breakEveryMin = breakEveryMin,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,

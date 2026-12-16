@@ -3,6 +3,7 @@ package app.convoy
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -163,6 +165,24 @@ fun SettingsScreen(
                         Ic.layers, "Needs permission", "Allow Convoy to display over other apps",
                         trailing = { FilledTonalButton(onClick = actions::openOverlaySettings) { Text("Allow") } },
                     )
+                }
+                SwitchRow_(
+                    Ic.of(Reason.BREAK), "Break reminder",
+                    if (settings.breakEveryMin > 0) "Says so once you've been on the road this long without stopping for 10 minutes, then every half hour"
+                    else "Reminds you to stop after a long stretch on the road",
+                    settings.breakEveryMin > 0,
+                ) { on -> actions.setBreakEvery(if (on) BreakText.DEFAULT_MIN else 0) }
+                if (settings.breakEveryMin > 0) {
+                    Row(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (min in BreakText.CHOICES) {
+                            FilterChip(
+                                selected = settings.breakEveryMin == min,
+                                onClick = { actions.setBreakEvery(min) },
+                                label = { Text(BreakText.hours(min * 60_000L)) },
+                                modifier = Modifier.testTag("break_$min"),
+                            )
+                        }
+                    }
                 }
                 SwitchRow_(
                     Ic.of(Reason.SOS), "Crash detection (beta)",
