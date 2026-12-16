@@ -41,6 +41,7 @@ class AlertEngine(
         /** A place reached this soon after it was set was set there ("regroup here, where I am"). */
         private const val HERE_ALREADY_MS = 60_000L
         private const val REMIND_AGAIN_MS = 30 * 60_000L
+        private const val JUST_FILLED_IN_MS = 30 * 60_000L
         /** Standing this long may be a fuel stop. */
         private const val FUEL_STOP_MS = 2 * 60_000L
     }
@@ -294,8 +295,8 @@ class AlertEngine(
         val level = FuelLevel.of(left)
         if (fuel.at != fuelNoted) {
             fuelNoted = fuel.at
-            // Filled in just now: they know. From before this ride, they may have forgotten.
-            fuelLevel = if (fuel.at >= startedAt) level else FuelLevel.FINE
+            // Filled in just now: they know. From a while before this ride, they may have forgotten.
+            fuelLevel = if (fuel.at >= startedAt - JUST_FILLED_IN_MS) level else FuelLevel.FINE
         }
         val about = FuelText.about(left)
         if (level > fuelLevel) {
