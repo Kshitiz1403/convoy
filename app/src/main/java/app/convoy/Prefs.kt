@@ -64,6 +64,24 @@ class Prefs(context: Context) {
         get() = sp.getLong("versionsShownAt", 0)
         set(v) = sp.edit().putLong("versionsShownAt", v).apply()
 
+    /** Ask for the odometer at the start and end of each ride: off unless the rider turns it on. */
+    var odometerOn: Boolean
+        get() = sp.getBoolean("odometerOn", false)
+        set(v) = sp.edit().putBoolean("odometerOn", v).apply()
+
+    /** Metres ridden with Convoy on this phone, all rides together (the one in progress counts once it ends). */
+    var riddenM: Double
+        get() = sp.getLong("riddenM", 0).toDouble()
+        set(v) = sp.edit().putLong("riddenM", v.toLong()).apply()
+
+    /** The latest odometer reading. */
+    var odometer: Odometer?
+        get() = if (sp.contains("odoKm")) Odometer(sp.getInt("odoKm", 0), sp.getLong("odoAtM", 0).toDouble()) else null
+        set(v) = sp.edit().apply {
+            if (v == null) remove("odoKm").remove("odoAtM")
+            else putInt("odoKm", v.readingKm).putLong("odoAtM", v.atRiddenM.toLong())
+        }.apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

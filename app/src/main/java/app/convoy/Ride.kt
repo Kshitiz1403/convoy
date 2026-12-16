@@ -117,6 +117,18 @@ object Ride {
     /** While a ride runs: keeps everyone's path for the past rides. Set by the ride service, which adds mine itself. */
     var rideLog: RideLog? = null
 
+    /** What the odometer said at the start of the ride in progress, if it was noted. The ride service keeps it with the ride. */
+    val odoStart = MutableStateFlow<Int?>(null)
+
+    /** A ride has just started, and the rider wants to be asked for the odometer. */
+    val askOdometer = MutableStateFlow(false)
+
+    fun noteOdometer(km: Int) {
+        askOdometer.value = false
+        prefs.odometer = Odometer(km, prefs.riddenM)
+        odoStart.value = km
+    }
+
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
 

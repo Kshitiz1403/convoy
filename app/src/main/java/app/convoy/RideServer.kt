@@ -20,6 +20,9 @@ interface RideServer {
     /** Names a ride for everyone, through one of its parts. Comes back once the server has it. */
     suspend fun rename(group: String, partId: String, by: String, text: String)
 
+    /** My odometer readings for a ride that's there already; null takes one away. Comes back once the server has it. */
+    suspend fun odometer(group: String, partId: String, start: Int?, end: Int?)
+
     /** A rider's full trail, as [PathCode] text. Throws without signal. */
     suspend fun trail(group: String, partId: String): String?
 }
@@ -58,6 +61,11 @@ object FirebaseRides : RideServer {
 
     override suspend fun rename(group: String, partId: String, by: String, text: String) {
         group(group).child("rides/$partId").updateChildren(mapOf("title" to title(by, text), "changedAt" to ServerValue.TIMESTAMP)).await()
+    }
+
+    override suspend fun odometer(group: String, partId: String, start: Int?, end: Int?) {
+        group(group).child("rides/$partId")
+            .updateChildren(mapOf("odoStart" to start, "odoEnd" to end, "changedAt" to ServerValue.TIMESTAMP)).await()
     }
 
     override suspend fun trail(group: String, partId: String): String? =

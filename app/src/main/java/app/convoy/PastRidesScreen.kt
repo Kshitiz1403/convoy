@@ -177,6 +177,16 @@ fun PastRideScreen(
     trails: (String) -> Flow<RideTrails>,
     map: MapSlot,
     mapProvider: MapProvider,
+    /** My id now. After a reinstall I have another one, and my rides from before can't be changed. */
+    myId: String?,
+    /** It has just ended, and I want to be asked for the odometer. */
+    askOdometer: Boolean,
+    /** What the odometer should say now. */
+    odometerNow: Int?,
+    /** I'm asked at the start and end of each ride. */
+    asking: Boolean,
+    onAsking: (Boolean) -> Unit,
+    onOdometer: (Int?, Int?) -> Unit,
     onRename: (String) -> Unit,
     onShare: (ImageBitmap) -> Unit,
     onClose: () -> Unit,
@@ -191,6 +201,7 @@ fun PastRideScreen(
     var bottomPx by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(askOdometer && ride.me?.uid == myId && ride.me?.odoEnd == null) }
     BackHandler(onBack = onClose)
 
     // Null until they've been read. Again when a friend's phone saves its part while this is open.
@@ -294,6 +305,9 @@ fun PastRideScreen(
                     SmallStat("Average", n?.let { RideText.speed(it.averageSpeedMs) } ?: "–", Modifier.weight(1f))
                     SmallStat("Top speed", n?.let { RideText.speed(it.topSpeedMs) } ?: "–", Modifier.weight(1f))
                 }
+                val mine = rider != null && rider.me && rider.uid == myId
+                val range = rider?.let { OdometerText.range(it.odoStart, it.odoEnd) }
+                if (range != null || mine) OdometerRow(range, onClick = { reading = true }.takeIf { mine })
                 if (everyone.size > 1) {
                     // Whose trail is whose. Tapping one picks it out: on the same road, they lie on top of each other.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -327,6 +341,18 @@ fun PastRideScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Share")
                 }
+            }
+
+            BottomCard(
+                ride.me?.takeIf { reading }, name = { "Odometer" }, onDismiss = { reading = false }, onHeight = { },
+            ) { me ->
+                RideOdometerCard(
+                    start = me.odoStart, end = me.odoEnd,
+                    guessEnd = me.odoStart?.let { it + (me.summary.distanceM / 1000).roundToInt() } ?: odometerNow.takeIf { askOdometer },
+                    distanceM = me.summary.distanceM, asking = asking, onAsking = onAsking,
+                    onSave = { start, end -> reading = false; onOdometer(start, end) },
+                    onClose = { reading = false },
+                )
             }
         }
     }

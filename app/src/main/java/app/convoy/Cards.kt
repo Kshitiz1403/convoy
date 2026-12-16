@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -138,7 +139,7 @@ internal fun <T : Any> BottomCard(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 12.dp,
             ) {
-                Column(Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Column(Modifier.navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     Box(
                         Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).size(width = 36.dp, height = 4.dp)
                             .background(MaterialTheme.colorScheme.outlineVariant, CircleShape)
