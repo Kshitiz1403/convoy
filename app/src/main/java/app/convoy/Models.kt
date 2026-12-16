@@ -23,6 +23,8 @@ data class Rider(
     val seen: Long = 0,
     /** About how far their tank still goes, in km, if they filled that in (0.25.0 and later). */
     val fuelKm: Int? = null,
+    /** They have Convoy in front of them right now; null for one from before 0.26.0, which doesn't say. */
+    val looking: Boolean? = null,
 )
 
 data class Place(

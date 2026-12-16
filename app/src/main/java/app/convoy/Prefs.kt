@@ -109,6 +109,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("fuelByRange", false)
         set(v) = sp.edit().putBoolean("fuelByRange", v).apply()
 
+    /** What the latest ride off the charger used: "12% in 1 h 40 min". */
+    var lastRideBattery: String?
+        get() = sp.getString("lastRideBattery", null)
+        set(v) = sp.edit().putString("lastRideBattery", v).apply()
+
     /** Crash detection (beta): off unless the rider turns it on. */
     var crashDetection: Boolean
         get() = sp.getBoolean("crashDetection", false)

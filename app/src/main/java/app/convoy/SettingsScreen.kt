@@ -256,6 +256,7 @@ fun SettingsScreen(
                         trailing = { FilledTonalButton(onClick = actions::requestBatteryUnrestricted) { Text("Fix") } },
                     )
                 }
+                settings.lastRideBattery?.let { Row_(Ic.battery, "Your latest ride used $it", "The whole phone, with whatever else was running, off the charger") }
                 Row_(
                     Ic.settings, "Phone maker settings", "Autostart and battery options on Xiaomi, Oppo, Vivo…",
                     onClick = actions::openAppSettings,

@@ -174,6 +174,8 @@ data class SettingsUiState(
     val odometer: Boolean = false,
     /** Show how far my tank still goes, and warn when anyone's gets low. */
     val fuel: Boolean = true,
+    /** What the latest ride used: "12% in 1 h 40 min"; null if not known. */
+    val lastRideBattery: String? = null,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -449,9 +451,11 @@ fun RideScreen(code: String) {
     }
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
+    // Unless the phone is about to run out: the screen takes more than everything else together.
     val view = LocalView.current
-    DisposableEffect(rideActive) {
-        view.keepScreenOn = rideActive
+    val lastBitOfBattery by Ride.lastBitOfBattery.collectAsStateWithLifecycle()
+    DisposableEffect(rideActive, lastBitOfBattery) {
+        view.keepScreenOn = rideActive && !lastBitOfBattery
         onDispose { view.keepScreenOn = false }
     }
 
@@ -706,7 +710,7 @@ fun RideScreen(code: String) {
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
-            breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
+            breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn, lastRideBattery = Ride.prefs.lastRideBattery,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
