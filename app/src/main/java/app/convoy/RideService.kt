@@ -142,6 +142,7 @@ class RideService : Service() {
     private var lowBattery = false
     /** The battery when this ride began; null if it has been on a charger since, or that's not known. */
     private var batteryAtStart: Int? = null
+    private var batteryReadAt = 0L
     private var notificationText = ""
     private val motion = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
@@ -210,7 +211,8 @@ class RideService : Service() {
         movedAt = 0
         sharedAt = 0
         lowBattery = false
-        batteryAtStart = batteryPercent().takeIf { userStarted && !charging() }
+        batteryAtStart = batteryPercent().takeIf { !charging() }
+        batteryReadAt = System.currentTimeMillis()
         val e = AlertEngine(startedAt = Ride.now(), handledHalts = Ride.handledHalts)
         engine = e
         Ride.rideActive.value = true
@@ -315,11 +317,9 @@ class RideService : Service() {
     }
 
     private fun endRide() {
-        recorder?.let { r ->
-            Power.used(batteryAtStart, batteryPercent(), System.currentTimeMillis() - r.startedAt)?.let {
-                Ride.prefs.lastRideBattery = it
-                Diag.log("battery used: $it")
-            }
+        Power.used(batteryAtStart, batteryPercent(), System.currentTimeMillis() - batteryReadAt)?.let {
+            Ride.prefs.lastRideBattery = it
+            Diag.log("battery used: $it")
         }
         keepRide()
         if (running) Ride.setRiding(false)
@@ -724,7 +724,7 @@ class RideService : Service() {
         if (!running) return
         // By the fixes themselves: none at all (a tunnel) isn't standing still.
         val still = (Ride.myLocation.value?.time ?: 0) - (anchor?.time ?: return)
-        val new = Power.pace(still, System.currentTimeMillis() - movedAt, lowBattery)
+        val new = Power.pace(still, System.currentTimeMillis() - movedAt, lowBattery, crashDetector != null)
         if (new == pace) return
         pace = new
         Diag.log("pace: ${new.name.lowercase()}")
@@ -752,13 +752,13 @@ class RideService : Service() {
         if (low == lowBattery) return
         lowBattery = low
         Ride.lastBitOfBattery.value = low
-        if (low) alerts?.say("Your phone is at $percent percent. Convoy is saving power now. Charge it if you can.")
+        if (low) perform(listOf(AlertAction.Say("Your phone is at $percent percent. Convoy is saving power now. Charge it if you can.", vibrate = true)))
     }
 
     private fun shareLocation(loc: Location) {
         val now = System.currentTimeMillis()
         val watched = Power.watched(Ride.riders.value, Ride.uid.value, Ride.now())
-        if (now - sharedAt < Power.shareEveryMs(pace, watched)) return
+        if (now - sharedAt < Power.shareEveryMs(pace, watched, lowBattery)) return
         sharedAt = now
         Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
     }

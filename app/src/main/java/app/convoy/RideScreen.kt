@@ -13,6 +13,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,7 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -452,11 +453,12 @@ fun RideScreen(code: String) {
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
     // Unless the phone is about to run out: the screen takes more than everything else together.
-    val view = LocalView.current
+    // On the window, not with View.keepScreenOn: that one stayed on after the ride (seen on Android 16).
     val lastBitOfBattery by Ride.lastBitOfBattery.collectAsStateWithLifecycle()
     DisposableEffect(rideActive, lastBitOfBattery) {
-        view.keepScreenOn = rideActive && !lastBitOfBattery
-        onDispose { view.keepScreenOn = false }
+        val window = context.findActivity()?.window
+        if (rideActive && !lastBitOfBattery) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     // Put you on the map even before a ride starts (once location is allowed).

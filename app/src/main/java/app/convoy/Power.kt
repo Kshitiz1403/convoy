@@ -37,10 +37,12 @@ object Power {
     /**
      * @param stillMs how long they've been in one spot
      * @param sinceMovedMs since they were last seen or felt moving
+     * @param crashDetection it's on: that only counts a jolt with a speed from the last [CrashDetector.RECENT_MS], so
+     *   while riding it needs every fix, however low the battery
      */
-    fun pace(stillMs: Long, sinceMovedMs: Long, lowBattery: Boolean): Pace = when {
+    fun pace(stillMs: Long, sinceMovedMs: Long, lowBattery: Boolean, crashDetection: Boolean): Pace = when {
         stillMs >= PARKED_AFTER_MS && sinceMovedMs >= LOOK_AGAIN_MS -> Pace.PARKED
-        lowBattery -> Pace.LAST_BIT
+        lowBattery && !crashDetection -> Pace.LAST_BIT
         else -> Pace.RIDING
     }
 
@@ -58,9 +60,9 @@ object Power {
     }
 
     /** How long to wait between telling the group where I am. Every time keeps the phone's radio on all ride long. */
-    fun shareEveryMs(pace: Pace, watched: Boolean): Long = when {
+    fun shareEveryMs(pace: Pace, watched: Boolean, lowBattery: Boolean): Long = when {
         pace == Pace.PARKED -> PARKED_MS
-        pace == Pace.LAST_BIT -> LAST_BIT_MS
+        lowBattery -> LAST_BIT_MS
         watched -> 0
         else -> UNWATCHED_MS
     }
