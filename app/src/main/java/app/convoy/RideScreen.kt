@@ -13,6 +13,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,7 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -174,6 +175,10 @@ data class SettingsUiState(
     val odometer: Boolean = false,
     /** Show how far my tank still goes, and warn when anyone's gets low. */
     val fuel: Boolean = true,
+    /** Less GPS and sharing when it makes no difference (beta). */
+    val savePower: Boolean = false,
+    /** What the latest ride used: "12% in 1 h 40 min"; null if not known. */
+    val lastRideBattery: String? = null,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -250,6 +255,7 @@ interface RideActions {
     /** What it said before and after one of my past rides. */
     fun setRideOdometer(rideId: String, start: Int?, end: Int?)
     fun setCrashDetection(on: Boolean)
+    fun setSavePower(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
     /** Your own number, for friends' SOS texts. */
@@ -379,6 +385,7 @@ fun RideScreen(code: String) {
     val calls by Ride.calls.collectAsStateWithLifecycle()
     val crashSecondsLeft by Ride.crashCountdown.collectAsStateWithLifecycle()
     val crashDetection by Ride.crashDetection.collectAsStateWithLifecycle()
+    val savePower by Ride.savePower.collectAsStateWithLifecycle()
     val haltSecondsLeft by Ride.haltCountdown.collectAsStateWithLifecycle()
     val intercomHalt by Ride.intercomHalt.collectAsStateWithLifecycle()
     val trails by Ride.trails.collectAsStateWithLifecycle()
@@ -449,10 +456,13 @@ fun RideScreen(code: String) {
     }
 
     // Phone on a handlebar mount: keep the screen on during a ride while Convoy is in front.
-    val view = LocalView.current
-    DisposableEffect(rideActive) {
-        view.keepScreenOn = rideActive
-        onDispose { view.keepScreenOn = false }
+    // Unless the phone is about to run out: the screen takes more than everything else together.
+    // On the window, not with View.keepScreenOn: that one stayed on after the ride (seen on Android 16).
+    val lastBitOfBattery by Ride.lastBitOfBattery.collectAsStateWithLifecycle()
+    DisposableEffect(rideActive, lastBitOfBattery) {
+        val window = context.findActivity()?.window
+        if (rideActive && !lastBitOfBattery) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     // Put you on the map even before a ride starts (once location is allowed).
@@ -600,6 +610,7 @@ fun RideScreen(code: String) {
             override fun renameRide(id: String, name: String) = PastRides.rename(id, name)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
+            override fun setSavePower(on: Boolean) = Ride.setSavePower(on)
             override fun setSosTexts(on: Boolean) {
                 sosTexts = on
                 Ride.setSosTexts(on)
@@ -707,6 +718,7 @@ fun RideScreen(code: String) {
             showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
             breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
+            savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,

@@ -15,11 +15,13 @@ import com.google.firebase.database.ValueEventListener
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +36,8 @@ import kotlin.random.Random
  *   groups/{code}/meta                  {createdAt, createdBy}
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?,
  *                                        version, seen, (which Convoy they have, and when they last opened it)
- *                                        fuelKm?}  about how far their tank still goes
+ *                                        fuelKm?,  about how far their tank still goes
+ *                                        looking}  Convoy is in front of them: friends who save power then share every position
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
@@ -99,6 +102,8 @@ object Ride {
     val showTrails: StateFlow<Boolean> = _showTrails.asStateFlow()
     private val _crashDetection = MutableStateFlow(false)
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
+    private val _savePower = MutableStateFlow(false)
+    val savePower: StateFlow<Boolean> = _savePower.asStateFlow()
     private val _intercomHalt = MutableStateFlow(false)
     val intercomHalt: StateFlow<Boolean> = _intercomHalt.asStateFlow()
 
@@ -108,6 +113,9 @@ object Ride {
     val rideActive = MutableStateFlow(false)
     /** Set when the rider tapped Join on an invite; the ride screen starts the ride (asking for permissions if needed). */
     val joinRequested = MutableStateFlow(false)
+
+    /** The phone is about to run out during a ride: the screen may go off. Written by the ride service. */
+    val lastBitOfBattery = MutableStateFlow(false)
 
     /** Seconds left before crash detection sends an SOS, while it counts down. Written by the ride service. */
     val crashCountdown = MutableStateFlow<Int?>(null)
@@ -215,6 +223,7 @@ object Ride {
         prefs = Prefs(context.applicationContext)
         _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
+        _savePower.value = prefs.savePower
         _intercomHalt.value = prefs.intercomHalt
         _showTrails.value = prefs.trails
         // With a ride Android or a phone maker cut short: it's still going to be added, when it's resumed or kept.
@@ -295,7 +304,11 @@ object Ride {
     fun leaveGroup() {
         val me = _uid.value
         val g = groupRef()
-        if (me != null && g != null) g.child("riders/$me").removeValue()
+        looking?.cancel()
+        if (me != null && g != null) {
+            g.child("riders/$me/looking").onDisconnect().cancel() // or it would bring back a nameless me
+            g.child("riders/$me").removeValue()
+        }
         prefs.groupCode?.let { code ->
             bestEffort { FirebaseMessaging.getInstance().unsubscribeFromTopic(RideInvites.topic(code)) }
         }
@@ -342,6 +355,11 @@ object Ride {
     fun setCrashDetection(on: Boolean) {
         prefs.crashDetection = on
         _crashDetection.value = on
+    }
+
+    fun setSavePower(on: Boolean) {
+        prefs.savePower = on
+        _savePower.value = on
     }
 
     fun setIntercomHalt(on: Boolean) {
@@ -510,9 +528,23 @@ object Ride {
     private fun enter(code: String, me: String) {
         prefs.groupCode = code
         _groupCode.value = code
-        attach(code, me)
         db.getReference("groups/$code/riders/$me")
             .updateChildren(presence() + mapOf("riding" to rideActive.value, "phone" to sharedPhone()))
+        attach(code, me)
+    }
+
+    private var looking: Job? = null
+
+    /** Tells the group whether I have Convoy in front of me, also when the connection is lost or Convoy is killed. */
+    private fun tellLooking(me: DatabaseReference) {
+        looking?.cancel()
+        looking = scope.launch {
+            combine(AppVisibility.foreground, _connected) { front, online -> front.takeIf { online } }.collect { front ->
+                if (front == null) return@collect
+                me.child("looking").onDisconnect().setValue(false)
+                me.child("looking").setValue(front)
+            }
+        }
     }
 
     private fun attach(code: String, me: String) {
@@ -550,6 +582,7 @@ object Ride {
                 (event.key ?: "") to event.children.associate { (it.key ?: "") to (it.num("") ?: 0L).toLong() }
             }
         }
+        tellLooking(g.child("riders/$me"))
         PastRides.start(code, me)
         // Ride invites for this group arrive on its topic (idempotent, so fine on every app start).
         bestEffort { FirebaseMessaging.getInstance().subscribeToTopic(RideInvites.topic(code)) }
@@ -559,6 +592,7 @@ object Ride {
     private fun detach() {
         attached.forEach { (q, l) -> q.removeEventListener(l) }
         attached.clear()
+        looking?.cancel()
         PastRides.stop()
         _riders.value = emptyMap()
         trailRecorder.clear()
@@ -607,6 +641,7 @@ object Ride {
             version = s.str("version")?.takeIf { it.isNotBlank() },
             seen = s.num("seen")?.toLong() ?: 0L,
             fuelKm = s.num("fuelKm")?.toInt(),
+            looking = s.child("looking").value as? Boolean,
         )
     }
 

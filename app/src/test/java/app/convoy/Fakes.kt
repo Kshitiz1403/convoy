@@ -56,6 +56,7 @@ internal open class NoActions : RideActions {
     override fun noteOdometer(km: Int?) {}
     override fun setRideOdometer(rideId: String, start: Int?, end: Int?) {}
     override fun setCrashDetection(on: Boolean) {}
+    override fun setSavePower(on: Boolean) {}
     override fun crashOk() {}
     override fun crashSosNow() {}
     override fun setBreakEvery(minutes: Int) {}

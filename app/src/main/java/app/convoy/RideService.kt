@@ -14,6 +14,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.location.Location
 import android.os.BatteryManager
 import android.os.Build
@@ -133,6 +135,22 @@ class RideService : Service() {
     /** Where we last "settled"; time spent within STILL_RADIUS_M of it counts as stopped. */
     private var anchor: Location? = null
 
+    // Saving power: see [Power].
+    private var pace = Pace.RIDING
+    private var movedAt = 0L
+    private var sharedAt = 0L
+    private var lowBattery = false
+    /** The battery when this ride began; null if it has been on a charger since, or that's not known. */
+    private var batteryAtStart: Int? = null
+    private var batteryReadAt = 0L
+    private var notificationText = ""
+    private val motion = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) {
+            movedAt = System.currentTimeMillis()
+            updatePace()
+        }
+    }
+
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             result.lastLocation?.let(::onLocation)
@@ -189,6 +207,12 @@ class RideService : Service() {
         }
 
         running = true
+        pace = Pace.RIDING
+        movedAt = 0
+        sharedAt = 0
+        lowBattery = false
+        batteryAtStart = batteryPercent().takeIf { !charging() }
+        batteryReadAt = System.currentTimeMillis()
         val e = AlertEngine(startedAt = Ride.now(), handledHalts = Ride.handledHalts)
         engine = e
         Ride.rideActive.value = true
@@ -255,6 +279,12 @@ class RideService : Service() {
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch { Ride.intercomHalt.collect { checkIntercom() } }
         s.launch {
+            Ride.savePower.collect {
+                checkBattery()
+                updatePace()
+            }
+        }
+        s.launch {
             combine(AppVisibility.foreground, Ride.bubbleEnabled) { fg, on -> on && !fg }
                 .collect { show -> if (show) bubble?.show() else bubble?.hide() }
         }
@@ -282,6 +312,8 @@ class RideService : Service() {
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
                 }
                 checkIntercom()
+                checkBattery()
+                updatePace()
                 updateRideNotification()
                 delay(5_000)
             }
@@ -291,6 +323,10 @@ class RideService : Service() {
     }
 
     private fun endRide() {
+        Power.used(batteryAtStart, batteryPercent(), System.currentTimeMillis() - batteryReadAt)?.let {
+            Ride.prefs.lastRideBattery = it
+            Diag.log("battery used: $it")
+        }
         keepRide()
         if (running) Ride.setRiding(false)
         Ride.prefs.rideActive = false
@@ -304,6 +340,9 @@ class RideService : Service() {
         running = false
         Ride.rideActive.value = false
         fused.removeLocationUpdates(locationCallback)
+        waitForMotion(false)
+        Ride.lastBitOfBattery.value = false
+        notificationText = ""
         scope?.cancel()
         scope = null
         engine = null
@@ -497,8 +536,17 @@ class RideService : Service() {
         val d = CrashDetector(CrashDetector.thresholdFor(accel.maximumRange))
         crashDetector = d
         Ride.prefs.lastRideStrongestG = 0f
-        sensors.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_GAME)
+        listenForJolts()
         Diag.log("crash detection on: impact ${"%.1f".format(d.impactG)} g")
+    }
+
+    /** Not while parked: a crash needs speed. But only if the motion sensor will say when that's over. */
+    private fun listenForJolts() {
+        val sensors = getSystemService(SensorManager::class.java) ?: return
+        sensors.unregisterListener(accelListener)
+        val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        val off = pace == Pace.PARKED && sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) != null
+        if (crashDetector != null && !off) sensors.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_GAME)
     }
 
     private fun stopCrashDetection() {
@@ -670,10 +718,55 @@ class RideService : Service() {
 
     @SuppressLint("MissingPermission") // checked in beginRide()
     private fun requestLocationUpdates() {
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3_000L)
-            .setMinUpdateIntervalMillis(2_000L)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, pace.everyMs)
+            .setMinUpdateIntervalMillis(pace.atMostEveryMs)
             .build()
-        fused.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+        fused.requestLocationUpdates(request, locationCallback, Looper.getMainLooper()) // replaces the one before
+    }
+
+    // --- saving power ---
+
+    private fun updatePace() {
+        if (!running) return
+        // By the fixes themselves: none at all (a tunnel) isn't standing still.
+        val still = (Ride.myLocation.value?.time ?: 0) - (anchor?.time ?: return)
+        val new = Power.pace(Ride.savePower.value, still, System.currentTimeMillis() - movedAt, lowBattery, crashDetector != null)
+        if (new == pace) return
+        pace = new
+        Diag.log("pace: ${new.name.lowercase()}")
+        if (hasLocationPermission()) requestLocationUpdates()
+        waitForMotion(new == Pace.PARKED)
+        listenForJolts()
+        sharedAt = 0 // tell the group where that was
+    }
+
+    /** One trigger each time it's asked for. Phones without this sensor notice by the next fix, half a minute later at most. */
+    private fun waitForMotion(on: Boolean) {
+        val sensors = getSystemService(SensorManager::class.java) ?: return
+        val sensor = sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) ?: return
+        sensors.cancelTriggerSensor(motion, sensor)
+        if (on) sensors.requestTriggerSensor(motion, sensor)
+    }
+
+    private fun charging(): Boolean = getSystemService(BatteryManager::class.java)?.isCharging == true
+
+    private fun checkBattery() {
+        val charging = charging()
+        if (charging) batteryAtStart = null
+        val percent = batteryPercent()
+        val low = Power.low(Ride.savePower.value, lowBattery, percent, charging)
+        if (low == lowBattery) return
+        lowBattery = low
+        Ride.lastBitOfBattery.value = low
+        if (low) perform(listOf(AlertAction.Say("Your phone is at $percent percent. Convoy is saving power now. Charge it if you can.", vibrate = true)))
+    }
+
+    private fun shareLocation(loc: Location) {
+        val now = System.currentTimeMillis()
+        val watched = Power.watched(Ride.riders.value, Ride.uid.value, Ride.now())
+        if (now - sharedAt < Power.shareEveryMs(Ride.savePower.value, pace, watched, lowBattery)) return
+        sharedAt = now
+        Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
     }
 
     private fun onLocation(loc: Location) {
@@ -692,7 +785,9 @@ class RideService : Service() {
             val a = anchor
             if (a == null || a.distanceTo(loc) > Thresholds.STILL_RADIUS_M) anchor = loc
         }
-        Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
+        if (loc.hasSpeed() && loc.speed >= Power.MOVING_MS) movedAt = System.currentTimeMillis()
+        updatePace()
+        shareLocation(loc)
         if (loc.accuracy <= 50f) checkRoute(loc)
     }
 
@@ -703,8 +798,10 @@ class RideService : Service() {
     // --- notification ---
 
     private fun updateRideNotification() {
-        getSystemService(NotificationManager::class.java)
-            .notify(Notifs.RIDE_ID, rideNotification(groupSummary()))
+        val text = groupSummary()
+        if (text == notificationText) return
+        notificationText = text
+        getSystemService(NotificationManager::class.java).notify(Notifs.RIDE_ID, rideNotification(text))
     }
 
     private fun groupSummary(): String {
