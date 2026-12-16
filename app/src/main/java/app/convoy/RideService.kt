@@ -279,6 +279,12 @@ class RideService : Service() {
         s.launch { Ride.crashDetection.collect { on -> if (on) startCrashDetection() else stopCrashDetection() } }
         s.launch { Ride.intercomHalt.collect { checkIntercom() } }
         s.launch {
+            Ride.savePower.collect {
+                checkBattery()
+                updatePace()
+            }
+        }
+        s.launch {
             combine(AppVisibility.foreground, Ride.bubbleEnabled) { fg, on -> on && !fg }
                 .collect { show -> if (show) bubble?.show() else bubble?.hide() }
         }
@@ -724,7 +730,7 @@ class RideService : Service() {
         if (!running) return
         // By the fixes themselves: none at all (a tunnel) isn't standing still.
         val still = (Ride.myLocation.value?.time ?: 0) - (anchor?.time ?: return)
-        val new = Power.pace(still, System.currentTimeMillis() - movedAt, lowBattery, crashDetector != null)
+        val new = Power.pace(Ride.savePower.value, still, System.currentTimeMillis() - movedAt, lowBattery, crashDetector != null)
         if (new == pace) return
         pace = new
         Diag.log("pace: ${new.name.lowercase()}")
@@ -748,7 +754,7 @@ class RideService : Service() {
         val charging = charging()
         if (charging) batteryAtStart = null
         val percent = batteryPercent()
-        val low = Power.low(lowBattery, percent, charging)
+        val low = Power.low(Ride.savePower.value, lowBattery, percent, charging)
         if (low == lowBattery) return
         lowBattery = low
         Ride.lastBitOfBattery.value = low
@@ -758,7 +764,7 @@ class RideService : Service() {
     private fun shareLocation(loc: Location) {
         val now = System.currentTimeMillis()
         val watched = Power.watched(Ride.riders.value, Ride.uid.value, Ride.now())
-        if (now - sharedAt < Power.shareEveryMs(pace, watched, lowBattery)) return
+        if (now - sharedAt < Power.shareEveryMs(Ride.savePower.value, pace, watched, lowBattery)) return
         sharedAt = now
         Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
     }

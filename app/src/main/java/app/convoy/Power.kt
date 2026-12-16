@@ -3,6 +3,7 @@ package app.convoy
 /**
  * How hard the phone works during a ride. Pure logic, unit-tested; the ride service does what it says.
  *
+ * In beta: with [Prefs.savePower] off, every position is asked for and shared as it always was.
  * What must never wait stays as it is: halts, an SOS and road calls go out and come in at once, at any pace.
  */
 enum class Pace(
@@ -35,20 +36,22 @@ object Power {
     private const val PARKED_MS = 25_000L
 
     /**
+     * @param saving the rider turned saving power on; all of these do nothing without it
      * @param stillMs how long they've been in one spot
      * @param sinceMovedMs since they were last seen or felt moving
      * @param crashDetection it's on: that only counts a jolt with a speed from the last [CrashDetector.RECENT_MS], so
      *   while riding it needs every fix, however low the battery
      */
-    fun pace(stillMs: Long, sinceMovedMs: Long, lowBattery: Boolean, crashDetection: Boolean): Pace = when {
+    fun pace(saving: Boolean, stillMs: Long, sinceMovedMs: Long, lowBattery: Boolean, crashDetection: Boolean): Pace = when {
+        !saving -> Pace.RIDING
         stillMs >= PARKED_AFTER_MS && sinceMovedMs >= LOOK_AGAIN_MS -> Pace.PARKED
         lowBattery && !crashDetection -> Pace.LAST_BIT
         else -> Pace.RIDING
     }
 
     /** Low until it's charging, or clearly up again. */
-    fun low(was: Boolean, percent: Int?, charging: Boolean): Boolean = when {
-        charging || percent == null -> false
+    fun low(saving: Boolean, was: Boolean, percent: Int?, charging: Boolean): Boolean = when {
+        !saving || charging || percent == null -> false
         was -> percent < FINE_AGAIN_PERCENT
         else -> percent <= LOW_PERCENT
     }
@@ -60,7 +63,8 @@ object Power {
     }
 
     /** How long to wait between telling the group where I am. Every time keeps the phone's radio on all ride long. */
-    fun shareEveryMs(pace: Pace, watched: Boolean, lowBattery: Boolean): Long = when {
+    fun shareEveryMs(saving: Boolean, pace: Pace, watched: Boolean, lowBattery: Boolean): Long = when {
+        !saving -> 0
         pace == Pace.PARKED -> PARKED_MS
         lowBattery -> LAST_BIT_MS
         watched -> 0

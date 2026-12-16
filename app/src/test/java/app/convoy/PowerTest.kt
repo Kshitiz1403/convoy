@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +25,35 @@ class PowerTest {
     @get:Rule val compose = createComposeRule()
 
     private val now = 1_765_000_000_000L
-    private fun pace(still: Long, sinceMoved: Long = still, low: Boolean = false, crash: Boolean = false) = Power.pace(still, sinceMoved, low, crash)
+    private fun pace(still: Long, sinceMoved: Long = still, low: Boolean = false, crash: Boolean = false, saving: Boolean = true) =
+        Power.pace(saving, still, sinceMoved, low, crash)
+
+    // --- in beta: nothing changes until it's turned on ---
+
+    @Test fun `off, every position is asked for and shared, parked or nearly empty`() {
+        for (still in listOf(0L, 30 * MIN)) for (low in listOf(false, true)) {
+            assertEquals(Pace.RIDING, pace(still, low = low, saving = false))
+        }
+        for (watched in listOf(true, false)) for (low in listOf(true, false)) {
+            assertEquals(0L, Power.shareEveryMs(false, Pace.RIDING, watched, low))
+        }
+        assertFalse(Power.low(saving = false, was = false, percent = 5, charging = false))
+        assertFalse("turned off while low", Power.low(saving = false, was = true, percent = 5, charging = false))
+    }
+
+    @Test fun `off until the rider turns it on`() {
+        val prefs = Prefs(ApplicationProvider.getApplicationContext<Context>())
+        assertFalse(prefs.savePower)
+        prefs.savePower = true
+        assertTrue(Prefs(ApplicationProvider.getApplicationContext<Context>()).savePower)
+    }
+
+    @Test fun `the switch in Settings`() {
+        val did = mutableListOf<Boolean>()
+        settings(null, object : NoActions() { override fun setSavePower(on: Boolean) { did += on } })
+        compose.onNodeWithText("Save battery (beta)").performClick()
+        assertEquals(listOf(true), did)
+    }
 
     // --- how often to look where I am ---
 
@@ -54,12 +83,12 @@ class PowerTest {
     }
 
     @Test fun `low at 15 percent until it's charging or back at 20`() {
-        assertFalse(Power.low(was = false, percent = 16, charging = false))
-        assertTrue(Power.low(was = false, percent = 15, charging = false))
-        assertTrue(Power.low(was = true, percent = 19, charging = false))
-        assertFalse(Power.low(was = true, percent = 20, charging = false))
-        assertFalse(Power.low(was = true, percent = 9, charging = true))
-        assertFalse(Power.low(was = false, percent = null, charging = false))
+        assertFalse(Power.low(saving = true, was = false, percent = 16, charging = false))
+        assertTrue(Power.low(saving = true, was = false, percent = 15, charging = false))
+        assertTrue(Power.low(saving = true, was = true, percent = 19, charging = false))
+        assertFalse(Power.low(saving = true, was = true, percent = 20, charging = false))
+        assertFalse(Power.low(saving = true, was = true, percent = 9, charging = true))
+        assertFalse(Power.low(saving = true, was = false, percent = null, charging = false))
     }
 
     // --- how often to tell the others ---
@@ -83,22 +112,22 @@ class PowerTest {
     }
 
     @Test fun `every position, or every 20 seconds if nobody's looking`() {
-        assertEquals(0L, Power.shareEveryMs(Pace.RIDING, watched = true, lowBattery = false))
-        assertEquals(20_000L, Power.shareEveryMs(Pace.RIDING, watched = false, lowBattery = false))
-        assertEquals(30_000L, Power.shareEveryMs(Pace.RIDING, watched = true, lowBattery = true))
-        assertEquals(30_000L, Power.shareEveryMs(Pace.LAST_BIT, watched = true, lowBattery = true))
+        assertEquals(0L, Power.shareEveryMs(true, Pace.RIDING, watched = true, lowBattery = false))
+        assertEquals(20_000L, Power.shareEveryMs(true, Pace.RIDING, watched = false, lowBattery = false))
+        assertEquals(30_000L, Power.shareEveryMs(true, Pace.RIDING, watched = true, lowBattery = true))
+        assertEquals(30_000L, Power.shareEveryMs(true, Pace.LAST_BIT, watched = true, lowBattery = true))
     }
 
     /** Friends see "no signal" once a position is this old. */
     @Test fun `never so rarely that friends think there's no signal`() {
         for (pace in Pace.entries) for (watched in listOf(true, false)) for (low in listOf(true, false)) {
-            val oldest = pace.everyMs + Power.shareEveryMs(pace, watched, low)
+            val oldest = pace.everyMs + Power.shareEveryMs(true, pace, watched, low)
             assertTrue("$pace: $oldest", oldest * 3 / 2 < Thresholds.STALE_MS)
         }
     }
 
     @Test fun `parked, each position is shared`() {
-        assertTrue(Power.shareEveryMs(Pace.PARKED, watched = false, lowBattery = false) < Pace.PARKED.everyMs)
+        assertTrue(Power.shareEveryMs(true, Pace.PARKED, watched = false, lowBattery = false) < Pace.PARKED.everyMs)
     }
 
     // --- what a ride used ---
@@ -114,10 +143,10 @@ class PowerTest {
         assertEquals("12% in 1 h 40 min", prefs.lastRideBattery)
     }
 
-    private fun settings(battery: String?) {
+    private fun settings(battery: String?, actions: RideActions = NoActions()) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ConvoyTheme { RideContent(Fake.notRiding, Fake.settings.copy(lastRideBattery = battery), NoActions(), FakeMap, initialPage = RidePage.SETTINGS) }
+            ConvoyTheme { RideContent(Fake.notRiding, Fake.settings.copy(lastRideBattery = battery), actions, FakeMap, initialPage = RidePage.SETTINGS) }
         }
         compose.mainClock.advanceTimeBy(500)
     }

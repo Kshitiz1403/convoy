@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /** The SOS texts part of Settings. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h1900dp-xxhdpi") // tall enough to show the SOS part of Settings without scrolling
+@Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h2300dp-xxhdpi") // tall enough to show the SOS part of Settings without scrolling
 class SosSettingsTest {
     @get:Rule val compose = createComposeRule()
 

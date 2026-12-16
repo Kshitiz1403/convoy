@@ -37,7 +37,7 @@ import kotlin.random.Random
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?,
  *                                        version, seen, (which Convoy they have, and when they last opened it)
  *                                        fuelKm?,  about how far their tank still goes
- *                                        looking}  Convoy is in front of them: friends then share their position more often
+ *                                        looking}  Convoy is in front of them: friends who save power then share every position
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
@@ -102,6 +102,8 @@ object Ride {
     val showTrails: StateFlow<Boolean> = _showTrails.asStateFlow()
     private val _crashDetection = MutableStateFlow(false)
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
+    private val _savePower = MutableStateFlow(false)
+    val savePower: StateFlow<Boolean> = _savePower.asStateFlow()
     private val _intercomHalt = MutableStateFlow(false)
     val intercomHalt: StateFlow<Boolean> = _intercomHalt.asStateFlow()
 
@@ -221,6 +223,7 @@ object Ride {
         prefs = Prefs(context.applicationContext)
         _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
+        _savePower.value = prefs.savePower
         _intercomHalt.value = prefs.intercomHalt
         _showTrails.value = prefs.trails
         // With a ride Android or a phone maker cut short: it's still going to be added, when it's resumed or kept.
@@ -352,6 +355,11 @@ object Ride {
     fun setCrashDetection(on: Boolean) {
         prefs.crashDetection = on
         _crashDetection.value = on
+    }
+
+    fun setSavePower(on: Boolean) {
+        prefs.savePower = on
+        _savePower.value = on
     }
 
     fun setIntercomHalt(on: Boolean) {

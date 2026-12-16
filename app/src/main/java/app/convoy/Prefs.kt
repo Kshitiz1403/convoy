@@ -109,6 +109,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("fuelByRange", false)
         set(v) = sp.edit().putBoolean("fuelByRange", v).apply()
 
+    /** Saving power during a ride (beta, see [Power]): off unless the rider turns it on. */
+    var savePower: Boolean
+        get() = sp.getBoolean("savePower", false)
+        set(v) = sp.edit().putBoolean("savePower", v).apply()
+
     /** What the latest ride off the charger used: "12% in 1 h 40 min". */
     var lastRideBattery: String?
         get() = sp.getString("lastRideBattery", null)

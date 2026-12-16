@@ -300,7 +300,12 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     closed. If the phone dies for good, the ride is kept up to there.
   - Riders count as one ride if they were out at the same time and came within 10 km of each other.
 
-Keep phones charging on the bike if you can: GPS plus a screen uses a lot of battery. To make it last longer:
+Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery. The screen uses the
+most: with directions in your helmet you can turn it off, and everything carries on. ⚙️ → During a ride shows how much
+battery your latest ride used.
+
+**Save battery (beta, off by default: ⚙️ → During a ride)** makes it last longer. It works on your phone whether or not your
+friends turn it on, and you can switch it during a ride:
 - **Parked for two minutes**, Convoy looks for your position every 30 seconds instead of every 3, until the phone's motion
   sensor says you're off again.
 - **While none of your friends has Convoy open**, your position is shared every 20 seconds instead of every 3, so the phone's
@@ -308,8 +313,6 @@ Keep phones charging on the bike if you can: GPS plus a screen uses a lot of bat
   looking.
 - **At 15% off the charger**, Convoy tells you, shares your position every 30 seconds and no longer keeps the screen on.
 - Halts, an SOS, road calls and crash detection work the same all the time.
-- The screen uses the most. With directions in your helmet you can turn it off: everything carries on.
-- ⚙️ → During a ride shows how much battery your latest ride used.
 
 ## Good to know
 
