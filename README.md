@@ -244,6 +244,15 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Break reminder**: after 2 hours on the road, Convoy says so, and names the next stop if there is one. Then every half
   hour until you've stopped somewhere for 10 minutes; a fuel stop or a red light doesn't count. Pick 1, 1½, 2 or 3 hours,
   or turn it off, in ⚙️ → During a ride.
+- **Fuel**: tap the petrol pump next to **End ride** and say what's in the tank, as litres and mileage or as the range
+  your bike shows. Convoy counts it down as you ride and tells you at about 50 and 20 km. Your friends hear it too
+  ("*Ravi has fuel for about 50 kilometers.*") and see your range on your card, so the smallest tank is no surprise.
+  - The card says whether it's enough for the destination, by way of the stops still to come, and **Find a pump** looks for
+    petrol pumps in Google Maps.
+  - Say once that it's a full tank, and next time filling up is one tap. **Topped up** adds litres to what was left. When you
+    stop for fuel, Convoy reminds you to tell it.
+  - It's an estimate: your mileage varies, and kilometres ridden without Convoy only count if you enter odometer readings.
+  - Turn it off in ⚙️ → Your bike → **Fuel range**.
 - **Crash detection (beta, off by default: ⚙️ → During a ride)**: a hard jolt at 25+ km/h followed by 20 seconds
   without riding on starts a loud 30-second countdown with a big **I'M OK** button (over Google Maps too, if
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"

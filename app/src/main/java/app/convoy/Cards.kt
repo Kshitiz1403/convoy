@@ -439,6 +439,7 @@ internal fun ColumnScope.FriendCard(
         Geo.describe(me, r.lat, r.lng)?.takeUnless { fresh },
         if (located && r.ts > 0 && !r.riding) "location from ${Geo.ago(age)} ago" else null, // riding: the status says it
         r.battery?.takeIf { fresh }?.let { "battery $it%" },
+        r.fuelKm?.takeIf { fresh }?.let { "fuel for about $it km" },
         if (r.version == myVersion) null else r.version?.let { "Convoy $it" } ?: "an older Convoy",
     ).joinToString(" · ").replaceFirstChar { it.uppercase() }
     CardHeader(

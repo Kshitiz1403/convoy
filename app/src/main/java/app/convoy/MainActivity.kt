@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** From the Join button on a ride invite: start riding as soon as the app opens. */
         const val ACTION_JOIN_RIDE = "app.convoy.action.JOIN_RIDE"
+        /** From a fuel notification: show the fuel card. */
+        const val ACTION_FUEL = "app.convoy.action.FUEL"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +109,8 @@ class MainActivity : ComponentActivity() {
                 else JoinLinks.codeFrom(intent.dataString)?.let { Ride.linkedCode.value = it }
             Intent.ACTION_SEND -> openShared(intent, intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             ACTION_JOIN_RIDE -> joinRide()
+            // Not when reopened from the recent apps: that one was dealt with long ago.
+            ACTION_FUEL -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Ride.fuelRequested.value = true
         }
     }
 

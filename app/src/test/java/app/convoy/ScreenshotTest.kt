@@ -216,6 +216,20 @@ class ScreenshotTest {
     @Test fun odometerRide() = ride("25c_odometer_on_a_past_ride", withOdometer(24_318, 24_361))
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun odometerRideSmall() = ride("25d_odometer_past_ride_small_phone", withOdometer(24_318, 24_361))
+    private val withFuel = Fake.onTheWay.copy(
+        fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
+        riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to Fake.riders.getValue("meera").copy(fuelKm = 85)),
+    )
+    @Test fun fuelPanel() = ride("26_fuel_panel", withFuel.copy(fuelLeftKm = 182.0))
+    @Test fun fuelPanelLowDark() = ride("26_fuel_panel_low_dark", withFuel, dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun fuelPanelSmall() = ride("26_fuel_panel_small_phone", withFuel.copy(fuelLeftKm = 182.0, connected = false))
+    @Test fun fuelCard() = ride("26b_fuel_card", withFuel, dialog = RideDialog.Fuel)
+    @Test fun fuelCardDark() = ride("26b_fuel_card_dark", withFuel, dialog = RideDialog.Fuel, dark = true)
+    @Test fun fuelCardFirst() = ride("26c_fuel_first_time", Fake.notRiding, dialog = RideDialog.Fuel)
+    @Test fun fuelCardRange() = ride("26d_fuel_by_range", withFuel.copy(fuelByRange = true, fuelLeftKm = 182.0), dialog = RideDialog.Fuel)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun fuelCardSmall() = ride("26e_fuel_card_small_phone", withFuel, dialog = RideDialog.Fuel)
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun breakReminderSetting() = ride("23_settings_break_reminder", page = RidePage.SETTINGS)
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")

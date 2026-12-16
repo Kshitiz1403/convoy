@@ -11,7 +11,11 @@ import kotlin.math.roundToInt
  *
  * [riddenM]: every metre ridden with Convoy on this phone, so a reading can be tied to a moment.
  */
-data class Odometer(val readingKm: Int, val atRiddenM: Double) {
+data class Odometer(
+    val readingKm: Int, val atRiddenM: Double,
+    /** When it was read (epoch ms). */
+    val at: Long = 0,
+) {
     fun expectedKm(riddenM: Double): Int = readingKm + ((riddenM - atRiddenM).coerceAtLeast(0.0) / 1000).roundToInt()
 }
 

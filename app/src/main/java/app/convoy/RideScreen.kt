@@ -140,6 +140,15 @@ data class RideUiState(
     val odometerNow: Int? = null,
     /** The ride that just ended, by its id. */
     val endedRide: String? = null,
+    /** How far my tank still goes, in km; null if not known. */
+    val fuelLeftKm: Double? = null,
+    /** My bike's, if known: km per litre, and litres in a full tank. */
+    val kmPerLitre: Double? = null,
+    val tankLitres: Double? = null,
+    /** Last time the range was typed in, not litres. */
+    val fuelByRange: Boolean = false,
+    /** Tapped a fuel notification: show the card (then cleared with [RideActions.fuelHandled]). */
+    val fuelRequested: Boolean = false,
 )
 
 /** What the settings page shows. */
@@ -163,6 +172,8 @@ data class SettingsUiState(
     val breakEveryMin: Int = BreakText.DEFAULT_MIN,
     /** Ask for the odometer at the start and end of each ride. */
     val odometer: Boolean = false,
+    /** Show how far my tank still goes, and warn when anyone's gets low. */
+    val fuel: Boolean = true,
     val crashDetection: Boolean = false,
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
@@ -224,6 +235,14 @@ interface RideActions {
     fun renameRide(id: String, name: String)
     /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
+    /** The fuel range and its warnings on or off. */
+    fun setFuelOn(on: Boolean)
+    /** My tank is good for [rangeKm]. With litres: the bike's mileage, and how big the tank is if this was a full one. */
+    fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?)
+    /** Petrol pumps nearby, in Google Maps. */
+    fun findPetrolPump()
+    /** Done with [RideUiState.fuelRequested]. */
+    fun fuelHandled()
     /** Asking for the odometer at the start and end of each ride, on or off. */
     fun setOdometer(on: Boolean)
     /** What the odometer says at the start of this ride; null: they'd rather not say. */
@@ -295,6 +314,8 @@ sealed interface RideDialog {
     data object Versions : RideDialog
     /** A ride has just started: what does the odometer say? */
     data object Odometer : RideDialog
+    /** What's in my tank, and whether it's enough. */
+    data object Fuel : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -303,7 +324,7 @@ private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
 private val RideDialog?.isCard: Boolean
     get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
-        this is RideDialog.Odometer
+        this is RideDialog.Odometer || this is RideDialog.Fuel
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -378,6 +399,10 @@ fun RideScreen(code: String) {
     }
     val joinRequested by Ride.joinRequested.collectAsStateWithLifecycle()
     var odometerOn by remember { mutableStateOf(Ride.prefs.odometerOn) }
+    val fuel by Ride.fuel.collectAsStateWithLifecycle()
+    val fuelOn by Ride.fuelOn.collectAsStateWithLifecycle()
+    val riddenM by Ride.riddenM.collectAsStateWithLifecycle()
+    val fuelRequested by Ride.fuelRequested.collectAsStateWithLifecycle()
     val askOdometer by Ride.askOdometer.collectAsStateWithLifecycle()
     val endedRide by PastRides.ended.collectAsStateWithLifecycle()
     val odometerNow = remember(askOdometer, endedRide, rideActive) { Ride.prefs.odometer?.expectedKm(Ride.prefs.riddenM) }
@@ -543,6 +568,15 @@ fun RideScreen(code: String) {
                 PastRides.ended.value = null
                 PastRides.open.value = id
             }
+            override fun setFuelOn(on: Boolean) = Ride.setFuelOn(on)
+            override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {
+                Ride.prefs.fuelByRange = kmPerLitre == null
+                kmPerLitre?.let { Ride.prefs.kmPerLitre = it.toFloat() }
+                tankLitres?.let { Ride.prefs.tankLitres = it.toFloat() }
+                Ride.noteFuel(rangeKm)
+            }
+            override fun findPetrolPump() = Nav.petrolPumps(context)
+            override fun fuelHandled() { Ride.fuelRequested.value = false }
             override fun setOdometer(on: Boolean) {
                 odometerOn = on
                 Ride.prefs.odometerOn = on
@@ -556,8 +590,9 @@ fun RideScreen(code: String) {
                 // The latest ride's also tells what the odometer says now.
                 if (!Ride.rideActive.value && ride == mine.first()) {
                     val ridden = Ride.prefs.riddenM
-                    if (end != null) Ride.prefs.odometer = Odometer(end, ridden)
-                    else if (start != null) Ride.prefs.odometer = Odometer(start, (ridden - (ride.me?.summary?.distanceM ?: 0.0)).coerceAtLeast(0.0))
+                    val at = System.currentTimeMillis()
+                    if (end != null) Ride.readOdometer(Odometer(end, ridden, at))
+                    else if (start != null) Ride.readOdometer(Odometer(start, (ridden - (ride.me?.summary?.distanceM ?: 0.0)).coerceAtLeast(0.0), at))
                 }
                 PastRides.setOdometer(rideId, start, end)
             }
@@ -661,6 +696,9 @@ fun RideScreen(code: String) {
             stops = stops, visits = visits.orEmpty(),
             myVersion = BuildConfig.VERSION_NAME, myName = Ride.prefs.name, versionsShown = versionsShown, joinRequested = joinRequested,
             askOdometer = askOdometer, odometerNow = odometerNow, endedRide = endedRide,
+            fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
+            kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
+            tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -668,7 +706,7 @@ fun RideScreen(code: String) {
             canOverlay = canOverlay, batteryOk = batteryOk,
             showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
-            breakEveryMin = breakEveryMin, odometer = odometerOn,
+            breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
             phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
@@ -827,6 +865,12 @@ fun RideContent(
     }
 
     LaunchedEffect(state.askOdometer) { if (state.askOdometer && dialog == null) dialog = RideDialog.Odometer }
+    LaunchedEffect(state.fuelRequested) {
+        if (!state.fuelRequested) return@LaunchedEffect
+        page = RidePage.MAP
+        dialog = RideDialog.Fuel
+        actions.fuelHandled()
+    }
 
     val myId = state.myId ?: "me"
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
@@ -979,12 +1023,15 @@ fun RideContent(
                     onRoute = { page = RidePage.ROUTE },
                     onSetDestination = { search() },
                 )
+                val fuelChip: (@Composable () -> Unit)? =
+                    if (settings.fuel) { -> FuelChip(state.fuelLeftKm) { dialog = RideDialog.Fuel } } else null
                 if (state.rideActive) {
                     HaltControls(
                         connected = state.connected, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
+                        fuel = fuelChip,
                     )
                 } else {
-                    StartRide(onStart = { start() }, onPastRides = ::showPastRides)
+                    StartRide(onStart = { start() }, onPastRides = ::showPastRides, fuel = fuelChip)
                 }
             }
         }
@@ -1041,6 +1088,7 @@ fun RideContent(
             is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
             RideDialog.Versions -> d.takeIf { versions != null }
             RideDialog.Odometer -> d.takeIf { state.rideActive }
+            RideDialog.Fuel -> d
             else -> null
         }
         BottomCard(
@@ -1052,6 +1100,7 @@ fun RideContent(
                     is RideDialog.Rider -> state.riders[d.uid]?.name
                     RideDialog.Versions -> "Convoy versions"
                     RideDialog.Odometer -> "Odometer"
+                    RideDialog.Fuel -> "Fuel"
                     else -> null
                 }.orEmpty()
             },
@@ -1101,6 +1150,20 @@ fun RideContent(
                             dialog = null
                             if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
                         },
+                        onClose = { dialog = null },
+                    )
+                }
+                RideDialog.Fuel -> {
+                    // By road, by way of the stops still to come.
+                    val last = route.ahead(myId).lastOrNull()
+                    val way = last?.let { placeLine(it, route, state, settings.arrivalTimes).arrival as? ArrivalRow.State.OnTheWay }
+                    FuelCard(
+                        left = state.fuelLeftKm,
+                        reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.label.orEmpty()),
+                        friends = FuelText.friends(state.riders.values, state.myId, now),
+                        byRange = state.fuelByRange, kmPerLitre = state.kmPerLitre, tankLitres = state.tankLitres,
+                        onSave = { range, perLitre, tank -> dialog = null; actions.setFuel(range, perLitre, tank) },
+                        onFindPump = actions::findPetrolPump,
                         onClose = { dialog = null },
                     )
                 }
@@ -1656,7 +1719,9 @@ internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable Col
 }
 
 @Composable
-private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit) {
+private fun HaltControls(
+    connected: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit, fuel: (@Composable () -> Unit)?,
+) {
     val signals = LocalSignals.current
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1712,11 +1777,12 @@ private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onCall: (
             Box(Modifier.size(8.dp).background(if (connected) signals.go else colors.error, CircleShape))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (connected) "Sharing your location" else "No signal: halts will send when back online",
+                if (connected) "Sharing your location" else "No signal. Halts go out later.",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+            fuel?.invoke()
             TextButton(onClick = onEnd, modifier = Modifier.testTag("end_ride")) {
                 Icon(painterResource(Ic.stop), null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1727,7 +1793,7 @@ private fun HaltControls(connected: Boolean, onHalt: (Reason) -> Unit, onCall: (
 }
 
 @Composable
-private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit) {
+private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, fuel: (@Composable () -> Unit)?) {
     val signals = LocalSignals.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1753,11 +1819,15 @@ private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit) {
                 }
             }
         }
-        Text(
-            "Your location is shared only during a ride.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Your location is shared only during a ride.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if (fuel != null) Modifier.weight(1f) else Modifier,
+            )
+            fuel?.invoke()
+        }
     }
 }
 
