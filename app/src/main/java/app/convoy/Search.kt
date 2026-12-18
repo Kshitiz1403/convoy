@@ -75,6 +75,7 @@ class GooglePlacesSource(private val client: PlacesClient) : PlaceSource {
                 }
             }
             .build()
+        Usage.count(Use.GOOGLE_SEARCH)
         return client.findAutocompletePredictions(request).await().autocompletePredictions.map { p ->
             Suggestion(
                 id = p.placeId,
@@ -91,6 +92,7 @@ class GooglePlacesSource(private val client: PlacesClient) : PlaceSource {
             .setSessionToken(session)
             .build()
         session = AutocompleteSessionToken.newInstance() // this call ends the session
+        Usage.count(Use.GOOGLE_PLACE)
         val location = client.fetchPlace(request).await().place.location ?: return null
         return Place(location.latitude, location.longitude, s.label)
     }

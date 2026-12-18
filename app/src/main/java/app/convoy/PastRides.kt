@@ -134,7 +134,7 @@ internal fun List<RiderTrail>.inOrder(): List<RiderTrail> {
 }
 
 /** Never leaves half a file behind, even if the phone dies while writing. */
-private fun File.replace(text: String) {
+internal fun File.replace(text: String) {
     parentFile?.mkdirs()
     val new = File(parentFile, "$name.new")
     new.writeText(text)
@@ -622,6 +622,7 @@ object PastRides {
             if (add(ride, trails)) Diag.log("kept a ride that was never ended")
             inProgress.clear()
             onRidden(r.distanceM)
+            Usage.ridden(r.lastAt - r.startedAt, r.distanceM)
         }
     }
 

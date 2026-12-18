@@ -336,6 +336,17 @@ friends turn it on, and you can switch it during a ride:
   need to uninstall the old version first.
 - **Tuning**: alert thresholds (3 min stop, 2 km gap, etc.) are in `Thresholds` in
   `app/src/main/java/app/convoy/Models.kt`.
+- **Usage counts** (from 0.27.0): Convoy counts how often each rider uses what, per day: times opened, rides with their
+  hours and kilometres, halts, features, and lookups on the shared Google key. **Never where you are, what you search for,
+  or anything about your friends.** Each phone sends its own counts with its Convoy ID, your name and the version. Friends
+  can't see them; whoever runs the Firebase project can.
+  - It stays out of the way: counts are sent while Convoy is open and no ride is running. Without signal they wait on the
+    phone, and it tries again until the server has them.
+  - **To see them**: `tools\usage.cmd` (the last 30 days) or `tools\usage.cmd 7`. It only reads, and needs the project
+    owner's Google sign-in (`gcloud auth application-default login`).
+  - Reinstalling Convoy makes a new ID, so that person is listed twice from then on. People aren't put together by name, as
+    two can have the same one. Lookups are counted when asked for, so Google's own total can differ a little.
+  - It needs the `usage` part of `database.rules.json`. Until that's deployed, the counts wait on the phones.
 - **Services used**: Firebase (positions, halts and past rides; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
   names), GitHub Releases (updates), and Firebase Hosting (the group link page). All are free at this scale.
@@ -350,7 +361,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
@@ -398,6 +409,8 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `UpdateUi.kt` | The "new version" banner and dialog (the Settings row is in `SettingsScreen.kt`) |
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, HTTP, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
+| `Usage.kt` | Counts how often each rider uses what, and gets that to the server in the background (unit-tested) |
+| `tools/usage.js` | Prints those counts per person |
 | `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
 | `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
 | `functions/index.js` | The only server code: turns "ride started" in the database into a push to the group |

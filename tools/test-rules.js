@@ -109,6 +109,22 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await allowed("a destination", call("PUT", `${G}/dest`, "ravi", { by: "ravi", lat: 1, lng: 1 }));
   await allowed("...removed", call("DELETE", `${G}/dest`, "asha"));
 
+  // Who uses what: written by each phone for itself, read by none.
+  const U = "usage/2026-12-18";
+  const used = (more = {}) => ({ name: "Asha", version: "0.27.0", at: NOW, counts: { opens: 3, gSearch: 12 }, ...more });
+  await allowed("Asha's phone sends her counts", call("PUT", `${U}/asha`, "asha", used()));
+  await allowed("...and the day's new total later", call("PUT", `${U}/asha`, "asha", used({ counts: { opens: 4, gSearch: 12 } })));
+  await allowed("...without being in a group", call("PUT", `${U}/nobody`, "nobody", used()));
+  await denied("nobody sends someone else's", call("PUT", `${U}/asha`, "ravi", used()));
+  await denied("nothing without signing in", call("PUT", `${U}/asha`, null, used()));
+  await denied("nobody reads a friend's", call("GET", `${U}/asha`, "ravi"));
+  await denied("...or everyone's", call("GET", "usage", "asha"));
+  await denied("...or takes theirs away", call("DELETE", `${U}/asha`, "asha"));
+  await denied("only numbers", call("PUT", `${U}/asha`, "asha", used({ counts: { gSearch: "petrol pump" } })));
+  await denied("...with a sensible size", call("PUT", `${U}/asha`, "asha", used({ counts: { opens: 1e9 } })));
+  await denied("...and nothing next to them", call("PUT", `${U}/asha`, "asha", used({ lat: 18.5 })));
+  await denied("only under a day", call("PUT", "usage/everything/asha", "asha", used()));
+
   console.log(failed ? `${failed} failed` : "all good");
   process.exit(failed ? 1 : 0);
 })();

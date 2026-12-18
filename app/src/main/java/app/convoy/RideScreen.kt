@@ -547,7 +547,10 @@ fun RideScreen(code: String) {
             override fun removePlace(place: RoutePlace) = Ride.removePlace(place)
             override fun orderStops(ids: List<String>) = Ride.orderStops(ids)
             override fun skipPlace(place: RoutePlace, skip: Boolean) = Ride.skipPlace(place, skip)
-            override fun navigate(lat: Double, lng: Double) = Nav.open(context, lat, lng)
+            override fun navigate(lat: Double, lng: Double) {
+                Nav.open(context, lat, lng)
+                Usage.count(Use.NAVIGATE)
+            }
             override fun shareCode() = shareCode(context, code)
             override fun leaveGroup() {
                 if (Ride.rideActive.value) RideService.stop(context)
@@ -577,6 +580,7 @@ fun RideScreen(code: String) {
             override fun openRide(id: String?) {
                 PastRides.ended.value = null
                 PastRides.open.value = id
+                if (id != null) Usage.count(Use.PAST_RIDE)
             }
             override fun setFuelOn(on: Boolean) = Ride.setFuelOn(on)
             override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {
@@ -584,6 +588,7 @@ fun RideScreen(code: String) {
                 kmPerLitre?.let { Ride.prefs.kmPerLitre = it.toFloat() }
                 tankLitres?.let { Ride.prefs.tankLitres = it.toFloat() }
                 Ride.noteFuel(rangeKm)
+                Usage.count(Use.FUEL)
             }
             override fun findPetrolPump() = Nav.petrolPumps(context)
             override fun fuelHandled() { Ride.fuelRequested.value = false }
@@ -593,6 +598,7 @@ fun RideScreen(code: String) {
             }
             override fun noteOdometer(km: Int?) {
                 if (km != null) Ride.noteOdometer(km) else Ride.askOdometer.value = false
+                if (km != null) Usage.count(Use.ODOMETER)
             }
             override fun setRideOdometer(rideId: String, start: Int?, end: Int?) {
                 val mine = PastRides.rides.value.orEmpty().filter { it.me?.uid == Ride.uid.value }
@@ -605,6 +611,7 @@ fun RideScreen(code: String) {
                     else if (start != null) Ride.readOdometer(Odometer(start, (ridden - (ride.me?.summary?.distanceM ?: 0.0)).coerceAtLeast(0.0), at))
                 }
                 PastRides.setOdometer(rideId, start, end)
+                Usage.count(Use.ODOMETER)
             }
             override fun rideTrails(id: String) = PastRides.trails(id) { riderColor(it, Ride.riders.value.keys.sorted()) }
             override fun renameRide(id: String, name: String) = PastRides.rename(id, name)

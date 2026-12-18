@@ -2,6 +2,21 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "usage": {
+      "$day": {
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && newData.exists() && $day.matches(/^20[0-9][0-9]-[0-1][0-9]-[0-3][0-9]$/)",
+          ".validate": "newData.hasChildren(['name', 'version', 'at', 'counts'])",
+          "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "version": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "at": { ".validate": "newData.val() === now" },
+          "counts": {
+            "$use": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && $use.matches(/^[a-zA-Z]+$/) && $use.length <= 30" }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    },
     "groups": {
       "$code": {
         ".read": "auth != null",

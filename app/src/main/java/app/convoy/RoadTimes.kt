@@ -92,6 +92,7 @@ class GoogleRoadTimes(private val apiKey: String, private val packageName: Strin
             put("X-Android-Package", packageName)
             certSha1?.let { put("X-Android-Cert", it) }
         }
+        Usage.count(Use.GOOGLE_TIME, from.size) // what Google counts: one for each way asked about
         parse(Http.post(URL, request(from, to, twoWheeler), headers), from.size)
     }
 

@@ -60,6 +60,7 @@ class GoogleGeocoder(private val apiKey: String, private val packageName: String
             put("X-Android-Package", packageName)
             certSha1?.let { put("X-Android-Cert", it) }
         }
+        Usage.count(Use.GOOGLE_PIN)
         val json = Http.get("https://maps.googleapis.com/maps/api/geocode/json?latlng=$at&language=en&key=$apiKey", headers)
         GeocodeLabel.from(JSONObject(json))
     }

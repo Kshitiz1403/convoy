@@ -46,6 +46,7 @@ import kotlin.random.Random
  *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
  *   groups/{code}/rides, /trails        past rides: see [FirebaseRides]
+ *   usage/{day}/{uid}                   how often each rider uses what: see [FirebaseUsage]
  */
 object Ride {
     private const val TAG = "Convoy"
@@ -408,6 +409,7 @@ object Ride {
                 "crash" to (if (crash) true else null),
             ).filterValues { it != null }
         )
+        Usage.count(if (reason == Reason.SOS) Use.SOS else Use.HALT)
     }
 
     /** A heads-up to the group. A second tap of the same call within a few seconds is ignored. */
@@ -429,6 +431,7 @@ object Ride {
                 "sentAt" to now,
             ).filterValues { it != null }
         )
+        Usage.count(Use.CALL)
     }
 
     private var lastCall: Pair<RoadCall, Long>? = null
@@ -466,6 +469,7 @@ object Ride {
         } else {
             g.child(kind.key).setValue(fields)
         }
+        Usage.count(Use.PLACE_SET)
     }
 
     fun removePlace(p: RoutePlace) {
