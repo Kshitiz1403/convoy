@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 import java.util.TreeMap
+import kotlin.math.roundToInt
 
 /**
  * What gets counted: how often, never where, what was typed, or who with.
@@ -214,8 +215,11 @@ object Usage {
         if (Ride.savePower.value) count(Use.RIDE_SAVER_ON)
     }
 
+    /** Rounded, not cut off: over many rides that would come out too low. */
+    fun whole(v: Double): Int = if (v.isFinite()) v.roundToInt() else 0
+
     fun ridden(ms: Long, distanceM: Double) {
-        count(Use.RIDE_MINUTES, (ms / 60_000).toInt())
-        count(Use.RIDE_KM, (distanceM / 1000).toInt())
+        count(Use.RIDE_MINUTES, whole(ms / 60_000.0))
+        count(Use.RIDE_KM, whole(distanceM / 1000))
     }
 }

@@ -248,6 +248,10 @@ class UsageTest {
         Usage.count(Use.SOS) // before it's set up, or without Firebase
     }
 
+    @Test fun `kilometres and minutes are rounded`() {
+        assertEquals(listOf(0, 2, 62, 0), listOf(0.4, 1.9, 61.5, Double.NaN).map(Usage::whole))
+    }
+
     @Test fun `no two counts share a key`() {
         assertEquals(Use.entries.size, Use.entries.map { it.key }.toSet().size)
         assertTrue(Use.entries.all { it.key.matches(Regex("[a-zA-Z]{1,30}")) }) // what the database accepts
