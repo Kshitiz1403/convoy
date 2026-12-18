@@ -26,6 +26,7 @@ class ConvoyApp : Application() {
             filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }, onRidden = { Ride.addRidden(it) },
         )
         Ride.init(this)
+        Usage.init(filesDir)
         MapChoice.init(Ride.prefs)
         ThemeChoice.init(Ride.prefs)
         if (MapChoice.googleAvailable) {

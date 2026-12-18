@@ -404,6 +404,7 @@ class RideService : Service() {
         if (unfinished == null) {
             PastRides.keepUnfinished(::colorOf, force = true)
             files.clear()
+            Usage.rideBegun()
         }
         val r = unfinished ?: RideRecorder(now)
         recorder = r
@@ -438,6 +439,7 @@ class RideService : Service() {
             }
             RideInProgress(filesDir).clear()
             Ride.addRidden(r.distanceM)
+            Usage.ridden(end - r.startedAt, r.distanceM)
         } catch (e: Exception) {
             // Storage full, say. What was recorded so far stays, and is tried again later.
             Diag.error("couldn't keep the ride", e)
@@ -678,6 +680,7 @@ class RideService : Service() {
             if (!alreadyCalled()) {
                 Diag.log("halt sent from the intercom")
                 Ride.sendHalt(Reason.HALT)
+                Usage.count(Use.INTERCOM_HALT)
             }
             // The music waits for "Halt call sent."
             delay(500)
