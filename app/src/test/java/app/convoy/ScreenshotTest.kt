@@ -347,6 +347,28 @@ class ScreenshotTest {
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun talkSmallButton() = ride("31f_talk_button_small_phone", Fake.riding)
 
+    private val careDay = Care.today(Fake.NOW)
+    private fun care(item: CareItem, r: CareRecord) = Care.state(item, r, 2_540_000.0, null, careDay)
+    private val careAll = listOf(
+        care(CareItem.CHAIN, CareRecord(everyKm = 500, doneRiddenM = 2_000_000.0)),
+        care(CareItem.SERVICE, CareRecord(everyKm = 3_000, everyMonths = 6, doneDay = careDay - 60, doneRiddenM = 1_300_000.0)),
+        care(CareItem.INSURANCE, CareRecord(untilDay = careDay + 214)),
+        care(CareItem.PUC, CareRecord(untilDay = careDay + 9)),
+    )
+    @Test fun careBanner() = ride("32_care_banner", Fake.notRiding.copy(care = careAll))
+    @Test fun careBannerDark() = ride("32_care_banner_soon_dark", Fake.notRiding.copy(care = careAll.drop(1)), dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun careBannerSmall() = ride("32_care_banner_small_phone", Fake.notRiding.copy(care = careAll))
+    @Test fun carePage() = ride("32b_care_page", Fake.notRiding.copy(care = careAll, riddenM = 2_540_000.0), page = RidePage.CARE)
+    @Test fun carePageDark() = ride("32b_care_page_dark", Fake.notRiding.copy(care = careAll, riddenM = 2_540_000.0), page = RidePage.CARE, dark = true)
+    @Test fun carePageEmpty() = ride("32c_care_page_empty", Fake.notRiding, page = RidePage.CARE)
+    @Test fun careEditChain() = careEdit("32d_care_edit_chain", CareItem.CHAIN)
+    @Test fun careEditService() = careEdit("32e_care_edit_service", CareItem.SERVICE)
+    @Test fun careEditPuc() = careEdit("32f_care_edit_puc", CareItem.PUC)
+    private fun careEdit(name: String, item: CareItem) = shoot(name) {
+        CarePage(careAll, 2_540_000.0, null, careDay, NoActions().care, onBack = {}, initial = item)
+    }
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

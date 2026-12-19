@@ -109,6 +109,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("fuelByRange", false)
         set(v) = sp.edit().putBoolean("fuelByRange", v).apply()
 
+    /** Bike care: what the rider fills in, and what they've put off until when. Kept on this phone. */
+    var care: Map<CareItem, CareRecord>
+        get() = Care.parse(sp.getString("care", null))
+        set(v) = sp.edit().putString("care", Care.toJson(v)).apply()
+    var careLater: Map<CareItem, Long>
+        get() = CareItem.entries.filter { sp.contains("careLater_${it.key}") }.associateWith { sp.getLong("careLater_${it.key}", 0) }
+        set(v) = sp.edit().apply {
+            for (item in CareItem.entries) v[item]?.let { putLong("careLater_${item.key}", it) } ?: remove("careLater_${item.key}")
+        }.apply()
+
     /** Saving power during a ride (beta, see [Power]): off unless the rider turns it on. */
     var savePower: Boolean
         get() = sp.getBoolean("savePower", false)

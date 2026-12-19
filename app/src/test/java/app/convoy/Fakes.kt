@@ -40,6 +40,11 @@ internal open class NoActions : RideActions {
     override fun stopFamilyLink() {}
     override fun shareGroupLink() {}
     override fun stopGroupLink() {}
+    override val care: CareActions = object : CareActions {
+        override fun save(item: CareItem, record: CareRecord?) {}
+        override fun done(item: CareItem) {}
+        override fun later(item: CareItem) {}
+    }
     override fun talk() {}
     override fun talked(send: Boolean) {}
     override fun playAgain(id: String) {}
