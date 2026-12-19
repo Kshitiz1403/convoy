@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -1107,7 +1107,15 @@ fun RideContent(
     }
     val view = if (!state.rideActive) null else around(friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS })
     val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
-    val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
+    val mapPadding = with(density) {
+        if (cardOnMap > 0) PaddingValues(top = clearTop.toDp(), bottom = cardOnMap.toDp())
+        else {
+            // Google's logo stays above the fade. As much room at the top, so the map's middle, where the crosshair puts me, is the
+            // middle of what can be seen. Less on a phone held sideways.
+            val room = FADE_OVER_MAP.coerceAtMost((screen.height - clearTop - bottomPanelPx).coerceAtLeast(0).toDp() / 4)
+            PaddingValues(top = clearTop.toDp() + room, bottom = bottomPanelPx.toDp() + room)
+        }
+    }
     LaunchedEffect(view, mapIsFree, mapPadding) {
         // During a ride: wherever it goes now, it won't be what we last set. Before one, only a touch changes that.
         if (!mapIsFree) { if (view != null) shown = null }
@@ -1190,7 +1198,8 @@ fun RideContent(
         ) {
             // Halt cards come and go below this block; only the fixed part counts as covering the map.
             Column(
-                Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() }.graphicsLayer { alpha = panelAlpha },
+                // Not boundsInRoot: with nothing in here that's zero, and the map would forget the clock and the words above.
+                Modifier.onGloballyPositioned { topPanelPx = it.positionInRoot().y.roundToInt() + it.size.height }.graphicsLayer { alpha = panelAlpha },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val care = if (state.rideActive) emptyList() else Care.toMention(state.care, state.careLater, now)
@@ -1306,7 +1315,7 @@ fun RideContent(
             TalkPanel(
                 state.talk, hearing, deaf, away = talkAway,
                 // Taller than what it covers: what it says is above the finger, not under it.
-                minHeight = with(density) { bottomPanelPx.toDp() } + 88.dp, modifier = Modifier.align(Alignment.BottomCenter),
+                minHeight = with(density) { bottomPanelPx.toDp() } + 132.dp, modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 

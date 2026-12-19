@@ -103,6 +103,9 @@ internal data class Alarm(
     val others: List<String> = emptyList(),
 )
 
+/** How far the panel's fade reaches up over the map. */
+internal val FADE_OVER_MAP = 44.dp
+
 /** The way back on a map: what it says to a screen reader, its test tag, and what it does. */
 internal class Locate(val label: String, val tag: String, val go: () -> Unit)
 
@@ -174,21 +177,22 @@ internal fun InkRide(
                     Spacer(Modifier.weight(1f))
                     actions.locate?.let { LocateButton(it) }
                 }
-                val fade = 56.dp
+                val fade = FADE_OVER_MAP + 12.dp
                 val density = LocalDensity.current
-                val below = WindowInsets.navigationBars.getBottom(density) + with(density) { (sizes.below + fade - 12.dp).roundToPx() }
+                // Up to where the panel's words start: the fade above them still shows the map.
+                val below = WindowInsets.navigationBars.getBottom(density) + with(density) { sizes.below.roundToPx() }
                 Column(
                     Modifier.fillMaxWidth().drawBehind {
                         val h = fade.toPx()
                         drawRect(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0f), ink.land), startY = 0f, endY = h), size = Size(size.width, h))
                         drawRect(ink.land, topLeft = Offset(0f, h - 1), size = Size(size.width, size.height - h + 1))
-                    }.padding(top = fade - 12.dp).navigationBarsPadding().padding(horizontal = sizes.side).padding(bottom = sizes.below),
+                    }.padding(top = FADE_OVER_MAP).navigationBarsPadding().padding(horizontal = sizes.side).padding(bottom = sizes.below),
                 ) {
                     AnimatedVisibility(open && riding, enter = fadeIn(tween(160)) + expandVertically(tween(200)), exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
                         More(sizes, ink, followed, alarm, actions, onPick = { onOpen(false) })
                     }
                     // The map is told about this part only: what's under More covers it for a moment, and shouldn't move it.
-                    Column(Modifier.onSizeChanged { if (!open) onHeight(it.height + below) }) {
+                    Column(Modifier.testTag("ride_panel").onSizeChanged { if (!open) onHeight(it.height + below) }) {
                         if (alarm != null && !open) actions.help?.let {
                             InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
                             Spacer(Modifier.height(10.dp))
