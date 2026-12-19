@@ -257,7 +257,7 @@ fun PastRideScreen(
                     MapHandle(MapStart.around(points, maxWidth.value - 2 * edge, height - 2 * edge))
                 }
                 val padding = with(density) { PaddingValues(top = topPx.toDp(), bottom = bottomPx.toDp()) }
-                map(handle, emptyList(), ends(s.route, signals), lines(everyone, picked), padding, { _, _ -> }, { })
+                map(handle, emptyList(), ends(s.route), lines(everyone, picked), padding, { _, _ -> }, { })
 
                 var first by remember { mutableStateOf(true) }
                 LaunchedEffect(picked) {
@@ -452,27 +452,27 @@ internal fun lines(riders: List<RiderTrail>, picked: String?): List<MapTrail> {
 }
 
 /** Where my ride began and ended; one marker when it came back to where it started. */
-private fun ends(route: List<TrailPoint>, signals: Signals): List<MapPoint> {
+private fun ends(route: List<TrailPoint>): List<MapPoint> {
     val start = route.firstOrNull() ?: return emptyList()
     val end = route.last()
     val across = Geo.distanceM(route.minOf { it.lat }, route.minOf { it.lng }, route.maxOf { it.lat }, route.maxOf { it.lng })
     if (Geo.distanceM(start.lat, start.lng, end.lat, end.lng) < across / 12) {
-        return listOf(MapPoint("start", start.lat, start.lng, "Start and end", hex(signals.go), icon = Ic.flag))
+        return listOf(MapPoint("start", start.lat, start.lng, "Start and end", icon = Ic.flag))
     }
     return listOf(
-        MapPoint("start", start.lat, start.lng, "Start", hex(signals.go), icon = Ic.start),
-        MapPoint("end", end.lat, end.lng, "End", hex(signals.halt), icon = Ic.flag),
+        MapPoint("start", start.lat, start.lng, "Start", icon = Ic.start),
+        MapPoint("end", end.lat, end.lng, "End", icon = Ic.flag),
     )
 }
 
-private fun hex(c: Color) = String.format(Locale.US, "#%06X", c.toArgb() and 0xFFFFFF)
+internal fun hex(c: Color) = String.format(Locale.US, "#%06X", c.toArgb() and 0xFFFFFF)
 
 /** The south-west and north-east corners around these trails, to fit the map to. */
 private fun corners(riders: List<RiderTrail>): List<MapPoint> {
     val points = riders.flatMap { it.trail.flatten() }
     if (points.isEmpty()) return emptyList()
     return listOf(
-        MapPoint("sw", points.minOf { it.lat }, points.minOf { it.lng }, "", "#000000"),
-        MapPoint("ne", points.maxOf { it.lat }, points.maxOf { it.lng }, "", "#000000"),
+        MapPoint("sw", points.minOf { it.lat }, points.minOf { it.lng }, ""),
+        MapPoint("ne", points.maxOf { it.lat }, points.maxOf { it.lng }, ""),
     )
 }

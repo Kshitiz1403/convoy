@@ -48,7 +48,7 @@ class CardsTest {
         markers = places.map { it.id }
         longPress = onLongPress
         DisposableEffect(handle) {
-            handle.attach(handle, focus = { _, _, zoom -> centred += zoom to padding.calculateBottomPadding().value }, fit = {}, center = { null })
+            handle.attach(handle, focus = { _, _, zoom -> centred += zoom to padding.calculateBottomPadding().value }, fit = {}, center = { null }, show = {})
             onDispose { }
         }
     }

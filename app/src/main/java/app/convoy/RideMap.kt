@@ -4,18 +4,22 @@ import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.tan
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** A friend's halt is on screen: the map turns red with it. */
+val LocalMapAlarm = compositionLocalOf { false }
 
 /** Something drawn on the map: a rider, the destination, the regroup point, or a halt. */
 data class MapPoint(
@@ -24,16 +28,30 @@ data class MapPoint(
     val lat: Double,
     val lng: Double,
     val label: String,
-    val color: String,
-    val opacity: Double = 1.0,
     val isMe: Boolean = false,
-    /** Drawn inside the marker instead of the label's initial (places, halts, and me). */
+    /** Drawn inside the marker instead of the label's initial: places. */
     @param:DrawableRes val icon: Int? = null,
     /** Degrees clockwise; used for my heading arrow. */
     val rotation: Float = 0f,
     /** Which stop it is, drawn inside its marker. */
     val number: Int? = null,
-)
+    /** Under the name: "1.1 km", "Stopped 4 min". */
+    val note: String? = null,
+    /** An outline only: not riding, no signal, or been and gone. */
+    val faded: Boolean = false,
+    val lowBattery: Boolean = false,
+    /** Their halt is on screen. */
+    val calling: Boolean = false,
+    /** The name goes on the left of it. */
+    val labelLeft: Boolean = false,
+    /** Just a red dot: where a halt was called. */
+    val dot: Boolean = false,
+) {
+    val isPlace: Boolean get() = icon != null || number != null
+    /** What's under the name, a line each. */
+    val notes: List<String> get() = listOfNotNull(note, if (lowBattery) "Battery low" else null)
+    val hasLabel: Boolean get() = !isMe && !calling && !dot && label.isNotBlank()
+}
 
 /** A rider's path, drawn under the markers in their colour. Later ones in a list are drawn over earlier ones. */
 data class MapTrail(val id: String, val color: String, val segments: Trail, val opacity: Double = 0.75, val widthDp: Float = 5f)
@@ -139,17 +157,23 @@ class MapHandle(val start: MapStart? = null) {
     private var focusImpl: ((lat: Double, lng: Double, zoom: Double?) -> Unit)? = null
     private var fitImpl: ((List<MapPoint>) -> Unit)? = null
     private var centerImpl: (() -> Fix?)? = null
+    private var showImpl: ((MapStart) -> Unit)? = null
+
+    /** A finger moved the map. */
+    var onTouched: () -> Unit = {}
 
     fun attach(
         owner: Any,
         focus: (Double, Double, Double?) -> Unit,
         fit: (List<MapPoint>) -> Unit,
         center: () -> Fix?,
+        show: (MapStart) -> Unit,
     ) {
         this.owner = owner
         focusImpl = focus
         fitImpl = fit
         centerImpl = center
+        showImpl = show
     }
 
     /** The middle of what the map shows, if it's zoomed in enough to mean "around here". */
@@ -162,7 +186,11 @@ class MapHandle(val start: MapStart? = null) {
         focusImpl = null
         fitImpl = null
         centerImpl = null
+        showImpl = null
     }
+
+    /** Goes to exactly this view; on either map it shows the same. False if there's no map yet. */
+    fun show(view: MapStart): Boolean = showImpl?.let { it(view); true } ?: false
 
     /** [zoom] null: as it is. */
     fun focus(lat: Double, lng: Double, zoom: Double? = 15.0) {

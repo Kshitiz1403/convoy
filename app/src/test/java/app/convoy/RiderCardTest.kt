@@ -34,7 +34,7 @@ class RiderCardTest {
         tapMarker = onTap
         DisposableEffect(handle) {
             val owner = Any()
-            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null })
+            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null }, show = {})
             onDispose { handle.detach(owner) }
         }
     }
@@ -63,7 +63,7 @@ class RiderCardTest {
 
     @Test fun `tapping a friend centres on them and opens their card, and Navigate goes to them`() {
         show()
-        tap("rider_Ravi")
+        tapOnMap("ravi")
         assertEquals(listOf(ravi.lat!! to ravi.lng!!), focused)
         compose.onNodeWithTag("rider_card").assertExists()
         compose.onNodeWithText("won't follow them", substring = true).assertExists() // Ravi is riding at 48 km/h
@@ -74,7 +74,7 @@ class RiderCardTest {
 
     @Test fun `Close just closes`() {
         show()
-        tap("rider_Ravi")
+        tapOnMap("ravi")
         tap("card_close")
         compose.onNodeWithTag("rider_card").assertDoesNotExist()
         assertEquals(emptyList<Pair<Double, Double>>(), navigatedTo)
@@ -98,7 +98,7 @@ class RiderCardTest {
     }
 
     @Test fun `a friend with no location yet can't be navigated to`() {
-        show(Fake.riding.copy(riders = Fake.riders + ("ravi" to ravi.copy(lat = null, lng = null, ts = 0))))
+        show(Fake.notRiding.copy(riders = Fake.riders + ("ravi" to ravi.copy(lat = null, lng = null, ts = 0))))
         tap("rider_Ravi")
         compose.onNodeWithText("location isn't known yet", substring = true).assertExists()
         compose.onNodeWithTag("rider_navigate").assertIsNotEnabled()
@@ -107,7 +107,7 @@ class RiderCardTest {
     @Test fun `a friend who isn't riding shows how old their location is`() {
         val away = ravi.copy(riding = false, ts = Fake.NOW - 3 * 3_600_000L)
         show(Fake.riding.copy(riders = Fake.riders + ("ravi" to away)))
-        tap("rider_Ravi")
+        tapOnMap("ravi")
         compose.onNodeWithText("location from 3 h 0 min ago", substring = true).assertExists()
         tap("rider_navigate")
         assertEquals(listOf(ravi.lat!! to ravi.lng!!), navigatedTo)

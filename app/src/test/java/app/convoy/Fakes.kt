@@ -1,24 +1,9 @@
 package app.convoy
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 /* Shared test data: fake riders and places, a stand-in map, and actions that do nothing. */
-
-/** Stand-in for the map, which needs a real device to render. */
-internal val FakeMap: MapSlot = { _, _, _, _, _, _, _ ->
-    val dark = LocalDarkTheme.current
-    Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF2B2D31) else Color(0xFFE9E5DC)), contentAlignment = Alignment.Center) {
-        Text("map renders on device", color = Color(0xFF9E9A90))
-    }
-}
 
 /** Does nothing; subclass to observe or stub one action. */
 internal open class NoActions : RideActions {
@@ -74,7 +59,6 @@ internal open class NoActions : RideActions {
     override fun crashSosNow() {}
     override fun setBreakEvery(minutes: Int) {}
     override fun setTalk(on: Boolean) {}
-    override fun foldPanel(folded: Boolean) {}
     override fun setLoudHalts(on: Boolean) {}
     override fun setIntercomHalt(on: Boolean) {}
     override fun allowMediaAccess() {}

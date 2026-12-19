@@ -35,22 +35,24 @@ class ArrivalsScreenTest {
         compose.mainClock.advanceTimeBy(500)
     }
 
-    private val ridingWithTimes = Fake.riding.copy(times = Fake.times)
+    /** Before setting off: the group's places, with their times, are listed there. */
+    private val before = Fake.riding.copy(rideActive = false)
+    private val beforeWithTimes = before.copy(times = Fake.times)
 
     @Test fun `my time and road distance in the destination's row`() {
-        show(ridingWithTimes)
+        show(beforeWithTimes)
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 17 min", substring = true).assertTextContains("58 km", substring = true)
         compose.onNodeWithTag("eta_regroup", useUnmergedTree = true).assertTextContains("9 min", substring = true)
     }
 
     @Test fun `until it's known, the row is as it was`() {
-        show(Fake.riding)
+        show(before)
         compose.onNodeWithText("by Ravi", substring = true).assertExists()
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun `the destination's card lists everyone, and asks for their times only while it's open`() {
-        show(ridingWithTimes)
+        show(beforeWithTimes)
         assertTrue(did.isEmpty())
         compose.onNodeWithText("Lonavala").performClick()
         compose.mainClock.advanceTimeBy(500)
@@ -64,7 +66,7 @@ class ArrivalsScreenTest {
 
     @Test fun `rough times say so and credit OpenStreetMap`() {
         val rough = Fake.times.to.mapValues { (_, a) -> a.copy(etas = a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }
-        show(Fake.riding.copy(times = Fake.times.copy(to = rough)))
+        show(before.copy(times = Fake.times.copy(to = rough)))
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("about 1 h 15 min", substring = true)
         compose.onNodeWithText("Lonavala").performClick()
         compose.mainClock.advanceTimeBy(500)
@@ -72,7 +74,7 @@ class ArrivalsScreenTest {
     }
 
     @Test fun `switched off, nothing is shown or asked`() {
-        show(ridingWithTimes, Fake.settings.copy(arrivalTimes = false))
+        show(beforeWithTimes, Fake.settings.copy(arrivalTimes = false))
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Lonavala").performClick()
         compose.mainClock.advanceTimeBy(500)

@@ -35,7 +35,10 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,6 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -59,12 +63,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,10 +87,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#D81B60")
-private const val DEST_COLOR = "#263238"
-private const val REGROUP_COLOR = "#E07A00"
-private const val HALT_COLOR = "#D32F2F"
-private const val PIN_COLOR = "#1B5EBF"
 private const val LOW_BATTERY = 20
 
 /** Same colour for a rider on every phone: index in the sorted member list. */
@@ -199,8 +201,6 @@ data class SettingsUiState(
     val arrivalTimes: Boolean = true,
     /** Stops are dragged into order, instead of moved with arrows. */
     val dragStops: Boolean = false,
-    /** The panel during a ride is folded, for more of the map. */
-    val panelFolded: Boolean = false,
 
     /** Minutes on the road after which Convoy reminds me to take a break; 0: it doesn't. */
     val breakEveryMin: Int = BreakText.DEFAULT_MIN,
@@ -341,8 +341,6 @@ interface RideActions {
     fun setBreakEvery(minutes: Int)
     /** Hold to talk on or off: the button, and hearing friends. */
     fun setTalk(on: Boolean)
-    /** Folds the panel during a ride, or brings it all back. */
-    fun foldPanel(folded: Boolean)
     /** Turning the phone up for halts on or off. */
     fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
@@ -480,7 +478,6 @@ fun RideScreen(code: String) {
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
     var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
     var dragStops by remember { mutableStateOf(Ride.prefs.dragStops) }
-    var panelFolded by remember { mutableStateOf(Ride.prefs.panelFolded) }
     var versionsShown by remember {
         mutableStateOf(Ride.prefs.versionsShown.takeIf { System.currentTimeMillis() - Ride.prefs.versionsShownAt < VERSIONS_AGAIN_MS })
     }
@@ -845,10 +842,6 @@ fun RideScreen(code: String) {
                 Ride.prefs.breakEveryMin = minutes
             }
             override fun setTalk(on: Boolean) = Ride.setTalk(on)
-            override fun foldPanel(folded: Boolean) {
-                panelFolded = folded
-                Ride.prefs.panelFolded = folded
-            }
             override fun setLoudHalts(on: Boolean) {
                 loudHalts = on
                 Ride.prefs.loudHalts = on
@@ -931,7 +924,7 @@ fun RideScreen(code: String) {
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
-            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops, panelFolded = panelFolded,
+            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
 
             breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
             savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
@@ -986,7 +979,6 @@ fun RideContent(
     // The map centres on what these two are about, so keep that clear of their card. Looking up one of the
     // group's places leaves the map alone.
     val cardOnMap = if (dialog is RideDialog.Pin || dialog is RideDialog.Rider) cardPx else 0
-    val mapPadding = with(density) { PaddingValues(top = topPanelPx.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
     var page by remember { mutableStateOf(initialPage) }
     /** Past rides open from the map and from Settings; Back goes where you came from. */
     var pastRidesFrom by remember { mutableStateOf(RidePage.MAP) }
@@ -1000,7 +992,8 @@ fun RideContent(
         careFrom = page
         page = RidePage.CARE
     }
-    val dismissed = remember { mutableStateListOf<String>() }
+    // Kept when the phone goes dark or turns: a halt that's been put away shouldn't fill the screen again.
+    val dismissed = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     /** The finger has slid away from the talk button: letting go cancels. */
     var talkAway by remember { mutableStateOf(false) }
     var searchFor by remember { mutableStateOf("") }
@@ -1070,23 +1063,6 @@ fun RideContent(
         dismissed += it.id
         if (it.reason == Reason.SOS) actions.sosSeen(it.id)
     }
-    val riderPoints = buildList {
-        for (r in friends) {
-            if (r.lat == null || r.lng == null) continue
-            val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
-            add(MapPoint(r.uid, r.lat, r.lng, r.name, riderColor(r.uid, ids), if (faded) 0.45 else 1.0))
-        }
-        val mine = state.myId?.let { riderColor(it, ids) } ?: PALETTE[0]
-        me?.let {
-            add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", mine, isMe = true, icon = Ic.navigate, rotation = it.bearing ?: 0f))
-        }
-    }
-    // Everyone's recent path in their colour (mine too): shows who took a different road.
-    val trailLines = if (!settings.showTrails) emptyList() else state.trails.mapNotNull { (uid, segments) ->
-        val r = state.riders[uid] ?: return@mapNotNull null
-        val faded = !r.riding || now - r.ts > Thresholds.STALE_MS
-        MapTrail(uid, riderColor(uid, ids), segments, opacity = if (faded) 0.35 else 0.75)
-    }
     val latest = when (val u = state.update) {
         is UpdateState.Available -> u.release.version
         is UpdateState.Downloading -> u.release.version
@@ -1128,30 +1104,6 @@ fun RideContent(
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
         Route.of(state.dest, state.regroup, state.stops, state.visits, now)
     }
-    val placePoints = buildList {
-        for (p in route.places) {
-            if (p.over) continue // the group has been and gone
-            val behind = !p.aheadOf(myId) && !p.isHere(myId)
-            val color = if (p.kind == PlaceKind.REGROUP) REGROUP_COLOR else DEST_COLOR
-            val icon = when (p.kind) {
-                PlaceKind.DEST -> Ic.flag
-                PlaceKind.REGROUP -> Ic.regroup
-                PlaceKind.STOP -> null
-            }
-            add(
-                MapPoint(
-                    p.id, p.place.lat, p.place.lng, p.label, color, if (behind) 0.45 else 1.0,
-                    icon = icon, number = p.number.takeIf { p.kind == PlaceKind.STOP },
-                )
-            )
-        }
-        for (h in activeHalts) {
-            if (h.lat != null && h.lng != null) {
-                add(MapPoint("halt-${h.id}", h.lat, h.lng, "${h.name}: ${h.reason.label}", HALT_COLOR, icon = Ic.of(h.reason)))
-            }
-        }
-    }
-
     // Centre on what the card is about once it's up: in the part of the map it leaves free.
     LaunchedEffect(aim, cardOnMap > 0) {
         val a = aim
@@ -1161,27 +1113,128 @@ fun RideContent(
         aim = null
     }
     // Where the place on the card is, until it's decided what it's for.
-    val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, PIN_COLOR, icon = Ic.place) }
+    val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, icon = Ic.place) }
 
     val cards = activeHalts.filter { it.id !in dismissed && it.id !in state.sosSeen }
-        .distinctBy { if (it.reason == Reason.SOS) it.uid else it.id }.take(2)
-    val said = if (!state.rideActive) emptyList()
+        .distinctBy { if (it.reason == Reason.SOS) it.uid else it.id }
+    val mine = cards.filter { it.uid == state.myId }.take(2)
+    val theirs = cards.filter { it.uid != state.myId }
+    // One at a time, SOS first. With my own SOS out, someone's fuel stop can wait.
+    val alarm = theirs.firstOrNull()?.takeUnless { it.reason != Reason.SOS && mine.any { m -> m.reason == Reason.SOS } }?.let { h ->
+        Alarm(
+            h, listOfNotNull(Geo.describe(me, h.lat, h.lng), if (now - h.ts >= 60_000) "${Geo.ago(now - h.ts)} ago" else null).joinToString(", ").ifEmpty { null },
+            others = theirs.map { it.name }.distinct() - h.name,
+        )
+    }
+    /** The ink screens: during a ride, and whenever a friend needs help. */
+    val inkScreen = state.rideActive || alarm != null
+    val ink = Ink.of(LocalDarkTheme.current, alarm != null)
+    LightStatusBar(!LocalDarkTheme.current && alarm == null)
+    var more by remember { mutableStateOf(false) }
+    LaunchedEffect(alarm?.halt?.id, state.rideActive) { if (alarm != null || !state.rideActive) more = false }
+    // Halt comes up right where Start ride was. Only then: opening Convoy in the middle of a ride, it works at once.
+    var haltReady by remember { mutableStateOf(state.rideActive) }
+    LaunchedEffect(state.rideActive) {
+        if (!state.rideActive) haltReady = false
+        else if (!haltReady) {
+            delay(HALT_WAITS_MS)
+            haltReady = true
+        }
+    }
+
+    // During a ride the map keeps everyone in view by itself, until it's touched.
+    var touched by remember { mutableIntStateOf(0) }
+    var screen by remember { mutableStateOf(IntSize.Zero) }
+    var shown by remember { mutableStateOf<MapStart?>(null) }
+    var shownIn by remember { mutableStateOf<PaddingValues?>(null) }
+    SideEffect { mapHandle.onTouched = { touched++ } }
+    LaunchedEffect(touched) {
+        if (touched == 0) return@LaunchedEffect
+        delay(KeepInView.HANDS_OFF_MS)
+        touched = 0
+    }
+    val clearTop = if (inkScreen) maxOf(topPanelPx, with(density) { 64.dp.roundToPx() }) else topPanelPx // not under the clock
+    val view = if (!state.rideActive || screen == IntSize.Zero) null else with(density) {
+        KeepInView.of(
+            me, friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS }.map { Spot(it.lat!!, it.lng!!) },
+            calling = alarm?.halt?.let { h -> if (h.lat != null && h.lng != null) Spot(h.lat, h.lng) else null },
+            widthDp = screen.width.toDp().value - 2 * 76.0, heightDp = (screen.height - clearTop - bottomPanelPx).toDp().value - 2 * 36.0,
+        )
+    }
+    val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
+    val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
+    LaunchedEffect(view, mapIsFree, mapPadding) {
+        if (!mapIsFree) shown = null // wherever it goes now, it won't be what we last set
+        else if (view != null && (shownIn != mapPadding || KeepInView.worthIt(shown, view))) {
+            repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
+            if (mapHandle.show(view)) {
+                shown = view
+                shownIn = mapPadding
+            }
+        }
+    }
+    fun left(lng: Double) = labelLeft(me, lng, view, with(density) { screen.width.toDp().value.toDouble() }, room = 40 + 125.0 * density.fontScale)
+    val placePoints = buildList {
+        for (p in route.places) {
+            if (p.over) continue // the group has been and gone
+            val behind = !p.aheadOf(myId) && !p.isHere(myId)
+            val icon = when (p.kind) {
+                PlaceKind.DEST -> Ic.flag
+                PlaceKind.REGROUP -> Ic.regroup
+                PlaceKind.STOP -> null
+            }
+            add(
+                MapPoint(
+                    p.id, p.place.lat, p.place.lng, p.label, icon = icon, number = p.number.takeIf { p.kind == PlaceKind.STOP },
+                    faded = behind, labelLeft = left(p.place.lng),
+                )
+            )
+        }
+        for (h in activeHalts) {
+            if (h.lat != null && h.lng != null) add(MapPoint("halt-${h.id}", h.lat, h.lng, "", dot = true))
+        }
+    }
+
+    val riderPoints = buildList {
+        for (f in friends) {
+            if (f.lat == null || f.lng == null) continue
+            add(
+                MapPoint(
+                    f.uid, f.lat, f.lng, f.name, note = mapNote(f, me, now, route), faded = !f.riding || now - f.ts > Thresholds.STALE_MS,
+                    lowBattery = f.riding && (f.battery ?: 100) < LOW_BATTERY, calling = f.uid == alarm?.halt?.uid, labelLeft = left(f.lng),
+                )
+            )
+        }
+        me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", isMe = true, icon = Ic.navigate, rotation = it.bearing ?: 0f)) }
+    }
+    // Everyone's recent path, mine the darkest and on top: shows who took a different road.
+    val trailLines = if (!settings.showTrails) emptyList() else state.trails.entries.sortedBy { it.key == state.myId }.mapNotNull { (uid, segments) ->
+        val rider = state.riders[uid] ?: return@mapNotNull null
+        val faded = !rider.riding || now - rider.ts > Thresholds.STALE_MS
+        if (uid == state.myId) MapTrail(uid, hex(ink.ink), segments, opacity = if (faded) 0.35 else 1.0, widthDp = 4f)
+        else MapTrail(uid, hex(ink.ink), segments, opacity = if (faded) 0.15 else 0.3, widthDp = 4f)
+    }
+
+    val said = if (!state.rideActive || alarm != null) emptyList()
     else state.heard.filter { it.id !in dismissed && now - it.sentAt < TalkRules.VISIBLE_MS }.take(2)
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
-            map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
+            CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) { map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
                 dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
                 aim = Aim(lat, lng, null)
             }) { id ->
                 // A friend, or one of the group's places: the same as tapping them in the panels.
                 if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
-                else friends.firstOrNull { it.uid == id }?.let { dialog = RideDialog.Rider(it.uid) }
-            }
+                else friends.firstOrNull { it.uid == id }?.let {
+                    dialog = RideDialog.Rider(it.uid)
+                    if (inkScreen && it.lat != null && it.lng != null) aim = Aim(it.lat, it.lng, null) // or the card would be over them
+                }
+            } }
         }
 
-        // --- top: group bar, notices, friends, halt cards ---
-        Column(
+        // --- top: group bar, notices, friends, my halt. Not over a friend's halt, or what's under More. ---
+        if (alarm == null && !more) Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1190,7 +1243,7 @@ fun RideContent(
                 Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TopBar(
+                if (!state.rideActive) TopBar(
                     code = state.code,
                     connected = state.connected,
                     rideActive = state.rideActive,
@@ -1226,35 +1279,25 @@ fun RideContent(
                     }
                 }
                 // Centres on them behind their card, so closing it leaves them in view.
-                FriendStrip(friends, me, now, ids, route, onShare = actions::shareCode) { r ->
+                if (!state.rideActive) FriendStrip(friends, me, now, ids, route, onShare = actions::shareCode) { r ->
                     dialog = RideDialog.Rider(r.uid)
                     if (r.lat != null && r.lng != null) aim = Aim(r.lat, r.lng, 15.0)
                 }
             }
             state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
-            for (h in cards) {
-                if (h.uid == state.myId) {
-                    val got = same(h).flatMap { state.acks[it.id].orEmpty().keys }.toSet()
-                    MyHaltCard(
-                        h = h,
-                        // An SOS also reaches phones without a ride running: those show once they have it.
-                        friends = friends.filter { it.riding || h.reason == Reason.SOS && it.uid in got },
-                        ackedBy = got,
-                        texts = if (h.reason != Reason.SOS) null
-                        else state.sosTexted[h.id] ?: SosText.soon(h, settings.sosTexts && settings.canSendSms, settings.sosContacts, now),
-                        onEmergency = if (h.reason == Reason.SOS) actions::callEmergency else null,
-                        onCancel = { same(h).forEach { actions.cancelHalt(it.id) } },
-                        onHide = { dismiss(h) },
-                    )
-                } else {
-                    HaltCard(
-                        h = h, me = me, now = now,
-                        onDismiss = { dismiss(h) },
-                        onHelp = if (h.reason == Reason.SOS) { -> dialog = RideDialog.Helping(h.uid) } else null,
-                        onCall = if (h.uid in state.numbers) { -> actions.phone(h.uid) } else null,
-                        onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
-                    )
-                }
+            for (h in mine) {
+                val got = same(h).flatMap { state.acks[it.id].orEmpty().keys }.toSet()
+                MyHaltCard(
+                    h = h,
+                    // An SOS also reaches phones without a ride running: those show once they have it.
+                    friends = friends.filter { it.riding || h.reason == Reason.SOS && it.uid in got },
+                    ackedBy = got,
+                    texts = if (h.reason != Reason.SOS) null
+                    else state.sosTexted[h.id] ?: SosText.soon(h, settings.sosTexts && settings.canSendSms, settings.sosContacts, now),
+                    onEmergency = if (h.reason == Reason.SOS) actions::callEmergency else null,
+                    onCancel = { same(h).forEach { actions.cancelHalt(it.id) } },
+                    onHide = { dismiss(h) },
+                )
             }
             // Friends' road calls, briefly: they're spoken too, so this is just a reminder of who said what.
             if (state.rideActive) {
@@ -1262,18 +1305,52 @@ fun RideContent(
                     CallCard(c, me, now, onDismiss = { dismissed += c.id })
                 }
                 for (s in said) {
-                    SaidCard(s, parse(riderColor(s.uid, ids)), now, onPlay = { actions.playAgain(s.id) }, onDismiss = { dismissed += s.id })
+                    SaidCard(s, now, onPlay = { actions.playAgain(s.id) }, onDismiss = { dismissed += s.id })
                 }
             }
         }
 
-        // --- bottom: map buttons, then the panel. Out of the way while a card is there: the panel can be taller. ---
-        val folded = state.rideActive && settings.panelFolded
+        // --- bottom. Out of the way while a card is there: this can be taller. ---
         val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
-        Column(
-            // On a small phone the two meet: a halt, an SOS or what a friend said then goes in front of this, not behind it.
-            Modifier.align(Alignment.BottomCenter).zIndex(if (cards.isEmpty() && said.isEmpty()) 0f else -1f).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
-        ) {
+        val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
+        if (inkScreen) {
+            val next = route.ahead(myId).firstOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            val at = route.at(myId)?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) {
+                InkRide(
+                    riding = state.rideActive, headline = Headline.of(next, at, me),
+                    above = when {
+                        !state.connected -> "No signal. Halts go out later."
+                        at != null && next != null -> listOfNotNull("You're at ${at.place.label}", at.company).joinToString(", ")
+                        at?.company != null -> at.company.replaceFirstChar { it.uppercase() }
+                        // Not on the map, so nothing else would tell.
+                        else -> friends.filter { it.riding && (it.lat == null || it.lng == null) }.map { it.name }.ifEmpty { null }
+                            ?.let { "No location from ${StopText.names(it)} yet" }
+                    },
+                    alarm = alarm, followed = state.followed, haltReady = haltReady,
+                    fuelLeft = if (!settings.fuel) null else state.fuelLeftKm?.let { "Fuel for ${FuelText.about(it)} km" } ?: "Set fuel",
+                    open = more, onOpen = { more = it }, onHeight = { bottomPanelPx = it }, onTop = { if (alarm != null) topPanelPx = it },
+                    modifier = Modifier.zIndex(if (mine.isEmpty() && said.isEmpty()) 0f else -1f).graphicsLayer { alpha = panelAlpha },
+                    credit = if (state.mapProvider == MapProvider.OPENFREEMAP) ({ MapCredit() }) else null,
+                    actions = InkActions(
+                        halt = actions::halt, call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
+                        route = { page = RidePage.ROUTE }, share = { dialog = RideDialog.Share }, settings = { page = RidePage.SETTINGS },
+                        end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
+                        everyone = if (touched > 0 && state.rideActive) ({ touched = 0 }) else null,
+                        talk = if (!settings.talk || friends.isEmpty()) null else { m ->
+                            TalkButton(
+                                talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
+                                onRelease = { send -> talkAway = false; actions.talked(send) }, modifier = m,
+                            )
+                        },
+                        dismiss = { alarm?.let { dismiss(it.halt) } },
+                        navigate = alarm?.halt?.let { h -> if (h.lat != null && h.lng != null) ({ actions.navigate(h.lat, h.lng) }) else null },
+                        callThem = alarm?.halt?.uid?.takeIf { it in state.numbers }?.let { uid -> { actions.phone(uid) } },
+                        help = alarm?.halt?.takeIf { it.reason == Reason.SOS }?.let { h -> { dialog = RideDialog.Helping(h.uid) } },
+                    ),
+                )
+            }
+        } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = panelAlpha }) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -1282,7 +1359,6 @@ fun RideContent(
                     // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
                     if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
                 }
-                // Only what's about the map itself. Everything else is in the panel: the map needs the room.
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
                     RoundButton(Ic.myLocation, "Centre on me", "center_me") {
@@ -1296,45 +1372,28 @@ fun RideContent(
             }
             // Only the panel counts as covering the map: the round buttons above it are small and on the
             // right, and counting them pushed the Google logo halfway up the screen.
-            BottomPanel(foldable = state.rideActive, onHeight = { bottomPanelPx = it }) {
-                val places: @Composable () -> Unit = {
-                    PlacesSection(
-                        route = route,
-                        myId = myId,
-                        line = { placeLine(it, route, state, settings.arrivalTimes) },
-                        onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
-                        onNavigate = { actions.navigate(it.lat, it.lng) },
-                        onRoute = { page = RidePage.ROUTE },
-                        onSetDestination = { search() },
-                        short = folded,
-                    )
-                }
-                if (state.rideActive) FoldingTop(folded, actions::foldPanel) { places() } else places()
-                val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
-                val fuelChip: (@Composable () -> Unit)? =
-                    if (settings.fuel) { -> FuelChip(state.fuelLeftKm) { dialog = RideDialog.Fuel } } else null
-                if (state.rideActive) {
-                    HaltControls(
-                        folded = folded, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
-                        talk = if (!settings.talk || friends.isEmpty()) null else { m ->
-                            TalkButton(
-                                talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
-                                onRelease = { send -> talkAway = false; actions.talked(send) }, modifier = m,
-                            )
-                        },
-                        onPhone = phone, fuel = fuelChip,
-                    )
-                } else {
-                    StartRide(onStart = { start() }, onPastRides = ::showPastRides, onPhone = phone, fuel = fuelChip)
-                }
+            BottomPanel(Modifier.onSizeChanged { bottomPanelPx = it.height }) {
+                PlacesSection(
+                    route = route,
+                    myId = myId,
+                    line = { placeLine(it, route, state, settings.arrivalTimes) },
+                    onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
+                    onNavigate = { actions.navigate(it.lat, it.lng) },
+                    onRoute = { page = RidePage.ROUTE },
+                    onSetDestination = { search() },
+                )
+                StartRide(
+                    onStart = { start() }, onPastRides = ::showPastRides, onPhone = phone,
+                    fuel = if (settings.fuel) { -> FuelChip(state.fuelLeftKm) { dialog = RideDialog.Fuel } } else null,
+                )
             }
         }
         if (state.talk != TalkState.Idle) {
             val (hearing, deaf) = TalkRules.hearing(friends, state.myId)
             TalkPanel(
                 state.talk, hearing, deaf, away = talkAway,
-                // Taller than the folded panel: what it says is above the finger, not under it.
-                minHeight = with(density) { bottomPanelPx.toDp() } + if (folded) 88.dp else 0.dp, modifier = Modifier.align(Alignment.BottomCenter),
+                // Taller than what it covers: what it says is above the finger, not under it.
+                minHeight = with(density) { bottomPanelPx.toDp() } + 88.dp, modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
@@ -1647,6 +1706,14 @@ private fun shareText(context: Context, text: String, title: String) {
 private fun toast(context: Context, text: String, long: Boolean = true) =
     Toast.makeText(context, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
+/** The clock and the rest of the status bar: dark on white, white on the red of a friend's halt. */
+@Composable
+private fun LightStatusBar(light: Boolean) {
+    val view = LocalView.current
+    val window = LocalContext.current.findActivity()?.window ?: return
+    LaunchedEffect(light) { WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = light }
+}
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -1854,79 +1921,6 @@ internal fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false
     }
 }
 
-@Composable
-private fun HaltCard(
-    h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit,
-    /** An SOS: 112, medical details and the rest. */
-    onHelp: (() -> Unit)?,
-    /** Null: no number for them. */
-    onCall: (() -> Unit)?,
-    onNavigate: () -> Unit,
-) {
-    val signals = LocalSignals.current
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = signals.haltContainer,
-        contentColor = signals.onHaltContainer,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().testTag("halt_card"),
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).background(signals.halt, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(Ic.of(h.reason)), null, tint = signals.onHalt, modifier = Modifier.size(28.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(h.headline(), style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        listOfNotNull(Geo.describe(me, h.lat, h.lng), "${Geo.ago(now - h.ts)} ago").joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.textButtonColors(contentColor = signals.onHaltContainer),
-                    modifier = Modifier.testTag("halt_ok"),
-                ) { Text("Dismiss") }
-                if (onCall != null) {
-                    Button(
-                        onClick = onCall,
-                        colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        modifier = Modifier.testTag("halt_call"),
-                    ) {
-                        Icon(painterResource(Ic.call), null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Call")
-                    }
-                }
-                if (h.lat != null) {
-                    Button(
-                        onClick = onNavigate,
-                        colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                    ) {
-                        Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Navigate")
-                    }
-                }
-            }
-            if (onHelp != null) {
-                Button(
-                    onClick = onHelp,
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(containerColor = signals.onHaltContainer, contentColor = signals.haltContainer),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, end = 4.dp).height(52.dp).testTag("halt_help"),
-                ) { Text("112 and medical details", style = MaterialTheme.typography.titleMedium) }
-            }
-        }
-    }
-}
-
 /** Crash detected: the countdown to an SOS, with an I'm OK button big enough for gloves. */
 @Composable
 private fun CrashCountdown(secondsLeft: Int, onOk: () -> Unit, onSosNow: () -> Unit) {
@@ -1965,31 +1959,27 @@ private fun CrashCountdown(secondsLeft: Int, onOk: () -> Unit, onSosNow: () -> U
     }
 }
 
+/** Over the map while riding: a few words, and one or two things to do about them. */
+@Composable
+internal fun InkCard(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    val ink = ink()
+    Surface(shape = RoundedCornerShape(22.dp), color = ink.tint, contentColor = ink.ink, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), content = content)
+    }
+}
+
 /** A friend's road call, for a minute after it was spoken. */
 @Composable
-private fun CallCard(c: Call, me: Fix?, now: Long, onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
-        shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth().testTag("call_card"),
-    ) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(colors.secondary, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(painterResource(Ic.of(c.kind)), null, tint = colors.onSecondary, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("${c.name}: ${c.kind.label}", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    listOfNotNull(Geo.describe(me, c.lat, c.lng), "${Geo.ago(now - c.sentAt)} ago").joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.testTag("call_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
+private fun CallCard(c: Call, me: Fix?, now: Long, onDismiss: () -> Unit) = InkCard("call_card") {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("${c.name}: ${c.kind.label}", style = MaterialTheme.typography.titleLarge)
+            Text(
+                listOfNotNull(Geo.describe(me, c.lat, c.lng), "${Geo.ago(now - c.sentAt)} ago").joinToString(", "),
+                style = MaterialTheme.typography.bodyLarge, color = ink().muted,
+            )
         }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp).testTag("call_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
     }
 }
 
@@ -2021,7 +2011,7 @@ private fun HaltCountdownCard(secondsLeft: Int, onCancel: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** My own halt: who has it, and taking it back. */
 @Composable
 private fun MyHaltCard(
     h: Halt, friends: List<Rider>, ackedBy: Set<String>,
@@ -2030,239 +2020,51 @@ private fun MyHaltCard(
     /** An SOS: call 112. */
     onEmergency: (() -> Unit)?,
     onCancel: () -> Unit, onHide: () -> Unit,
-) {
-    val signals = LocalSignals.current
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().testTag("halt_card_mine"),
-    ) {
-        Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).background(signals.halt, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(Ic.of(h.reason)), null, tint = signals.onHalt, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(h.mine(), style = MaterialTheme.typography.titleMedium)
-                    val got = friends.count { it.uid in ackedBy }
-                    val riding = friends.count { it.riding }
-                    Text(
-                        when {
-                            friends.isEmpty() && h.reason == Reason.SOS -> "No friend's phone has it yet"
-                            // Only phones that have it are listed then: "everyone" would be a guess.
-                            riding == 0 && got > 0 -> if (got == 1) "1 phone has it" else "$got phones have it"
-                            friends.isEmpty() -> "No one else is riding right now"
-                            got == friends.size -> "Everyone got it"
-                            else -> "$got of ${friends.size} phones got it"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    texts?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("sos_texts")) }
-                }
-            }
-            if (friends.isNotEmpty()) {
-                FlowRow(
-                    Modifier.padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (r in friends) {
-                        val acked = r.uid in ackedBy
-                        Surface(
-                            shape = CircleShape,
-                            color = if (acked) signals.go else colors.surface,
-                            contentColor = if (acked) signals.onGo else colors.onSurfaceVariant,
-                        ) {
-                            Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(if (acked) Ic.check else Ic.waiting), null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(r.name, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-            }
-            if (onEmergency != null) {
-                Button(
-                    onClick = onEmergency,
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 4.dp).height(56.dp).testTag("halt_112"),
-                ) {
-                    Icon(painterResource(Ic.call), null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Call 112", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                TextButton(onClick = onHide, colors = ButtonDefaults.textButtonColors(contentColor = colors.onSecondaryContainer)) {
-                    Text("Hide")
-                }
-                TextButton(
-                    onClick = onCancel,
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                    modifier = Modifier.testTag("halt_cancel"),
-                ) { Text("Cancel call") }
-            }
+) = InkCard("halt_card_mine") {
+    val muted = ink().muted
+    Text(h.mine(), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 2.dp))
+    val got = friends.count { it.uid in ackedBy }
+    val riding = friends.count { it.riding }
+    Text(
+        when {
+            friends.isEmpty() && h.reason == Reason.SOS -> "No friend's phone has it yet"
+            // Only phones that have it are listed then: "everyone" would be a guess.
+            riding == 0 && got > 0 -> if (got == 1) "1 phone has it" else "$got phones have it"
+            friends.isEmpty() -> "No one else is riding right now"
+            got == friends.size -> "Everyone got it"
+            got == 0 -> "Waiting for ${StopText.names(friends.map { it.name })}"
+            else -> "${StopText.names(friends.filter { it.uid in ackedBy }.map { it.name })} got it, waiting for ${StopText.names(friends.filter { it.uid !in ackedBy }.map { it.name })}"
+        },
+        style = MaterialTheme.typography.bodyLarge, color = muted, modifier = Modifier.padding(top = 4.dp).testTag("halt_got"),
+    )
+    texts?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = muted, modifier = Modifier.testTag("sos_texts")) }
+    if (onEmergency != null) {
+        Button(onClick = onEmergency, shape = CircleShape, modifier = Modifier.fillMaxWidth().padding(top = 12.dp, end = 8.dp).height(64.dp).testTag("halt_112")) {
+            Text("Call 112", style = MaterialTheme.typography.titleLarge)
         }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        val words = ButtonDefaults.textButtonColors(contentColor = ink().ink)
+        TextButton(onClick = onHide, colors = words, modifier = Modifier.heightIn(min = 56.dp)) { Text("Hide", style = MaterialTheme.typography.titleMedium) }
+        TextButton(onClick = onCancel, colors = words, modifier = Modifier.heightIn(min = 56.dp).testTag("halt_cancel")) { Text("Cancel it", style = MaterialTheme.typography.titleMedium) }
     }
 }
 
 // --- bottom ---
 
 @Composable
-internal fun BottomPanel(
-    modifier: Modifier = Modifier, foldable: Boolean = false, onHeight: (Int) -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
-) {
+internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        // It slides; the map is told the new height once, at the start, not at every step.
-        modifier = if (foldable) modifier.animateContentSize() else modifier,
+        modifier = modifier,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 12.dp,
     ) {
         Column(
-            Modifier.onSizeChanged { onHeight(it.height) }.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = if (foldable) 0.dp else 14.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
-    }
-}
-
-/** The narrowest they get, and apart enough for a glove: the mic and SOS never sit next to each other, as an SOS sets off everyone's siren. */
-private val BESIDE_HALT = 80.dp
-private val APART = 14.dp
-
-/**
- * @param folded only what's needed while moving: HALT, SOS and the mic
- * @param talk hold to talk, if there's anyone to talk to
- * @param onPhone calls a friend; null if there's none
- */
-@Composable
-private fun HaltControls(
-    folded: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit,
-    talk: (@Composable (Modifier) -> Unit)?, onPhone: (() -> Unit)?, fuel: (@Composable () -> Unit)?,
-) {
-    val signals = LocalSignals.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Heads-ups first: they're for riding on, the stop calls below are for pulling over.
-        if (!folded) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (c in RoadCall.entries) {
-                OutlinedButton(
-                    onClick = { onCall(c) },
-                    modifier = Modifier.weight(1f).height(56.dp).testTag("call_${c.name}"),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(4.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(painterResource(Ic.of(c)), null, modifier = Modifier.size(20.dp))
-                        Text(c.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(APART)) {
-            if (folded) ReasonButton(Reason.SOS, Modifier.width(BESIDE_HALT).height(80.dp), MaterialTheme.shapes.large, onHalt)
-            Button(
-                onClick = { onHalt(Reason.HALT) },
-                modifier = Modifier.weight(1f).height(80.dp).testTag("halt"),
-                shape = MaterialTheme.shapes.large,
-                colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-                contentPadding = PaddingValues(8.dp),
-            ) {
-                Icon(painterResource(Ic.halt), null, modifier = Modifier.size(if (folded) 28.dp else 34.dp))
-                Spacer(Modifier.width(if (folded) 6.dp else 12.dp))
-                // Smaller rather than cut off, on a small phone with large text.
-                Text(
-                    "HALT", fontWeight = FontWeight.Black, letterSpacing = if (folded) 1.sp else 3.sp, maxLines = 1, softWrap = false,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = if (folded) 26.sp else 30.sp),
-                )
-            }
-            talk?.invoke(Modifier.size(BESIDE_HALT, 80.dp))
-        }
-        if (!folded) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
-                    ReasonButton(r, Modifier.weight(1f).height(64.dp), MaterialTheme.shapes.medium, onHalt)
-                }
-            }
-            // That it's sharing my location, or can't, is at the top of the screen.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                onPhone?.let { PanelChip(Ic.call, "Call a friend", "Call", "speed_dial", onClick = it) }
-                fuel?.invoke()
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onEnd, modifier = Modifier.testTag("end_ride")) {
-                    Icon(painterResource(Ic.stop), null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("End ride")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReasonButton(r: Reason, modifier: Modifier, shape: Shape, onHalt: (Reason) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilledTonalButton(
-        onClick = { onHalt(r) },
-        modifier = modifier.testTag("reason_${r.name}"),
-        shape = shape,
-        contentPadding = PaddingValues(4.dp),
-        colors = if (r == Reason.SOS) {
-            ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)
-        } else {
-            ButtonDefaults.filledTonalButtonColors()
-        },
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(painterResource(Ic.of(r)), null, modifier = Modifier.size(24.dp))
-            Text(r.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/**
- * The top of the panel during a ride: tap the arrow, or pull anywhere up here, to fold the panel or get it back. Not on the
- * buttons below: a press on HALT that slips a little is still a press.
- */
-@Composable
-private fun FoldingTop(folded: Boolean, onFold: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val now by rememberUpdatedState(folded)
-    val fold by rememberUpdatedState(onFold)
-    Column(
-        Modifier.fillMaxWidth().testTag("panel_top").pointerInput(Unit) {
-            val enough = 24.dp.toPx()
-            var pulled = 0f
-            var done = false
-            detectVerticalDragGestures(onDragStart = { pulled = 0f; done = false }) { change, by ->
-                change.consume()
-                pulled += by
-                // Once per pull: the rest of it arrives before the panel has changed.
-                if (!done && abs(pulled) > enough) {
-                    done = true
-                    if (now != pulled > 0) fold(pulled > 0)
-                }
-            }
-        },
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(30.dp).clip(MaterialTheme.shapes.medium)
-                .clickable(onClickLabel = if (folded) "Show all buttons" else "Show more of the map") { onFold(!folded) }.testTag("panel_fold"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(if (folded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down), if (folded) "Show all buttons" else "Show more of the map",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp),
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 

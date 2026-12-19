@@ -40,8 +40,35 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 /** Free OpenStreetMap vector tiles, no API key: https://openfreemap.org */
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
+/**
+ * The same quiet map as Google's: land, water, three sizes of road and place names, in the colours of [ink]. Their data
+ * (OpenMapTiles' layers), our style.
+ */
+private fun inkStyle(ink: Ink, alarm: Boolean, dark: Boolean): String {
+    fun pick(light: String, night: String, red: String, redNight: String) = if (alarm) { if (dark) redNight else red } else { if (dark) night else light }
+    val land = hex(ink.land)
+    val water = pick("#F1F1F2", "#141415", "#C91D16", "#96130D")
+    val lane = pick("#E4E4E4", "#242424", "#DE4A43", "#AE352F")
+    val main = pick("#C4C4C4", "#3C3C3C", "#E8807B", "#C87570")
+    val highway = pick("#ABABAB", "#545454", "#F0A5A1", "#DB9D99")
+    val label = pick("#767676", "#8F8F8F", "#FFFFFF", "#FFFFFF")
+    fun road(id: String, classes: String, color: String, width: String, from: Int) =
+        """{"id":"$id","type":"line","source":"osm","source-layer":"transportation","minzoom":$from,"filter":["in","class",$classes],""" +
+            """"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"$color","line-width":["interpolate",["linear"],["zoom"],$width]}}"""
+    fun names(id: String, classes: String, size: Int, from: Int) =
+        """{"id":"$id","type":"symbol","source":"osm","source-layer":"place","minzoom":$from,"filter":["in","class",$classes],""" +
+            """"layout":{"text-field":["coalesce",["get","name:en"],["get","name:latin"],["get","name"]],"text-font":["Noto Sans Regular"],"text-size":$size,"text-max-width":8},""" +
+            """"paint":{"text-color":"$label","text-halo-color":"$land","text-halo-width":1.5}}"""
+    return """{"version":8,"glyphs":"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",""" +
+        """"sources":{"osm":{"type":"vector","url":"https://tiles.openfreemap.org/planet"}},"layers":[""" + listOf(
+            """{"id":"land","type":"background","paint":{"background-color":"$land"}}""",
+            """{"id":"water","type":"fill","source":"osm","source-layer":"water","paint":{"fill-color":"$water"}}""",
+            road("lanes", """"minor","service","track","tertiary"""", lane, "12,0.6,16,2.4", 12),
+            road("main", """"primary","secondary"""", main, "8,0.8,12,1.6,16,4", 8),
+            road("highways", """"motorway","trunk"""", highway, "5,0.8,12,2.6,16,6", 5),
+            names("suburbs", """"suburb","village","hamlet"""", 12, 12), names("towns", """"city","town"""", 14, 6),
+        ).joinToString(",") + "]}"
+}
 private const val SRC_RIDERS = "riders"
 private const val SRC_PLACES = "places"
 private const val SRC_TRAILS = "trails"
@@ -66,6 +93,8 @@ fun LibreRideMap(
     var style by remember { mutableStateOf<Style?>(null) }
     val initialCamera = remember { InitialCamera() }
     val dark = LocalDarkTheme.current
+    val alarm = LocalMapAlarm.current
+    val ink = ink()
     val longPress by rememberUpdatedState(onLongPress)
     val tap by rememberUpdatedState(onTap)
     val currentPadding by rememberUpdatedState(padding)
@@ -142,18 +171,20 @@ fun LibreRideMap(
                 center = {
                     m.cameraPosition.takeIf { it.zoom >= 6.0 }?.target?.let { Fix(it.latitude, it.longitude) }
                 },
+                show = { m.animateCamera(CameraUpdateFactory.newCameraPosition(centred(it.lat, it.lng, it.zoom - 1)), 600) },
             )
+            m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) handle.onTouched() }
             handle.start?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(centred(it.lat, it.lng, it.zoom - 1))) }
             map = m
         }
     }
 
-    // Light or dark tiles to match the app; reloading the style drops our layers, so re-add them.
-    LaunchedEffect(map, dark) {
+    // Reloading the style drops our layers, so re-add them.
+    LaunchedEffect(map, ink) {
         val m = map ?: return@LaunchedEffect
         style = null
-        m.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE_URL else STYLE_URL)) { loaded ->
-            addLayers(loaded)
+        m.setStyle(Style.Builder().fromJson(inkStyle(ink, alarm, dark))) { loaded ->
+            addLayers(loaded, ink)
             style = loaded
         }
     }
@@ -171,7 +202,12 @@ fun LibreRideMap(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-private fun addLayers(s: Style) {
+/** Plainer than on Google's map, where they're drawn by [MapMark]: circles, with who it is inside or beside them. */
+private fun addLayers(s: Style, ink: Ink) {
+    val land = hex(ink.land)
+    val black = hex(ink.ink)
+    val muted = hex(ink.muted)
+    fun shade(dim: String) = Expression.switchCase(Expression.toBool(Expression.get(dim)), Expression.literal(muted), Expression.literal(black))
     // Trails first, so everything else is drawn on top of them.
     s.addSource(GeoJsonSource(SRC_TRAILS))
     s.addLayer(
@@ -187,47 +223,50 @@ private fun addLayers(s: Style) {
     s.addSource(GeoJsonSource(SRC_RIDERS))
     s.addLayer(
         CircleLayer("places-dot", SRC_PLACES).withProperties(
-            PropertyFactory.circleRadius(10f),
-            PropertyFactory.circleColor(Expression.toColor(Expression.get("color"))),
-            PropertyFactory.circleStrokeColor("#FFFFFF"),
-            PropertyFactory.circleStrokeWidth(3f),
+            PropertyFactory.circleRadius(Expression.get("radius")),
+            PropertyFactory.circleColor(Expression.switchCase(Expression.toBool(Expression.get("dot")), Expression.literal(hex(ink.halt)), Expression.literal(land))),
+            PropertyFactory.circleStrokeColor(Expression.switchCase(Expression.toBool(Expression.get("dot")), Expression.literal(land), Expression.literal(black))),
+            PropertyFactory.circleStrokeWidth(2.5f),
         )
     )
-    s.addLayer(SymbolLayer("places-label", SRC_PLACES).withProperties(*labelStyle()))
     s.addLayer(
         CircleLayer("riders-dot", SRC_RIDERS).withProperties(
             PropertyFactory.circleRadius(Expression.get("radius")),
-            PropertyFactory.circleColor(Expression.toColor(Expression.get("color"))),
-            PropertyFactory.circleOpacity(Expression.get("opacity")),
-            PropertyFactory.circleStrokeOpacity(Expression.get("opacity")),
-            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleColor(shade("faded")),
+            PropertyFactory.circleStrokeColor(land),
             PropertyFactory.circleStrokeWidth(3f),
         )
     )
-    s.addLayer(SymbolLayer("riders-label", SRC_RIDERS).withProperties(*labelStyle()))
+    for (source in listOf(SRC_PLACES, SRC_RIDERS)) {
+        s.addLayer(
+            SymbolLayer("$source-initial", source).withProperties(
+                PropertyFactory.textField(Expression.get("initial")), PropertyFactory.textFont(arrayOf("Noto Sans Bold")), PropertyFactory.textSize(14f),
+                PropertyFactory.textColor(if (source == SRC_RIDERS) land else black), PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
+            )
+        )
+        for (left in listOf(true, false)) s.addLayer(
+            SymbolLayer("$source-label-$left", source).withProperties(
+                PropertyFactory.textField(Expression.get("label")), PropertyFactory.textFont(arrayOf("Noto Sans Bold")), PropertyFactory.textSize(14f),
+                PropertyFactory.textAnchor(if (left) Property.TEXT_ANCHOR_RIGHT else Property.TEXT_ANCHOR_LEFT),
+                PropertyFactory.textJustify(if (left) Property.TEXT_JUSTIFY_RIGHT else Property.TEXT_JUSTIFY_LEFT),
+                PropertyFactory.textOffset(arrayOf(if (left) -1.7f else 1.7f, 0f)), PropertyFactory.textMaxWidth(12f),
+                PropertyFactory.textColor(shade("faded")), PropertyFactory.textHaloColor(land), PropertyFactory.textHaloWidth(2f),
+                PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
+            ).withFilter(Expression.eq(Expression.get("left"), left))
+        )
+    }
 }
-
-private fun labelStyle(): Array<PropertyValue<*>> = arrayOf(
-    PropertyFactory.textField(Expression.get("label")),
-    PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
-    PropertyFactory.textSize(13f),
-    PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-    PropertyFactory.textOffset(arrayOf(0f, 1.1f)),
-    PropertyFactory.textColor("#111111"),
-    PropertyFactory.textHaloColor("#FFFFFF"),
-    PropertyFactory.textHaloWidth(2f),
-    PropertyFactory.textAllowOverlap(true),
-    PropertyFactory.textIgnorePlacement(true),
-)
 
 private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.fromFeatures(
     map { p ->
         Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
             addStringProperty("id", p.id)
-            addStringProperty("label", if (p.number != null) "${p.number}. ${p.label}" else p.label) // places are plain dots here
-            addStringProperty("color", p.color)
-            addNumberProperty("opacity", p.opacity)
-            addNumberProperty("radius", if (p.isMe) 11.0 else 9.0)
+            addStringProperty("label", if (p.hasLabel) (listOf(p.label) + p.notes).joinToString("\n") else "")
+            addStringProperty("initial", if (p.isMe || p.dot) "" else if (p.isPlace) p.number?.toString().orEmpty() else p.label.take(1).uppercase())
+            addBooleanProperty("faded", p.faded)
+            addBooleanProperty("dot", p.dot)
+            addBooleanProperty("left", p.labelLeft)
+            addNumberProperty("radius", if (p.calling) 24.0 else if (p.dot) 6.0 else if (p.isMe) 11.0 else 15.0)
         }
     }
 )

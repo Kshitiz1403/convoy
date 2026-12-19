@@ -91,14 +91,15 @@ class TrailsTest {
         compose.mainClock.advanceTimeBy(200)
     }
 
-    @Test fun `everyone's trail is drawn in their own colour, a rider who stopped riding faded`() {
+    @Test fun `everyone's trail is drawn, mine the darkest and on top, and one who stopped riding faded`() {
         val riders = Fake.riders + ("meera" to Fake.riders.getValue("meera").copy(riding = false))
         show(Fake.riding.copy(riders = riders, trails = mapOf("ravi" to path(0, 1), "meera" to path(2, 3), "asha" to path(4, 5))))
         val byId = drawn.associateBy { it.id }
         assertEquals(setOf("ravi", "meera", "asha"), byId.keys)
-        assertTrue("colours differ", byId.values.map { it.color }.toSet().size == 3)
-        assertEquals(0.75, byId.getValue("ravi").opacity, 0.001)
-        assertEquals(0.35, byId.getValue("meera").opacity, 0.001)
+        assertEquals("asha", drawn.last().id)
+        assertEquals(1.0, byId.getValue("asha").opacity, 0.001)
+        assertEquals(0.3, byId.getValue("ravi").opacity, 0.001)
+        assertEquals(0.15, byId.getValue("meera").opacity, 0.001)
     }
 
     @Test fun `someone who left the group has no trail`() {

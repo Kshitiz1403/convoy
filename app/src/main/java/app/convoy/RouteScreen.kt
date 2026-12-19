@@ -135,17 +135,9 @@ internal fun PlacesSection(
     onNavigate: (Place) -> Unit,
     onRoute: () -> Unit,
     onSetDestination: () -> Unit,
-    /** Only where to go next, or where we are if that's the end of it. */
-    short: Boolean = false,
 ) {
     val at = route.at(myId)
     val ahead = route.ahead(myId)
-    if (short) {
-        val next = ahead.firstOrNull()
-        if (next != null) PlaceRow(line(next), onOpen) { GoButton("go_${tag(next)}") { onNavigate(next.place) } }
-        else if (at != null) PlaceRow(line(at), onOpen) {}
-        return
-    }
     if (at == null && ahead.isEmpty()) {
         SetDestination(onSetDestination)
         return

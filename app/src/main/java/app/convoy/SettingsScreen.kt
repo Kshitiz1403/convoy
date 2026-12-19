@@ -173,7 +173,7 @@ fun SettingsScreen(
                 }
                 SwitchRow_(
                     Ic.map, "Ride trails",
-                    "Each rider's path on the map in their colour, so you can see who took a different road",
+                    "Everyone's path on the map, so you can see who took a different road",
                     settings.showTrails, actions::setShowTrails,
                 )
                 SwitchRow_(
@@ -202,7 +202,7 @@ fun SettingsScreen(
                 }
                 SwitchRow_(
                     Ic.talk, "Hold to talk",
-                    if (settings.talk) "Hold the blue button next to HALT and say something. It plays in your friends' helmets, and what they say in yours."
+                    if (settings.talk) "Hold Talk and say something. It plays in your friends' helmets, and what they say in yours."
                     else "Off: there's no button, and you don't hear what friends say. They see that.",
                     settings.talk, actions::setTalk,
                 )
@@ -316,7 +316,7 @@ fun SettingsScreen(
                 )
                 SwitchRow_(
                     Ic.of(Reason.FUEL), "Fuel range",
-                    if (settings.fuel) "Tap the petrol pump at the bottom of the map and say what's in the tank. You hear at 50 and 20 km, and so do friends who have this on."
+                    if (settings.fuel) "Say what's in the tank before you set off, or under More during a ride. You hear at 50 and 20 km, and so do friends who have this on."
                     else "Counts down how far your tank still goes, and warns you when yours or a friend's gets low",
                     settings.fuel, actions::setFuelOn,
                 )

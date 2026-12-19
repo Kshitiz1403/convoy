@@ -230,10 +230,14 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     rough time without traffic, marked "*about*". On 14 test trips most of those were within 25%, but some were well off.
   - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Turn it off in
     ⚙️ → Map → **Arrival times** and nothing is sent.
-- **More of the map**: during a ride, tap the arrow at the top of the panel, or pull the stops down. What's left is your next stop, HALT,
-  SOS and hold to talk. Tap the arrow or pull up for the rest. It stays the way you left it, also on the next ride.
+- **The riding screen** is the map, how long until your next stop, **Talk**, **More** and **Halt**. Tap the time for directions in Google
+  Maps. Tap **More**, or pull up, for the rest: heads-ups, halts with a reason, SOS, calling, the route, sharing and settings.
+  - The map keeps you and your friends in view by itself, with how far they are or how long they've been stopped beside their name.
+    Move it yourself and it waits 20 seconds, or until you tap **Everyone**. Tap a friend for their card.
+  - A friend's halt fills the screen in red. **X** puts it away; under **More**, **Call** then calls them.
+  - Right after **Start ride**, **Halt** waits a moment, as they're in the same spot.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
-  **Cancel call** undoes it.
+  **Cancel it** undoes it.
 - **Halt from your intercom (beta, opt-in: ⚙️ → During a ride)**: press pause, then play, about a second apart, on
   your Bluetooth intercom. Convoy silences the music and says "*Calling a halt in 5 seconds. Press play to cancel.*"
   Press once to cancel, or do nothing and the halt goes out. Either way the music carries on where it was.
@@ -248,11 +252,11 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     Apps → Convoy → ⋮ → **Allow restricted settings**, and allow it again.
   - Intercoms differ. Settings shows the latest presses Convoy noticed and what it made of them. The intercom's
     own FM radio, or music shared from a friend's intercom, doesn't go through your phone, so it can't work there.
-- **Heads-ups without stopping**: **Slow down**, **Wait up**, **Bad road** and **Police**, above HALT.
+- **Heads-ups without stopping**: **Slow down**, **Wait up**, **Bad road** and **Police**, under **More**.
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
   announced.
-- **Hold to talk**: hold the blue microphone button next to **HALT**, wait for the beep, talk, and let go. It plays in the helmet of
+- **Hold to talk**: hold **Talk**, wait for the beep, talk, and let go. It plays in the helmet of
   everyone who's riding, after your name, however far away they are. Slide your finger away before you let go to cancel. 20 seconds
   is the most.
   - It records through your helmet's microphone if that's connected by Bluetooth, else the phone's. The helmet's takes a second or two
@@ -267,7 +271,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Break reminder**: after 2 hours on the road, Convoy says so, and names the next stop if there is one. Then every half
   hour until you've stopped somewhere for 10 minutes; a fuel stop or a red light doesn't count. Pick 1, 1½, 2 or 3 hours,
   or turn it off, in ⚙️ → During a ride.
-- **Fuel range** (off until you turn it on in ⚙️ → Your bike → **Fuel range**): tap the petrol pump next to **End ride** and say what's
+- **Fuel range** (off until you turn it on in ⚙️ → Your bike → **Fuel range**): tap the petrol pump before you set off, or **Set fuel** under **More**, and say what's
   in the tank, as litres and mileage or as the range your bike shows. Convoy counts it down as you ride and tells you at about 50 and
   20 km. Friends who have it on hear it too ("*Ravi has fuel for about 50 kilometers.*"), and everyone sees your range on your card.
   - The card shows everyone's tank side by side, with a flag where the destination is: whose bar ends before the flag needs fuel on the
@@ -290,7 +294,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
   with her location. A pothole (jolt, then riding on) or a phone knocked over at a standstill doesn't count.
   The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
-- **Calling a friend**: tap **Call** at the bottom of the panel, then their name. There's also a **Call** button on a friend's
+- **Calling a friend**: tap **Call** (during a ride it's under **More**), then their name. There's also a **Call** button on a friend's
   card and on their halt or SOS. With directions in front, tap the floating HALT button to get back to Convoy.
   - Each rider adds their own number once, in ⚙️ → You → **Your phone number**. It's shared with the group, so **anyone with
     the group code can see it**; emptying the field takes it back.
@@ -315,7 +319,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes (while your ride runs);
   the time in the text tells the reader how old it is when it finally arrives. Cancelling a texted SOS
   texts the same people that it's cancelled. Normal SMS charges apply.
-- **Letting family follow**: tap the group code at the top, pick which rides, and **Send link**. They open a web page with a map:
+- **Letting family follow**: tap the group code at the top, or **Share** under **More** during a ride, pick which rides, and **Send link**. They open a web page with a map:
   where you are, how fast, where you're heading and when you get there, and an SOS if you send one. They don't need an app.
   - **This ride** shows only you. When you end the ride, the page says so and no longer where you are. You can make the link
     before you set off.
@@ -325,7 +329,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - **Whoever has a link can open it**, so send it to people you trust. It never shows the group code, phone numbers or medical
     details, and can't be guessed. With no news for a few minutes the page says so, and that it's usually a stretch without network.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
-- **Ride trails**: everyone's path from the last 3 hours is drawn in their colour, so you can see who took a
+- **Ride trails**: everyone's path from the last 3 hours is drawn, yours in black and friends' in grey, so you can see who took a
   different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
   extra is stored and friends on older versions show up too. A trail starts when your Convoy started
   receiving, and is gone if Convoy is closed. After the ride, the whole ride's trails are in **Past rides**.

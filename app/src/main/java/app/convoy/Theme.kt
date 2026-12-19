@@ -13,57 +13,67 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /*
- * Convoy's look: Material 3 with a road-sign blue brand colour, plus three signal colours that
- * keep their meaning everywhere: red = halt, green = go/riding, amber = regroup.
- * Light and dark schemes follow the phone's setting.
+ * Convoy's look, "Ink": black on white, white on black at night, and one red that only means halt. Geist for everything,
+ * and words rather than icons. Light and dark follow the phone.
  */
 
+private val White = Color(0xFFFFFFFF)
+private val Black = Color(0xFF000000)
+private val RedWord = Color(0xFFD3221A)
+private val RedWordDark = Color(0xFFFF5A50)
+
 private val Light = lightColorScheme(
-    primary = Color(0xFF1B5EBF), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD8E2FF), onPrimaryContainer = Color(0xFF001A43),
-    secondary = Color(0xFF565E71), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDAE2F9), onSecondaryContainer = Color(0xFF131C2B),
-    tertiary = Color(0xFF8A5100), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFDCBE), onTertiaryContainer = Color(0xFF2C1600),
-    error = Color(0xFFBA1A1A), onError = Color.White,
-    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF9F9FF), onBackground = Color(0xFF191C20),
-    surface = Color(0xFFF9F9FF), onSurface = Color(0xFF191C20),
-    surfaceVariant = Color(0xFFE1E2EC), onSurfaceVariant = Color(0xFF44474F),
-    outline = Color(0xFF757780), outlineVariant = Color(0xFFC5C6D0),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF3F3FA),
-    surfaceContainer = Color(0xFFEDEDF4), surfaceContainerHigh = Color(0xFFE7E8EE),
-    surfaceContainerHighest = Color(0xFFE2E2E9),
-    inverseSurface = Color(0xFF2E3036), inverseOnSurface = Color(0xFFF0F0F7), inversePrimary = Color(0xFFADC6FF),
+    primary = Black, onPrimary = White,
+    primaryContainer = Color(0xFFE6E6E6), onPrimaryContainer = Black,
+    secondary = Black, onSecondary = White,
+    secondaryContainer = Color(0xFFF1F1F1), onSecondaryContainer = Black,
+    tertiary = Black, onTertiary = White,
+    tertiaryContainer = Color(0xFFF1F1F1), onTertiaryContainer = Black,
+    error = RedWord, onError = White,
+    errorContainer = Color(0xFFF1F1F1), onErrorContainer = Black,
+    background = White, onBackground = Black,
+    surface = White, onSurface = Black,
+    surfaceVariant = Color(0xFFF1F1F1), onSurfaceVariant = Color(0xFF636363),
+    outline = Color(0xFF8C8C8C), outlineVariant = Color(0xFFD9D9D9),
+    surfaceContainerLowest = White, surfaceContainerLow = Color(0xFFF8F8F8),
+    surfaceContainer = Color(0xFFF4F4F4), surfaceContainerHigh = Color(0xFFF1F1F1),
+    surfaceContainerHighest = Color(0xFFE6E6E6),
+    inverseSurface = Black, inverseOnSurface = White, inversePrimary = White,
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFADC6FF), onPrimary = Color(0xFF002E6A),
-    primaryContainer = Color(0xFF004494), onPrimaryContainer = Color(0xFFD8E2FF),
-    secondary = Color(0xFFBEC6DC), onSecondary = Color(0xFF283141),
-    secondaryContainer = Color(0xFF3E4759), onSecondaryContainer = Color(0xFFDAE2F9),
-    tertiary = Color(0xFFFFB870), onTertiary = Color(0xFF4A2800),
-    tertiaryContainer = Color(0xFF693C00), onTertiaryContainer = Color(0xFFFFDCBE),
-    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF111318), onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF111318), onSurface = Color(0xFFE2E2E9),
-    surfaceVariant = Color(0xFF44474F), onSurfaceVariant = Color(0xFFC5C6D0),
-    outline = Color(0xFF8F9099), outlineVariant = Color(0xFF44474F),
-    surfaceContainerLowest = Color(0xFF0C0E13), surfaceContainerLow = Color(0xFF191C20),
-    surfaceContainer = Color(0xFF1D2024), surfaceContainerHigh = Color(0xFF282A2F),
-    surfaceContainerHighest = Color(0xFF33353A),
-    inverseSurface = Color(0xFFE2E2E9), inverseOnSurface = Color(0xFF2E3036), inversePrimary = Color(0xFF1B5EBF),
+    primary = White, onPrimary = Black,
+    primaryContainer = Color(0xFF333333), onPrimaryContainer = White,
+    secondary = White, onSecondary = Black,
+    secondaryContainer = Color(0xFF1E1E1E), onSecondaryContainer = White,
+    tertiary = White, onTertiary = Black,
+    tertiaryContainer = Color(0xFF1E1E1E), onTertiaryContainer = White,
+    error = RedWordDark, onError = Black,
+    errorContainer = Color(0xFF1E1E1E), onErrorContainer = White,
+    background = Black, onBackground = White,
+    surface = Black, onSurface = White,
+    surfaceVariant = Color(0xFF1E1E1E), onSurfaceVariant = Color(0xFF9C9C9C),
+    outline = Color(0xFF7A7A7A), outlineVariant = Color(0xFF333333),
+    surfaceContainerLowest = Black, surfaceContainerLow = Color(0xFF101010),
+    surfaceContainer = Color(0xFF161616), surfaceContainerHigh = Color(0xFF1E1E1E),
+    surfaceContainerHighest = Color(0xFF2A2A2A),
+    inverseSurface = White, inverseOnSurface = Black, inversePrimary = Black,
 )
 
-/** Signal colours with fixed meaning; vivid in both themes so they read in sunlight. */
+/** Colours with a fixed meaning. Red is for halts, and nothing else. */
 @Immutable
 data class Signals(
     val halt: Color,
@@ -77,18 +87,46 @@ data class Signals(
 )
 
 private val LightSignals = Signals(
-    halt = Color(0xFFD32F2F), onHalt = Color.White,
-    haltContainer = Color(0xFFFFDAD6), onHaltContainer = Color(0xFF5F0003),
-    go = Color(0xFF1E7B34), onGo = Color.White,
-    regroup = Color(0xFFE07A00), onRegroup = Color.White,
+    halt = Color(0xFFE0291F), onHalt = White,
+    haltContainer = RedWord, onHaltContainer = White,
+    go = Black, onGo = White,
+    regroup = Black, onRegroup = White,
 )
 
 private val DarkSignals = Signals(
-    halt = Color(0xFFE53935), onHalt = Color.White,
-    haltContainer = Color(0xFF7A1F1C), onHaltContainer = Color(0xFFFFDAD6),
-    go = Color(0xFF2E9447), onGo = Color.White,
-    regroup = Color(0xFFF29111), onRegroup = Color(0xFF2C1600),
+    halt = Color(0xFFE5342A), onHalt = White,
+    haltContainer = Color(0xFFA01710), onHaltContainer = White,
+    go = White, onGo = Black,
+    regroup = White, onRegroup = Black,
 )
+
+/** What the riding screens and the map are drawn with. A friend's halt swaps it for the red one. */
+@Immutable
+data class Ink(
+    val land: Color,
+    val ink: Color,
+    val muted: Color,
+    /** Behind the quiet buttons. */
+    val tint: Color,
+    /** The Halt bar, and what's on it. */
+    val halt: Color,
+    val onHalt: Color,
+    /** The reasons for a halt, as words. */
+    val word: Color,
+) {
+    companion object {
+        private val light = Ink(White, Black, Color(0xFF6B6B6B), Color(0xFFF1F1F1), Color(0xFFE0291F), White, RedWord)
+        private val dark = Ink(Black, White, Color(0xFF9C9C9C), Color(0xFF1E1E1E), Color(0xFFE5342A), White, RedWordDark)
+        private val alarm = Ink(RedWord, White, White, Color(0xFFA91B15), White, Color(0xFFC91D16), White)
+        private val alarmDark = Ink(Color(0xFFA01710), White, White, Color(0xFF80120D), White, Color(0xFFA01710), White)
+
+        fun of(dark: Boolean, alarm: Boolean): Ink = if (alarm) { if (dark) alarmDark else this.alarm } else { if (dark) this.dark else light }
+    }
+}
+
+/** The colours for what's on the map right now: see [LocalMapAlarm]. */
+@Composable
+fun ink(): Ink = Ink.of(LocalDarkTheme.current, LocalMapAlarm.current)
 
 val LocalSignals = staticCompositionLocalOf { LightSignals }
 
@@ -133,13 +171,21 @@ private val ConvoyShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+@OptIn(ExperimentalTextApi::class)
+private fun geist(weight: Int) = Font(R.font.geist, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+/** Geist, by Vercel and Basement Studio (SIL Open Font License, in assets/geist-license.txt). One file, every weight. */
+val Geist = FontFamily(listOf(400, 450, 500, 550, 600, 700, 900).map(::geist))
+
 private val ConvoyType = Typography().run {
+    // A little closer together the larger it gets: that's how Geist is meant to be set.
+    fun TextStyle.ink(weight: Int, spacing: Float) = copy(fontFamily = Geist, fontWeight = FontWeight(weight), letterSpacing = spacing.em)
     copy(
-        displaySmall = displaySmall.copy(fontWeight = FontWeight.Black),
-        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        displayLarge = displayLarge.ink(450, -0.06f), displayMedium = displayMedium.ink(450, -0.055f), displaySmall = displaySmall.ink(500, -0.045f),
+        headlineLarge = headlineLarge.ink(500, -0.04f), headlineMedium = headlineMedium.ink(500, -0.04f), headlineSmall = headlineSmall.ink(500, -0.035f),
+        titleLarge = titleLarge.ink(550, -0.03f), titleMedium = titleMedium.ink(550, -0.015f), titleSmall = titleSmall.ink(550, -0.01f),
+        bodyLarge = bodyLarge.ink(450, -0.01f), bodyMedium = bodyMedium.ink(450, 0f), bodySmall = bodySmall.ink(450, 0f),
+        labelLarge = labelLarge.ink(550, -0.01f), labelMedium = labelMedium.ink(500, 0f), labelSmall = labelSmall.ink(500, 0f),
     )
 }
 
@@ -158,7 +204,7 @@ fun ConvoyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -
     }
 }
 
-/** The app's icons (Material Symbols Rounded, in res/drawable). */
+/** The app's icons (Material Symbols Rounded, in res/drawable). While riding there are none: words only. */
 object Ic {
     @DrawableRes val search = R.drawable.ic_search
     @DrawableRes val settings = R.drawable.ic_settings
