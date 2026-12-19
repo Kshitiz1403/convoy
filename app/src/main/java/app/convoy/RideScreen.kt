@@ -165,6 +165,9 @@ data class RideUiState(
     val familyOn: Boolean = false,
     /** The link for family to follow every ride of the group, if someone made one. */
     val groupLink: GroupLink? = null,
+    /** Hold to talk: what I'm doing, and what friends said lately, newest first. */
+    val talk: TalkState = TalkState.Idle,
+    val heard: List<Said> = emptyList(),
 ) {
     /** Someone outside the group can see where I am on this ride. */
     val followed: Boolean get() = familyOn || groupLink != null
@@ -210,6 +213,8 @@ data class SettingsUiState(
     val sosContacts: List<SosContact> = emptyList(),
     val friendsWithNumbers: List<String> = emptyList(),
     val canSendSms: Boolean = true,
+    /** Hold to talk: the button, and hearing friends. */
+    val talk: Boolean = true,
     /** Turn the phone up for halts and other alarms. */
     val loudHalts: Boolean = true,
     /** Halt from the intercom, and whether Android lets Convoy see the music (it needs to). */
@@ -248,6 +253,11 @@ interface RideActions {
     /** The same for every ride of the group: one link, for everyone. */
     fun shareGroupLink()
     fun stopGroupLink()
+    /** The talk button is held, and let go again ([send] false: never mind). */
+    fun talk()
+    fun talked(send: Boolean)
+    /** Play what a friend said ([Said.id]) once more. */
+    fun playAgain(id: String)
     fun leaveGroup()
     fun setName(name: String)
     fun setTwoWheeler(on: Boolean)
@@ -314,6 +324,8 @@ interface RideActions {
     fun crashSosNow()
     /** Remind me to take a break after this many minutes; 0: don't. */
     fun setBreakEvery(minutes: Int)
+    /** Hold to talk on or off: the button, and hearing friends. */
+    fun setTalk(on: Boolean)
     /** Turning the phone up for halts on or off. */
     fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
@@ -512,6 +524,12 @@ fun RideScreen(code: String) {
     val helpFor by Ride.helpFor.collectAsStateWithLifecycle()
     val familyKey by FamilyLink.key.collectAsStateWithLifecycle()
     val groupLink by Ride.groupLink.collectAsStateWithLifecycle()
+    val talk by Talk.state.collectAsStateWithLifecycle()
+    val talkOn by Ride.talkOn.collectAsStateWithLifecycle()
+    val heard by Talk.heard.collectAsStateWithLifecycle()
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        toast(context, if (ok) "Now hold the button and talk." else "Allow the microphone for Convoy in Android's settings to talk to your friends.")
+    }
 
     // Phoning friends: on the number they share, or else one picked from this phone's contacts.
     var pickedNumbers by remember { mutableStateOf(FriendNumbers.parse(Ride.prefs.friendNumbers)) }
@@ -661,6 +679,11 @@ fun RideScreen(code: String) {
                 }
             }
             override fun stopGroupLink() = FamilyLink.stopForGroup()
+            override fun talk() {
+                if (Talk.allowed(context)) Talk.press(context) else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            override fun talked(send: Boolean) = Talk.release(send)
+            override fun playAgain(id: String) = Talk.replay(id)
             override fun leaveGroup() {
                 if (Ride.rideActive.value) RideService.stop(context)
                 Ride.leaveGroup()
@@ -774,6 +797,7 @@ fun RideScreen(code: String) {
                 breakEveryMin = minutes
                 Ride.prefs.breakEveryMin = minutes
             }
+            override fun setTalk(on: Boolean) = Ride.setTalk(on)
             override fun setLoudHalts(on: Boolean) {
                 loudHalts = on
                 Ride.prefs.loudHalts = on
@@ -849,7 +873,7 @@ fun RideScreen(code: String) {
             fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
-            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink,
+            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink, talk = talk, heard = heard,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -863,7 +887,7 @@ fun RideScreen(code: String) {
             sosTexts = sosTexts, medical = medical,
             phone = myPhone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
-            loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
+            talk = talkOn, loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->
@@ -919,6 +943,8 @@ fun RideContent(
         page = RidePage.PAST_RIDES
     }
     val dismissed = remember { mutableStateListOf<String>() }
+    /** The finger has slid away from the talk button: letting go cancels. */
+    var talkAway by remember { mutableStateOf(false) }
     var searchFor by remember { mutableStateOf("") }
     /** Looking for a place from the route page: back to it afterwards, not to the map. */
     var forRoute by remember { mutableStateOf(false) }
@@ -1081,6 +1107,8 @@ fun RideContent(
 
     val cards = activeHalts.filter { it.id !in dismissed && it.id !in state.sosSeen }
         .distinctBy { if (it.reason == Reason.SOS) it.uid else it.id }.take(2)
+    val said = if (!state.rideActive) emptyList()
+    else state.heard.filter { it.id !in dismissed && now - it.sentAt < TalkRules.VISIBLE_MS }.take(2)
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
@@ -1165,14 +1193,17 @@ fun RideContent(
                 for (c in state.calls.filter { it.uid != state.myId && it.id !in dismissed && now - it.sentAt in 0..Thresholds.CALL_VISIBLE_MS }.take(2)) {
                     CallCard(c, me, now, onDismiss = { dismissed += c.id })
                 }
+                for (s in said) {
+                    SaidCard(s, parse(riderColor(s.uid, ids)), now, onPlay = { actions.playAgain(s.id) }, onDismiss = { dismissed += s.id })
+                }
             }
         }
 
         // --- bottom: map buttons, then the panel. Out of the way while a card is there: the panel can be taller. ---
         val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         Column(
-            // On a small phone the two meet: a halt or an SOS then goes in front of this, not behind it.
-            Modifier.align(Alignment.BottomCenter).zIndex(if (cards.isEmpty()) 0f else -1f).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
+            // On a small phone the two meet: a halt, an SOS or what a friend said then goes in front of this, not behind it.
+            Modifier.align(Alignment.BottomCenter).zIndex(if (cards.isEmpty() && said.isEmpty()) 0f else -1f).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1183,6 +1214,13 @@ fun RideContent(
                     if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
                 }
                 // Beside the others, not on top of them: on a small phone that would reach the buttons at the top.
+                if (state.rideActive && settings.talk && friends.isNotEmpty()) {
+                    TalkButton(
+                        talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
+                        onRelease = { send -> talkAway = false; actions.talked(send) },
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (friends.isNotEmpty()) {
                     RoundButton(Ic.call, "Call a friend", "speed_dial", size = 56.dp) { dialog = RideDialog.SpeedDial }
                     Spacer(Modifier.width(10.dp))
@@ -1221,6 +1259,13 @@ fun RideContent(
                     StartRide(onStart = { start() }, onPastRides = ::showPastRides, fuel = fuelChip)
                 }
             }
+        }
+        if (state.talk != TalkState.Idle) {
+            val (hearing, deaf) = TalkRules.hearing(friends, state.myId)
+            TalkPanel(
+                state.talk, hearing, deaf, away = talkAway,
+                minHeight = with(density) { bottomPanelPx.toDp() }, modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         // --- full-screen pages over the map ---

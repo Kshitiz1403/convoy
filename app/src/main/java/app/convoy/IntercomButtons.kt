@@ -268,6 +268,12 @@ class IntercomButtons(
 
     // --- the countdown ---
 
+    /** Convoy is about to stop the music itself, or has just let it go on: that's nobody pressing pause and play. */
+    fun notAPress() {
+        quietUntil = now() + AFTERMATH_MS
+        players.values.forEach { it.forget() }
+    }
+
     /** Silences the music and takes the button, until [letGo]. */
     fun hold() {
         holding = true

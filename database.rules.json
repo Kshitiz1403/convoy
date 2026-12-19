@@ -164,6 +164,20 @@
             ".validate": "newData.hasChildren(['uid', 'path']) && newData.child('path').isString() && newData.child('path').val().length < 1000000"
           }
         },
+        "talk": {
+          ".indexOn": ["ts"],
+          "$id": {
+            ".write": "auth != null && ((!data.exists() && root.child('groups/' + $code + '/riders/' + auth.uid).exists() && newData.child('uid').val() === auth.uid) || (data.exists() && !newData.exists() && data.child('uid').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['uid', 'name', 'ts', 'sentAt', 'ms', 'audio'])",
+            "uid": { ".validate": "newData.isString()" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "ts": { ".validate": "newData.val() === now" },
+            "sentAt": { ".validate": "newData.isNumber()" },
+            "ms": { ".validate": "newData.isNumber() && newData.val() <= 30000" },
+            "audio": { ".validate": "newData.isString() && newData.val().length <= 200000" },
+            "$other": { ".validate": false }
+          }
+        },
         "acks": {
           "$id": {
             "$uid": {

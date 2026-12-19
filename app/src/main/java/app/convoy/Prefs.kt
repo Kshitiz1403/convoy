@@ -155,6 +155,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("familyUsed", false)
         set(v) = sp.edit().putBoolean("familyUsed", v).apply()
 
+    /** Hold to talk ([Talk]): the button, and hearing friends. On unless the rider turns it off. */
+    var talk: Boolean
+        get() = sp.getBoolean("talk", true)
+        set(v) = sp.edit().putBoolean("talk", v).apply()
+
+    /** What I said ([Talk]) that's still on the server, by id, with when: it's taken off after a while. */
+    var talkSent: Map<String, Long>
+        get() = sp.getStringSet("talkSent", null).orEmpty().mapNotNull { e -> e.substringAfterLast(':').toLongOrNull()?.let { e.substringBeforeLast(':') to it } }.toMap()
+        set(v) = sp.edit().putStringSet("talkSent", v.map { (id, at) -> "$id:$at" }.toSet()).apply()
+
     /** SOS calls I've dismissed (their ids): they don't come back when Convoy is opened again. */
     var sosSeen: Set<String>
         get() = sp.getStringSet("sosSeen", null).orEmpty().toSet()

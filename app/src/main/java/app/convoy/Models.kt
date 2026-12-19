@@ -27,6 +27,8 @@ data class Rider(
     val looking: Boolean? = null,
     /** For a doctor, and who to ring at home, if they filled that in (0.29.0 and later). */
     val medical: Medical? = null,
+    /** Hears what friends say with hold to talk: 0.31.0 or later, and not turned off. */
+    val talk: Boolean = false,
 )
 
 data class Place(

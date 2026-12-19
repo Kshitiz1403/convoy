@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -96,6 +97,8 @@ class RideService : Service() {
     private var scope: CoroutineScope? = null
     private var engine: AlertEngine? = null
     private var alerts: Alerts? = null
+    /** Plays what friends say ([Talk]). */
+    private var voices: VoicePlayer? = null
     private var bubble: HaltBubble? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var running = false
@@ -250,6 +253,19 @@ class RideService : Service() {
 
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = s
+        Talk.onSent = { online ->
+            if (online) alerts?.tick() else alerts?.say("No signal. It goes out if you're back online soon.")
+        }
+        voices = alerts?.let { VoicePlayer(this, it) }
+        s.launch {
+            Ride.talkOn.collectLatest { on ->
+                if (on) {
+                    Talk.listen(this@RideService)
+                    voices?.run()
+                } else Talk.stop()
+            }
+        }
+        s.launch { Talk.state.collect { intercom?.notAPress() } }
         s.launch {
             Ride.halts.collect { perform(e.onHalts(it, Ride.uid.value, myFix(), Ride.connected.value)) }
         }
@@ -311,7 +327,10 @@ class RideService : Service() {
                     for (h in s.cancelledAfterTexting(Ride.halts.value, textedTo.keys)) textSosCancelled(h)
                 }
                 outbox?.retryDue()
-                if (++ticks % 6 == 0) saveRecording()
+                if (++ticks % 6 == 0) {
+                    saveRecording()
+                    Talk.tidy()
+                }
                 crashDetector?.let { d ->
                     d.check(SystemClock.elapsedRealtime())?.let(::onCrash)
                     Ride.prefs.lastRideStrongestG = d.strongestG.toFloat()
@@ -351,8 +370,11 @@ class RideService : Service() {
         waitForMotion(false)
         Ride.lastBitOfBattery.value = false
         notificationText = ""
+        Talk.stop()
+        Talk.onSent = null
         scope?.cancel()
         scope = null
+        voices = null
         engine = null
         bubble?.hide()
         bubble = null
@@ -384,6 +406,7 @@ class RideService : Service() {
             Diag.log("alert: $action")
             when (action) {
                 is AlertAction.Alarm -> {
+                    voices?.interrupt()
                     a.alarm(action.spoken, action.urgent)
                     a.notify(action.title, action.text, lasting = true)
                 }

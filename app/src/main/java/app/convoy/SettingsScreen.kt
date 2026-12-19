@@ -178,6 +178,12 @@ fun SettingsScreen(
                     )
                 }
                 SwitchRow_(
+                    Ic.talk, "Hold to talk",
+                    if (settings.talk) "Hold the blue button on the map and say something. It plays in your friends' helmets, and what they say in yours."
+                    else "Off: there's no button, and you don't hear what friends say. They see that.",
+                    settings.talk, actions::setTalk,
+                )
+                SwitchRow_(
                     Ic.of(Reason.BREAK), "Break reminder",
                     if (settings.breakEveryMin > 0) "Says so once you've been on the road this long without stopping for 10 minutes, then every half hour"
                     else "Reminds you to stop after a long stretch on the road",

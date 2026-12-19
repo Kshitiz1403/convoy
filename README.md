@@ -12,6 +12,7 @@ A small Android app for riding in a group of 2–3 friends:
   each one and leads you on to the next.
 - **Arrival times**: how long you still need, and when each friend gets there.
 - **Speed dial**: call a friend with two taps, without leaving for the phone app.
+- **Hold to talk**: say something and it plays in everyone's helmet, also out of intercom range.
 - **An SOS that reaches everyone**: friends who aren't riding too, with Convoy closed, and your family by text. It opens a card
   with 112, where you are, and what a doctor would ask.
 - **Family can follow along** on a web page, without Convoy: just this ride, or every ride of the group.
@@ -247,6 +248,18 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
   announced.
+- **Hold to talk**: hold the blue microphone button on the map, wait for the beep, talk, and let go. It plays in the helmet of
+  everyone who's riding, after your name, however far away they are. Slide your finger away before you let go to cancel. 20 seconds
+  is the most.
+  - It records through your helmet's microphone if that's connected by Bluetooth, else the phone's. The helmet's takes a second or two
+    to switch on, and music can't play through it meanwhile: it carries on afterwards.
+  - While you hold it, it says who hears you. Friends need 0.31.0.
+  - Missed it in the wind? What a friend said stays on the map for three minutes, with **Again**.
+  - From a patch without signal it goes out later. If that's more than 10 minutes, it isn't played any more. An alarm interrupts it.
+  - It's kept on the server for about 10 minutes (longer if your phone goes off before it has taken it away), where **anyone with the
+    group code could hear it**, and on your friends' phones until their ride ends.
+  - Android asks for the microphone the first time. It's only used while you hold the button.
+  - Don't want it? ⚙️ → During a ride → **Hold to talk**. Off, there's no button and you don't hear what friends say; they see that.
 - **Break reminder**: after 2 hours on the road, Convoy says so, and names the next stop if there is one. Then every half
   hour until you've stopped somewhere for 10 minutes; a fuel stop or a red light doesn't count. Pick 1, 1½, 2 or 3 hours,
   or turn it off, in ⚙️ → During a ride.
@@ -393,7 +406,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Family's web page | `node tools/test-live-page.js` | What `hosting/live.html` says during, before and after a ride, for one rider and for a group |
 | Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
@@ -451,6 +464,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `ConvoyMessagingService.kt` | Receives the pushes (even with Convoy closed) and shows the Join or SOS notification |
 | `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
 | `FamilyLink.kt` | The links family follows a ride on: what their page is told, and the share card |
+| `Talk.kt`, `TalkUi.kt` | Hold to talk: recording (through the helmet if it can), sending, playing what friends say; the button and its cards |
 | `functions/index.js`, `functions/messages.js` | The only server code: turns "ride started" and an SOS in the database into a push to the group |
 | `hosting/` | The group link page, the page family follows a ride on (`live.html`) and `assetlinks.json` (`firebase deploy --only hosting`) |
 | `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |

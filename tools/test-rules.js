@@ -185,6 +185,20 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await denied("...and no phone adds to it", call("PUT", `${F}/riders/asha`, "asha", seen()));
   await denied("...nor does it come back by itself under another name", call("PUT", `${G}/family`, "stranger", family("stranger")));
 
+  // Hold to talk: what someone said, until their own phone takes it off again.
+  const said = (uid, more = {}) => ({ uid, name: "Asha", ts: NOW, sentAt: 1, ms: 7300, audio: "AAAA", ...more });
+  await allowed("Asha says something", call("PUT", `${G}/talk/t1`, "asha", said("asha")));
+  check("   (Ravi hears it)", (await call("GET", `${G}/talk/t1/audio`, "ravi")).json === "AAAA");
+  await denied("nobody says it in someone else's name", call("PUT", `${G}/talk/t2`, "ravi", said("asha")));
+  await denied("...or from outside the group", call("PUT", `${G}/talk/t2`, "stranger", said("stranger")));
+  await denied("...or changes it", call("PUT", `${G}/talk/t1`, "asha", said("asha", { audio: "BBBB" })));
+  await denied("...or takes someone else's off", call("DELETE", `${G}/talk/t1`, "ravi"));
+  await denied("it's twenty seconds, not a podcast", call("PUT", `${G}/talk/t3`, "asha", said("asha", { audio: "A".repeat(200001) })));
+  await denied("the time can't be made up", call("PUT", `${G}/talk/t3`, "asha", said("asha", { ts: 5 })));
+  await denied("nothing next to it", call("PUT", `${G}/talk/t3`, "asha", said("asha", { lat: 1 })));
+  await denied("nobody hears it without signing in", call("GET", `${G}/talk`, null));
+  await allowed("Asha's phone takes it off", call("DELETE", `${G}/talk/t1`, "asha"));
+
   console.log(failed ? `${failed} failed` : "all good");
   process.exit(failed ? 1 : 0);
 })();

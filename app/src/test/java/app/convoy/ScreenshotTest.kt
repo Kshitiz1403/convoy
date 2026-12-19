@@ -329,6 +329,24 @@ class ScreenshotTest {
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun familyShareSmall() = ride("30d_family_small_phone", Fake.notRiding.copy(familyOn = true, groupLink = groupLink), dialog = RideDialog.Share)
 
+    private val said = Said("t1", "ravi", "Ravi", sentAt = Fake.NOW - 12_000, ms = 7_300)
+    @Test fun talkButton() = ride("31_talk_button", Fake.riding.copy(times = Fake.times))
+    private val hearing = Fake.riding.copy(riders = Fake.riders.mapValues { it.value.copy(talk = true) })
+    private fun talkingNow() = TalkState.Talking(android.os.SystemClock.elapsedRealtime() - 7_300)
+    @Test fun talkWait() = ride("31b_talk_wait", hearing.copy(talk = TalkState.GettingReady))
+    @Test fun talking() = ride("31c_talking", hearing.copy(talk = talkingNow()))
+    @Test fun talkingDark() = ride("31c_talking_dark", hearing.copy(talk = talkingNow(), riders = hearing.riders + ("ravi" to Fake.riders.getValue("ravi"))), dark = true)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun talkSetting() = ride("31g_talk_setting", page = RidePage.SETTINGS)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun talkSettingOff() = ride("31g_talk_setting_off_dark", page = RidePage.SETTINGS, settings = Fake.settings.copy(talk = false), dark = true)
+    @Test fun talkHeard() = ride("31d_talk_heard", Fake.riding.copy(heard = listOf(said)))
+    @Test fun talkHeardDark() = ride("31d_talk_heard_dark", Fake.riding.copy(heard = listOf(said)), dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun talkSmall() = ride("31e_talk_small_phone", Fake.riding.copy(heard = listOf(said), mapProvider = MapProvider.OPENFREEMAP))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun talkSmallButton() = ride("31f_talk_button_small_phone", Fake.riding)
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),
