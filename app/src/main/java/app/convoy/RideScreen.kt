@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -1190,7 +1190,8 @@ fun RideContent(
         ) {
             // Halt cards come and go below this block; only the fixed part counts as covering the map.
             Column(
-                Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() }.graphicsLayer { alpha = panelAlpha },
+                // Not boundsInRoot: with nothing in here that's zero, and the map would forget the clock and the words above.
+                Modifier.onGloballyPositioned { topPanelPx = it.positionInRoot().y.roundToInt() + it.size.height }.graphicsLayer { alpha = panelAlpha },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val care = if (state.rideActive) emptyList() else Care.toMention(state.care, state.careLater, now)

@@ -1,8 +1,10 @@
 package app.convoy
 
 import android.app.Application
+import android.view.View
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onRoot
@@ -10,7 +12,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +31,7 @@ class CrosshairTest {
     @get:Rule val compose = createComposeRule()
 
     private var handle: MapHandle? = null
+    private lateinit var view: View
     /** What the map is told is covered, top and bottom: it centres in the rest. */
     private var covered = PaddingValues()
     private val map: MapSlot = { h, riders, places, trails, padding, longPress, tap ->
@@ -34,7 +42,7 @@ class CrosshairTest {
 
     private fun show(state: RideUiState) {
         compose.mainClock.autoAdvance = false
-        compose.setContent { ConvoyTheme { RideContent(state, Fake.settings, NoActions(), map) } }
+        compose.setContent { view = LocalView.current; ConvoyTheme { RideContent(state, Fake.settings, NoActions(), map) } }
         compose.mainClock.advanceTimeBy(900)
     }
 
@@ -77,6 +85,21 @@ class CrosshairTest {
     @Test fun `before a ride, the map's middle is the middle of what can be seen`() = coversOnlyThePanel(Fake.notRiding)
 
     @Test fun `during a ride too`() = coversOnlyThePanel(Fake.riding)
+
+    @Test fun `before a ride, the map starts under the clock and the words below it`() {
+        show(Fake.notRiding)
+        // A clock as tall as on a phone with a hole for the camera: 52 dp. There's none in tests by itself.
+        compose.runOnUiThread {
+            val clock = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 156, 0, 0)).build()
+            ViewCompat.dispatchApplyWindowInsets(view.rootView, clock)
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(900)
+        val words = compose.onNodeWithTag("settings", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the clock is there: $words", words.top >= 52.dp)
+        val top = covered.calculateTopPadding()
+        assertTrue("$top covers the words, down to ${words.bottom}, and hardly more", top >= words.bottom && top <= words.bottom + 8.dp)
+    }
 
     @Test fun `before a ride, while my place isn't known yet, the same crosshair finds me`() {
         show(Fake.notRiding.copy(me = null))
