@@ -45,7 +45,7 @@ private val CALLING = 60.dp
 private val RING = 3.dp
 private val GLOW = 18.dp
 private val GAP = 8.dp
-private val LABEL_MAX = 150.dp
+private val LABEL_MAX = 190.dp
 
 private val NAME = TextStyle(fontFamily = Geist, fontWeight = FontWeight(600), fontSize = 17.sp, lineHeight = 21.sp, letterSpacing = (-0.01).em)
 private val NOTE = TextStyle(fontFamily = Geist, fontWeight = FontWeight(450), fontSize = 17.sp, lineHeight = 21.sp, letterSpacing = (-0.01).em)
