@@ -201,14 +201,13 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
     private fun channel() = if (AppVisibility.foreground.value) Notifs.CH_RIDE else Notifs.CH_ALERTS
 
     /** [lasting]: somebody needs something, so it isn't cleared by [clearPassing]. [opens]: an action for [MainActivity]. */
-    fun notify(title: String, text: String, lasting: Boolean, opens: String? = null) {
+    fun notify(title: String, text: String, lasting: Boolean, opens: String? = null, /** In red. */ halt: Boolean = false) {
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).setAction(opens).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = NotificationCompat.Builder(ctx, channel())
-            .setSmallIcon(R.drawable.ic_stat_convoy)
+        val n = Notifs.builder(ctx, channel(), halt)
             .setContentTitle(title)
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -242,8 +241,7 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val go = PendingIntent.getActivity(ctx, 12, Nav.intent(ctx, p.go.place.lat, p.go.place.lng).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val n = NotificationCompat.Builder(ctx, channel())
-            .setSmallIcon(R.drawable.ic_stat_convoy)
+        val n = Notifs.builder(ctx, channel())
             .setContentTitle(p.title)
             .setContentText(p.text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -254,7 +252,7 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
             .setOngoing(true)
             .setGroup("next")
             .setContentIntent(open)
-            .addAction(R.drawable.ic_navigation, "Go", go)
+            .addAction(0, "Go", go)
             .build()
         try {
             nm.notify(Notifs.NEXT_ID, n)

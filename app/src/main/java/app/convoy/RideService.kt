@@ -408,7 +408,7 @@ class RideService : Service() {
                 is AlertAction.Alarm -> {
                     voices?.interrupt()
                     a.alarm(action.spoken, action.urgent)
-                    a.notify(action.title, action.text, lasting = true)
+                    a.notify(action.title, action.text, lasting = true, halt = action.halt)
                 }
                 is AlertAction.Chime -> {
                     a.chime(action.spoken)
@@ -663,10 +663,9 @@ class RideService : Service() {
         val ok = PendingIntent.getService(this, 3, Intent(this, RideService::class.java).setAction(ACTION_CRASH_OK), flags)
         val sos = PendingIntent.getService(this, 4, Intent(this, RideService::class.java).setAction(ACTION_CRASH_SOS), flags)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
-        val n = NotificationCompat.Builder(this, Notifs.CH_ALERTS)
-            .setSmallIcon(R.drawable.ic_stat_convoy)
+        val n = Notifs.builder(this, Notifs.CH_ALERTS, halt = true)
             .setContentTitle("Crash detected")
-            .setContentText("Sending an SOS to your group in $secondsLeft s")
+            .setContentText("$secondsLeft seconds to an SOS to your group")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
@@ -860,8 +859,8 @@ class RideService : Service() {
         val now = Ride.now()
         val others = Ride.riders.value.values.filter { it.uid != myId && it.riding }
         if (others.isEmpty()) return "No one else is riding yet"
-        return others.joinToString(" · ") { r ->
-            if (now - r.ts > Thresholds.STALE_MS) "${r.name}: no signal"
+        return others.joinToString(", ") { r ->
+            if (now - r.ts > Thresholds.STALE_MS) "${r.name} no signal"
             else Geo.describe(me, r.lat, r.lng)?.let { "${r.name} $it" } ?: r.name
         }
     }
@@ -875,16 +874,15 @@ class RideService : Service() {
         val stop = PendingIntent.getService(
             this, 2, Intent(this, RideService::class.java).setAction(ACTION_STOP), flags
         )
-        return NotificationCompat.Builder(this, Notifs.CH_RIDE)
-            .setSmallIcon(R.drawable.ic_stat_convoy)
-            .setContentTitle("Riding · group ${Ride.groupCode.value ?: ""}")
+        return Notifs.builder(this, Notifs.CH_RIDE)
+            .setContentTitle(listOfNotNull("Riding", Ride.groupCode.value?.let { "group $it" }).joinToString(", "))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(open)
-            .addAction(0, "🛑 HALT", halt)
+            .addAction(0, "Halt", halt)
             .addAction(0, "End ride", stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()

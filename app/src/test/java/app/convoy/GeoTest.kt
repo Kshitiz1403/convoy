@@ -22,6 +22,7 @@ class GeoTest {
     @Test fun `distances read naturally`() {
         assertEquals("1.1 km behind", Geo.describe(north, 18.49, 73.8))
         assertEquals("1.1 kilometers behind you.", Geo.spoken(north, 18.49, 73.8))
+        assertEquals(listOf("990 m", "1.0 km", "1.0 km", "1.1 km"), listOf(994.0, 996.0, 1_004.0, 1_060.0).map(Geo::shortDistance))
         assertEquals("300 meters ahead of you.", Geo.spoken(north, 18.5027, 73.8))
         assertEquals("", Geo.spoken(null, 18.49, 73.8))
     }

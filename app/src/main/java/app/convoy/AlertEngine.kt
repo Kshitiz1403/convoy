@@ -3,7 +3,10 @@ package app.convoy
 /** Something the ride service should do. Produced by [AlertEngine], carried out by [RideService]. */
 sealed interface AlertAction {
     /** Loud: alarm tone and vibration, then speech, plus a notification. */
-    data class Alarm(val spoken: String, val urgent: Boolean, val title: String, val text: String) : AlertAction
+    data class Alarm(
+        val spoken: String, val urgent: Boolean, val title: String, val text: String,
+        /** Someone called it: that's what red is for. */ val halt: Boolean = false,
+    ) : AlertAction
 
     /**
      * Soft: a short chime, then speech, plus a notification unless what's on screen says it already.
@@ -67,8 +70,9 @@ class AlertEngine(
                     AlertAction.Alarm(
                         spoken = "${h.spoken()} ${Geo.spoken(me, h.lat, h.lng)}".trim(),
                         urgent = h.reason == Reason.SOS,
-                        title = if (h.crash) "${h.reason.emoji} ${h.headline()}" else "${h.reason.emoji} ${h.name}: ${h.reason.label}",
+                        title = h.headline(), // the same words as on the screen
                         text = Geo.describe(me, h.lat, h.lng) ?: "Tap to open Convoy",
+                        halt = true,
                     )
                 )
             } else if (h.cancelled && recent && h.uid != myId && cancelAnnounced.add(h.id)) {
@@ -133,8 +137,8 @@ class AlertEngine(
         val by = p.byName ?: "the group"
         return listOf(
             AlertAction.Chime(
-                spoken = "New ${kind.spoken} from $by: ${p.label}. ${Geo.spoken(me, p.lat, p.lng)}".trim(),
-                title = "New ${kind.spoken}: ${p.label}",
+                spoken = "New ${kind.spoken} from $by: ${RoutePlace.short(p.label)}. ${Geo.spoken(me, p.lat, p.lng)}".trim(),
+                title = "New ${kind.spoken}: ${RoutePlace.short(p.label)}",
                 text = "Set by $by. Open Convoy to navigate.",
             )
         )
@@ -163,8 +167,8 @@ class AlertEngine(
             val first = if (p.id == next?.id) " It's your next stop." else ""
             add(
                 AlertAction.Chime(
-                    spoken = "New stop from $by: ${p.label}. ${Geo.spoken(me, p.place.lat, p.place.lng)}".trim() + first,
-                    title = "New stop: ${p.label}",
+                    spoken = "New stop from $by: ${p.shortLabel}. ${Geo.spoken(me, p.place.lat, p.place.lng)}".trim() + first,
+                    title = "New stop: ${p.shortLabel}",
                     text = "Added by $by.$first Open Convoy to navigate.",
                 )
             )
@@ -176,8 +180,8 @@ class AlertEngine(
         when {
             now == null -> add(
                 AlertAction.Chime(
-                    spoken = listOfNotNull("${before.label} was taken off the route.", said?.let { "$it." }).joinToString(" "),
-                    title = "${before.label} is off the route", text = said ?: "Tap to open Convoy",
+                    spoken = listOfNotNull("${before.shortLabel} was taken off the route.", said?.let { "$it." }).joinToString(" "),
+                    title = "${before.shortLabel} is off the route", text = said ?: "Tap to open Convoy",
                 )
             )
             myId != null && now.aheadOf(myId) && said != null -> add(
@@ -207,19 +211,19 @@ class AlertEngine(
                     1 -> "Waiting for ${missing[0].name}. ${Geo.spoken(me, missing[0].lat, missing[0].lng)}".trim()
                     else -> "Waiting for ${StopText.names(missing.map { it.name })}."
                 }
-                listOfNotNull("You've reached ${p.label}.", company)
+                listOfNotNull("You've reached ${p.shortLabel}.", company)
             }
             is StopEvent.Left -> {
                 if (p.kind == PlaceKind.DEST) return emptyList()
                 val missing = StopText.missing(p, riders, myId, now).map { it.name }
                 val behind = if (!connected) null else when (missing.size) {
                     0 -> null
-                    1 -> "${missing[0]} hasn't reached ${p.label} yet."
-                    else -> "${StopText.names(missing)} haven't reached ${p.label} yet."
+                    1 -> "${missing[0]} hasn't reached ${p.shortLabel} yet."
+                    else -> "${StopText.names(missing)} haven't reached ${p.shortLabel} yet."
                 }
                 listOfNotNull(said, behind)
             }
-            is StopEvent.Passed -> listOfNotNull("You passed ${p.label}.", said)
+            is StopEvent.Passed -> listOfNotNull("You passed ${p.shortLabel}.", said)
         }
         return if (spoken.isEmpty()) emptyList() else listOf(AlertAction.Say(spoken.joinToString(" "), vibrate = true))
     }
@@ -235,8 +239,8 @@ class AlertEngine(
             val all = myId != null && p.isHere(myId) && StopText.missing(p, riders, myId, now).isEmpty()
             add(
                 AlertAction.Chime(
-                    spoken = "$name reached ${p.label}." + if (all) " Everyone's here." else "",
-                    title = "$name reached ${p.label}",
+                    spoken = "$name reached ${p.shortLabel}." + if (all) " Everyone's here." else "",
+                    title = "$name reached ${p.shortLabel}",
                     text = if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
                     // Where I am too: the notification for the next place says who's missing.
                     notify = myId == null || !p.isHere(myId),
@@ -382,7 +386,7 @@ class AlertEngine(
                         spoken = "${r.name} has been stopped for $mins minutes, ${Geo.spoken(me, r.lat, r.lng)}",
                         urgent = false,
                         title = "${r.name} has stopped",
-                        text = "$mins min · ${Geo.describe(me, r.lat, r.lng) ?: ""}",
+                        text = listOfNotNull("For $mins min", Geo.describe(me, r.lat, r.lng)).joinToString(", "),
                     )
                 )
             }

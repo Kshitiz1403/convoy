@@ -66,7 +66,14 @@ object Notifs {
     /** A friend's SOS while I'm not riding: one for each. A number only, as a service's notification can't have a tag. */
     fun sosId(haltId: String) = 1_000_000 + (haltId.hashCode() and 0xFFFFFF)
 
-    /** "Kshitiz started a ride · Join". Join opens Convoy and starts your ride. */
+    private const val BLACK = 0xFF000000.toInt()
+    private const val RED = 0xFFD3221A.toInt()
+
+    /** Every notification starts here. The colour is the circle behind the arrow: black, and red only for a halt, an SOS or a crash. */
+    fun builder(context: Context, channel: String, halt: Boolean = false): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_stat_convoy).setColor(if (halt) RED else BLACK)
+
+    /** "Asha started a ride", with Join, which opens Convoy and starts your ride. */
     fun showInvite(context: Context, invite: Invite) {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val join = PendingIntent.getActivity(
@@ -77,15 +84,14 @@ object Notifs {
             flags,
         )
         val open = PendingIntent.getActivity(context, 11, Intent(context, MainActivity::class.java), flags)
-        val n = NotificationCompat.Builder(context, CH_INVITES)
-            .setSmallIcon(R.drawable.ic_stat_convoy)
+        val n = builder(context, CH_INVITES)
             .setContentTitle("${invite.name} started a ride")
-            .setContentText("Join to share your location and get halt calls.")
+            .setContentText("Join to share your location and hear halts.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .addAction(R.drawable.ic_play_arrow, "Join", join)
+            .addAction(0, "Join", join)
             .setTimeoutAfter(RideInvites.MAX_AGE_MS)
             .build()
         try {
@@ -111,21 +117,20 @@ object Notifs {
         fun button(what: Int, next: Intent) = activity(what, SosButtonActivity.intent(context, next))
         val help = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_HELP)
             .putExtra(MainActivity.EXTRA_UID, h.uid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val n = NotificationCompat.Builder(context, CH_SOS)
-            .setSmallIcon(R.drawable.ic_stat_convoy)
-            .setContentTitle("${h.reason.emoji} ${h.headline()}")
+        val n = builder(context, CH_SOS, halt = true)
+            .setContentTitle(h.headline())
             .setContentText("Tap for where ${h.name} is, 112 and medical details.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setColor(0xFFC62828.toInt()).setColorized(true)
+            .setColorized(true)
             .setWhen(h.ts).setShowWhen(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setAutoCancel(true)
             .setContentIntent(activity(0, help))
             .apply {
-                if (number != null) addAction(R.drawable.ic_call, "Call ${h.name}", button(1, PhoneCalls.intent(context, number)))
-                if (h.lat != null && h.lng != null) addAction(R.drawable.ic_navigation, "Navigate", button(2, Nav.intent(context, h.lat, h.lng)))
+                if (number != null) addAction(0, "Call ${h.name}", button(1, PhoneCalls.intent(context, number)))
+                if (h.lat != null && h.lng != null) addAction(0, "Navigate", button(2, Nav.intent(context, h.lat, h.lng)))
             }
             .build()
         return try {
@@ -139,8 +144,7 @@ object Notifs {
     /** Takes the alarm's place, also if it was swiped away: they may be on their way. */
     fun showSosCancelled(context: Context, h: Halt) {
         val open = PendingIntent.getActivity(context, 13, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CH_INVITES)
-            .setSmallIcon(R.drawable.ic_stat_convoy)
+        val n = builder(context, CH_INVITES)
             .setContentTitle("${h.name} cancelled the SOS")
             .setContentText("Give them a ring if you're not sure.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -171,8 +175,8 @@ object Notifs {
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_ALERTS, "Halts & group alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Halt calls, riders stopping or falling behind, new destinations"
+            NotificationChannel(CH_ALERTS, "Halts and group alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Halts, riders stopping or falling behind, new destinations"
                 // Convoy plays its own alarm tone and speech, so the notification itself stays quiet.
                 setSound(null, null)
                 enableVibration(false)

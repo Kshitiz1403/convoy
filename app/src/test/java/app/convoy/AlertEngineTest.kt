@@ -218,6 +218,24 @@ class AlertEngineTest {
         val alarm = e.onHalts(listOf(crash), me, moving, connected = true)[1] as AlertAction.Alarm
         assertEquals("Emergency! Ravi may have crashed. 1.1 kilometers behind you.", alarm.spoken)
         assertTrue(alarm.urgent)
-        assertEquals("🆘 Ravi may have crashed", alarm.title)
+        assertEquals("Ravi may have crashed", alarm.title)
+    }
+
+    // --- what the notification says ---
+
+    @Test fun `a halt's notification has the words on the screen, and is the red one`() {
+        for (reason in Reason.entries) {
+            val h = halt(reason = reason)
+            val alarm = AlertEngine(start).onHalts(listOf(h), me, moving, connected = true)[1] as AlertAction.Alarm
+            assertEquals(h.headline(), alarm.title)
+            assertTrue(alarm.halt)
+        }
+    }
+
+    @Test fun `a long address is neither read aloud nor written out`() {
+        val p = Place(18.75, 73.41, "Karla Caves, Ekvira Devi Road, Karla, Lonavala, Maharashtra, India", by = "ravi", byName = "Ravi", ts = start + 1_000)
+        val chime = AlertEngine(start).onPlace(PlaceKind.DEST, p, me, moving).single() as AlertAction.Chime
+        assertEquals("New destination: Karla Caves", chime.title)
+        assertTrue(chime.spoken, chime.spoken.startsWith("New destination from Ravi: Karla Caves. "))
     }
 }
