@@ -247,7 +247,7 @@ internal fun InkWord(
     /** Outlined like the names on it, so roads and labels don't run through it. */ onMap: Boolean = false, onClick: () -> Unit,
 ) {
     Box(Modifier.clip(InkText.CORNER).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 56.dp).then(modifier).testTag(tag), contentAlignment = Alignment.CenterStart) {
-        if (onMap) Outlined(label, style, color, ink().land) else Text(label, style = style, color = color, maxLines = 1, softWrap = false)
+        if (onMap) Outlined(label, style, color, ink().land) else Text(label, style = style, color = if (enabled) color else color.copy(alpha = 0.4f), maxLines = 1, softWrap = false)
     }
 }
 
@@ -324,13 +324,13 @@ internal fun InkLine(title: String, about: String?, value: String?, tag: String,
 
 /** A large word to pick, with what it means under it. */
 @Composable
-internal fun InkExplained(label: String, about: String, tag: String, onClick: () -> Unit) {
+internal fun InkExplained(label: String, about: String, tag: String, color: Color = ink().ink, enabled: Boolean = true, onClick: () -> Unit) {
     val size = LocalInkSizes.current.word
     Column(
-        Modifier.fillMaxWidth().line(Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag)).heightIn(min = 96.dp).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().line(Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag)).alpha(if (enabled) 1f else 0.4f).heightIn(min = 96.dp).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(label, style = InkText.word.copy(fontSize = size, lineHeight = size * 1.25f), color = ink().ink)
+        Text(label, style = InkText.word.copy(fontSize = size, lineHeight = size * 1.25f), color = color)
         InkNote(about)
     }
 }

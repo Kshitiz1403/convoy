@@ -403,6 +403,128 @@ class StopsTest {
         assertEquals(emptyList<String>(), onStops())
     }
 
+    // --- another destination, or none ---
+
+    private fun onRoute(mine: Boolean = false, km: Double = 5.0) =
+        engine.onRoute(route(), "me", me(km), mine).map { (it as AlertAction.Chime).spoken }
+    private fun newEnd(km: Double = 50.0, by: String = "ravi") = Place(lat(km), 73.8, "Fort", by, "Ravi", now)
+
+    @Test fun `another destination, with the stops as they were, is one thing to hear`() {
+        dest = end.copy(ts = start - HOUR)
+        assertEquals("what was there before", emptyList<String>(), onRoute())
+        dest = newEnd()
+        assertEquals(listOf("New destination from Ravi: Fort. 45.0 kilometers away."), onRoute())
+        assertEquals(emptyList<String>(), onRoute())
+    }
+
+    @Test fun `a new trip is one thing to hear as well`() {
+        onRoute()
+        dest = newEnd()
+        stops = emptyList()
+        assertEquals(listOf("New destination from Ravi: Fort. 45.0 kilometers away. The old stops are gone."), onRoute())
+    }
+
+    @Test fun `stops I'd been to already aren't missed`() {
+        for (id in listOf("tea", "fuel", "view")) visit(id, Visit(now - 20 * MIN, now - 10 * MIN))
+        onRoute()
+        dest = newEnd()
+        stops = emptyList()
+        assertEquals(listOf("New destination from Ravi: Fort. 45.0 kilometers away."), onRoute())
+    }
+
+    @Test fun `ending at my next stop doesn't take it off the route`() {
+        onRoute()
+        dest = newEnd(10.05)
+        stops = listOf(fuel, view)
+        assertEquals(listOf("New destination from Ravi: Fort. 5.0 kilometers away."), onRoute())
+    }
+
+    @Test fun `a new destination and a new stop are two things`() {
+        onRoute()
+        dest = newEnd()
+        stops = listOf(stop("cafe", 8.0, 1.0, by = "ravi", ts = now))
+        assertEquals(
+            listOf("New destination from Ravi: Fort. 45.0 kilometers away. The old stops are gone.", "New stop from Ravi: Cafe. 3.0 kilometers away. It's your next stop."),
+            onRoute(),
+        )
+    }
+
+    @Test fun `the route cleared`() {
+        onRoute()
+        dest = null
+        stops = emptyList()
+        assertEquals(listOf("The route was cleared."), onRoute())
+        assertEquals(emptyList<String>(), onRoute())
+        dest = end
+        onRoute()
+        dest = null
+        assertEquals("by me", emptyList<String>(), onRoute(mine = true))
+    }
+
+    @Test fun `the last stop taken off has a name`() {
+        dest = null
+        stops = listOf(tea)
+        onRoute()
+        stops = emptyList()
+        assertEquals(listOf("Tea was taken off the route."), onRoute())
+    }
+
+    @Test fun `what's still to come, for me or a friend`() {
+        val gone = Visit(now - 20 * MIN, now - 10 * MIN)
+        visit("tea", gone)
+        visit("tea", gone, "ravi")
+        visit("fuel", gone)
+        fun toCome(vararg uids: String) = route().toCome(uids.toList()).map { it.id }
+        assertEquals(listOf("view"), toCome("me"))
+        assertEquals("Ravi hasn't been to Fuel", listOf("fuel", "view"), toCome("me", "ravi"))
+        assertEquals("Meera to none", listOf("tea", "fuel", "view"), toCome("me", "meera"))
+        now += 3 * HOUR
+        assertEquals("long left by the group", listOf("view"), toCome("me", "meera"))
+    }
+
+    @Test fun `the stops that stay, in words`() {
+        fun words(n: Int) = StopText.staying(route().let { r -> (r.stops + r.stops).take(n) })
+        assertEquals("Tea stays on the way", words(1))
+        assertEquals("Tea and Fuel stay on the way", words(2))
+        assertEquals("Tea, Fuel and View stay on the way", words(3))
+        assertEquals("Tea, Fuel and 3 more stay on the way", words(5))
+    }
+
+    private fun finished(vararg r: Rider) = Route.finishedAt(dest!!, regroup, stops, visits, r.toList(), now)
+
+    @Test fun `a route is done with twelve hours after somebody got to its end`() {
+        assertNull("nobody has been there", finished())
+        val there = now
+        visit("dest", Visit(there), "ravi")
+        now += 12 * HOUR
+        assertNull("not yet", finished())
+        now += MIN
+        assertEquals(there, finished())
+        assertEquals(there, finished(rider("ravi", 40.0, riding = false)))
+        assertNull("somebody is riding", finished(rider("ravi", 40.0)))
+        assertEquals("a phone that died on the way", there, finished(rider("ravi", 40.0, age = 13 * HOUR)))
+    }
+
+    @Test fun `but not a plan, a tour that stops for the night, or a route that's been added to`() {
+        visit("tea", Visit(now, now), "ravi")
+        visit("fuel", Visit(now, now), "ravi")
+        now += 14 * HOUR
+        assertNull("not at its end yet", finished())
+        visit("dest", Visit(now - 13 * HOUR, now - 13 * HOUR + MIN), "ravi")
+        assertTrue(finished() != null)
+        stops = stops + stop("new", 50.0, 4.0, ts = now - HOUR)
+        assertNull("a stop for the next trip", finished())
+        stops = stops.dropLast(1)
+        dest = end.copy(ts = now - HOUR)
+        assertNull("the same place, for the next trip", finished())
+    }
+
+    @Test fun `rode past the end or skipped it isn't getting there`() {
+        visit("dest", Visit(left = now), "ravi")
+        now += 14 * HOUR
+        assertNull(finished())
+    }
+
     @Test fun `moving on myself isn't a change of the route`() {
         onStops()
         visit("tea", Visit(now - 20 * MIN, now))

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,6 +38,7 @@ class CardsTest {
     private val actions = object : NoActions() {
         override suspend fun placeName(lat: Double, lng: Double) = name.await()
         override fun setPlace(kind: PlaceKind, place: Place) { did += "$kind ${place.label}" }
+        override fun newTrip(dest: Place) { did += "new trip to ${dest.label}" }
     }
     private var padding = PaddingValues()
     private var markers = emptyList<String>()
@@ -114,6 +116,81 @@ class CardsTest {
         compose.onNodeWithText("On the way to Lonavala").assertExists()
     }
 
+    // --- somewhere else than where the group was going ---
+
+    private val fort = Place(18.366, 73.755, "Sinhagad Fort, Thoptewadi")
+
+    @Test fun `another destination asks about the stops, and keeps them`() {
+        show(RideDialog.Pin(fort), Fake.onTheWay)
+        tap("pin_dest")
+        assertEquals("asks first", emptyList<String>(), did)
+        compose.onNodeWithText("Instead of Lonavala").assertExists()
+        compose.onNodeWithText("Keep 3 stops").assertExists()
+        // A name with a comma of its own would read as two stops.
+        compose.onNodeWithText("The same ride. Cafe Goodluck, Shell and Karla Caves viewpoint stay on the way.").assertExists()
+        compose.onNodeWithText("Meera and Ravi are riding and hear it at once.").assertExists()
+        tap("pin_keep")
+        assertEquals(listOf("DEST ${fort.label}"), did)
+        gone()
+    }
+
+    @Test fun `or drops them, for a new trip`() {
+        show(RideDialog.Pin(fort, asDest = true), Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders))
+        compose.onNodeWithTag("pin_dest").assertDoesNotExist() // it was looked for as that
+        compose.onNodeWithText("Friends get an alert and a Go button.").assertExists()
+        tap("pin_drop")
+        assertEquals(listOf("new trip to ${fort.label}"), did)
+        gone()
+    }
+
+    @Test fun `a double tap on Destination doesn't drop anything`() = doubleTapKeeps()
+
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun `nor on a small phone`() = doubleTapKeeps()
+
+    private fun doubleTapKeeps() {
+        show(RideDialog.Pin(fort), Fake.onTheWay)
+        val b = compose.onNodeWithTag("pin_dest").getUnclippedBoundsInRoot()
+        tap("pin_dest")
+        val drop = compose.onNodeWithTag("pin_drop").getUnclippedBoundsInRoot()
+        assertTrue("$b is clear of $drop", b.bottom <= drop.top)
+    }
+
+    @Test fun `ending the ride at one of its stops, that one isn't kept or dropped`() {
+        show(RideDialog.Pin(Fake.view.copy(lat = Fake.view.lat + 0.0005), asDest = true), Fake.onTheWay) // 55 m off
+        compose.onNodeWithText("Keep 2 stops").assertExists()
+        compose.onNodeWithText("The same ride. Cafe Goodluck and Shell stay on the way.").assertExists()
+    }
+
+    @Test fun `stops everyone has been to aren't asked about`() {
+        val been = listOf("asha", "ravi", "meera").associateWith { Visit(Fake.NOW - 3_000_000, Fake.NOW - 2_000_000) }
+        show(RideDialog.Pin(fort, asDest = true), Fake.onTheWay.copy(visits = mapOf("s1" to been, "s2" to been)))
+        compose.onNodeWithText("Keep the stop").assertExists()
+        compose.onNodeWithText("The same ride. Karla Caves viewpoint stays on the way.").assertExists()
+        compose.onNodeWithText("A new trip. It goes for everyone.").assertExists()
+    }
+
+    @Test fun `without stops there's one button, and one for the first destination`() {
+        show(RideDialog.Pin(fort, asDest = true), Fake.riding)
+        compose.onNodeWithTag("pin_keep").assertDoesNotExist()
+        compose.onNodeWithText("Change for all").assertExists()
+        tap("pin_change")
+        assertEquals(listOf("DEST ${fort.label}"), did)
+    }
+
+    @Test fun `the first destination, with stops there already`() {
+        show(RideDialog.Pin(fort, asDest = true), Fake.onTheWay.copy(dest = null))
+        compose.onNodeWithText("Instead of", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Set for all").assertExists()
+    }
+
+    @Test fun `without a signal nothing can be changed`() {
+        show(RideDialog.Pin(fort, asDest = true), Fake.onTheWay.copy(connected = false))
+        for (tag in listOf("pin_keep", "pin_drop")) compose.onNodeWithTag(tag).assertIsNotEnabled()
+        compose.onNodeWithText("No signal. The route can change once it's back.").assertExists()
+        assertEquals(emptyList<String>(), did)
+    }
+
     @Test fun `a tap beside it dismisses it`() {
         show(RideDialog.PlaceMenu("dest"))
         compose.onNodeWithTag("card_beside").performTouchInput { down(androidx.compose.ui.geometry.Offset(200f, 400f)); up() }
@@ -144,7 +221,7 @@ class CardsTest {
 
     @Test fun `it fits a small phone, with everyone's times`() {
         show(RideDialog.PlaceMenu("dest"), Fake.riding.copy(times = Fake.times, riders = Fake.riders + Fake.extraRiders))
-        for (tag in listOf("place_card", "place_navigate", "place_show", "place_remove")) {
+        for (tag in listOf("place_card", "place_navigate", "place_show", "place_change", "route_clear")) {
             val b = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue("$tag at $b", b.top >= 0.dp && b.bottom <= 914.dp)
         }

@@ -324,6 +324,26 @@ class ScreenshotTest {
         captureScreenRoboImage("build/screenshots/$name.png")
     }
     @Test fun stopsMenu() = ride("22e_stops_menu", Fake.atBreakfast, dialog = RideDialog.PlaceMenu("s1"))
+    private val elsewhere = Place(17.9237, 73.6586, "Mahabaleshwar, Maharashtra, India")
+    private val planning = Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders)
+    @Test fun changeFromCard() = ride("45a_change_destination_card", planning, dialog = RideDialog.PlaceMenu("dest"))
+    @Test fun changeClearFromCard() = ride("45b_clear_from_card", planning, dialog = RideDialog.PlaceMenu("dest")) { tapTag("route_clear") }
+    @Test fun changeKeepOrDrop() = ride("45c_keep_or_drop", planning, dialog = RideDialog.Pin(elsewhere, asDest = true))
+    @Test fun changeKeepOrDropDark() = ride("45c_keep_or_drop_riding_dark", Fake.onTheWay, dark = true, dialog = RideDialog.Pin(elsewhere, asDest = true))
+    @Test fun changeNoStops() = ride("45d_change_no_stops", planning.copy(stops = emptyList()), dialog = RideDialog.Pin(elsewhere, asDest = true))
+    @Test fun changeRoute() = ride("45e_route", planning, page = RidePage.ROUTE)
+    @Test fun changeRouteClear() = ride("45f_route_clear_riding", Fake.onTheWay, page = RidePage.ROUTE) { tapTag("route_clear") }
+    @Test fun changeRouteNoDest() = ride("45g_route_no_destination", planning.copy(dest = null), page = RidePage.ROUTE)
+    @Test fun changeRouteNothing() = ride("45h_route_nothing", Fake.notRiding, page = RidePage.ROUTE)
+    @Test fun changeRouteNoSignal() = ride("45i_route_no_signal_dark", planning.copy(connected = false), dark = true, page = RidePage.ROUTE)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun changeRouteSmall() = ride("45j_small_route", planning, page = RidePage.ROUTE)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun changeKeepOrDropSmall() = ride("45k_small_keep_or_drop", Fake.onTheWay, dialog = RideDialog.Pin(elsewhere, asDest = true))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun changeCardSmall() = ride("45l_small_card", Fake.onTheWay.copy(times = Fake.times), dialog = RideDialog.PlaceMenu("dest"))
+    private fun tapTag(tag: String) { compose.onNodeWithTag(tag).performClick(); compose.mainClock.advanceTimeBy(700) }
+
     @Test fun stopsMenuAhead() = ride("22f_stops_menu_ahead", Fake.onTheWay, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun stopsPlanning() = ride("22g_stops_planning", Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders, times = Times()))
     @Test fun pinDialogFirst() = ride("10b_pin_dialog_no_destination", Fake.notRiding, dialog = RideDialog.Pin(Place(18.75, 73.41, "Lonavala")))

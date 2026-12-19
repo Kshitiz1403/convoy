@@ -80,7 +80,7 @@ internal fun ColumnScope.SameNameCard(
     val last = Names.lastHere(other, now)?.let { ", ${it.replaceFirstChar { c -> c.lowercase() }}" }.orEmpty()
     CardHeader(title = "Is that\nyou?", titleTag = "same_name", about = "There's already a ${other.name} in this group$last.", onClose = onClose)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-        InkExplained("That's me", "New phone, or reinstalled. My past rides come back.", "same_me", onMe)
+        InkExplained("That's me", "New phone, or reinstalled. My past rides come back.", "same_me", onClick = onMe)
         InkExplained("Someone else", "I'll pick another name, so friends know who's calling a halt.", "same_not_me") { picking = true }
     }
 }
