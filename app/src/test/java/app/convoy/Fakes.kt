@@ -35,10 +35,6 @@ internal open class NoActions : RideActions {
     override fun playAgain(id: String) {}
     override fun leaveGroup() {}
     override fun setName(name: String) {}
-    override fun setTwoWheeler(on: Boolean) {}
-    override fun setBubble(on: Boolean) {}
-    override fun setShowTrails(on: Boolean) {}
-    override fun setArrivalTimes(on: Boolean) {}
     override fun setDragStops(on: Boolean) {}
     override fun watchArrivals(id: String?) {}
     override fun openRide(id: String?) {}
@@ -59,7 +55,6 @@ internal open class NoActions : RideActions {
     override fun crashSosNow() {}
     override fun setBreakEvery(minutes: Int) {}
     override fun setTalk(on: Boolean) {}
-    override fun setLoudHalts(on: Boolean) {}
     override fun setIntercomHalt(on: Boolean) {}
     override fun allowMediaAccess() {}
     override fun openAppsList() {}
@@ -215,7 +210,7 @@ internal object Fake {
     )
 
     val settings = SettingsUiState(
-        name = "Asha", theme = ThemeMode.SYSTEM, twoWheeler = true, bubble = true, preferredMap = MapProvider.GOOGLE,
+        name = "Asha", theme = ThemeMode.SYSTEM, preferredMap = MapProvider.GOOGLE,
         googleAvailable = true, googleFailed = false, canOverlay = true, batteryOk = false,
     )
 

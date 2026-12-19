@@ -24,7 +24,7 @@ class RoadTimesTest {
     // --- Google ---
 
     @Test fun `asks Google for two-wheeler times with traffic, from everyone at once`() {
-        val r = JSONObject(GoogleRoadTimes.request(listOf(pune, wakad), lonavala, twoWheeler = true))
+        val r = JSONObject(GoogleRoadTimes.request(listOf(pune, wakad), lonavala))
         assertEquals("TWO_WHEELER", r.getString("travelMode"))
         assertEquals("TRAFFIC_AWARE", r.getString("routingPreference"))
         assertEquals(2, r.getJSONArray("origins").length())
@@ -32,10 +32,6 @@ class RoadTimesTest {
         val second = r.getJSONArray("origins").getJSONObject(1).getJSONObject("waypoint").getJSONObject("location").getJSONObject("latLng")
         assertEquals(18.60, second.getDouble("latitude"), 0.0)
         assertEquals(73.75, second.getDouble("longitude"), 0.0)
-    }
-
-    @Test fun `asks for car times with two-wheeler routing off`() {
-        assertEquals("DRIVE", JSONObject(GoogleRoadTimes.request(listOf(pune), lonavala, twoWheeler = false)).getString("travelMode"))
     }
 
     @Test fun `reads Google's answer, whatever order it comes in`() {

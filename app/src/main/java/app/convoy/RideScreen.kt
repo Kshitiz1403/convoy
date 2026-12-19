@@ -180,16 +180,11 @@ data class RideUiState(
 data class SettingsUiState(
     val name: String,
     val theme: ThemeMode,
-    val twoWheeler: Boolean,
-    val bubble: Boolean,
     val preferredMap: MapProvider,
     val googleAvailable: Boolean,
     val googleFailed: Boolean,
     val canOverlay: Boolean,
     val batteryOk: Boolean,
-    val showTrails: Boolean = true,
-    /** Show arrival times. */
-    val arrivalTimes: Boolean = true,
     /** Stops are dragged into order, instead of moved with arrows. */
     val dragStops: Boolean = false,
 
@@ -218,8 +213,6 @@ data class SettingsUiState(
     val canSendSms: Boolean = true,
     /** Hold to talk: the button, and hearing friends. */
     val talk: Boolean = true,
-    /** Turn the phone up for halts and other alarms. */
-    val loudHalts: Boolean = true,
     /** Halt from the intercom, and whether Android lets Convoy see the music (it needs to). */
     val intercomHalt: Boolean = false,
     val mediaAccess: Boolean = true,
@@ -264,11 +257,6 @@ interface RideActions {
     fun playAgain(id: String)
     fun leaveGroup()
     fun setName(name: String)
-    fun setTwoWheeler(on: Boolean)
-    fun setBubble(on: Boolean)
-    fun setShowTrails(on: Boolean)
-    /** Arrival times on or off. */
-    fun setArrivalTimes(on: Boolean)
     /** Dragging stops into order on the route page, or the arrows (the default). */
     fun setDragStops(on: Boolean)
     /** Looking at when everyone gets to this place ([RoutePlace.id]; null: not any more), so friends' times are wanted too. */
@@ -332,8 +320,6 @@ interface RideActions {
     fun setBreakEvery(minutes: Int)
     /** Hold to talk on or off: the button, and hearing friends. */
     fun setTalk(on: Boolean)
-    /** Turning the phone up for halts on or off. */
-    fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
     fun setIntercomHalt(on: Boolean)
     /** Open Android's page for letting Convoy see the music (notification access). */
@@ -415,9 +401,7 @@ fun RideScreen(code: String) {
     val mapProvider by MapChoice.effective.collectAsStateWithLifecycle()
     val preferredMap by MapChoice.preferred.collectAsStateWithLifecycle()
     val googleFailed by MapChoice.googleFailed.collectAsStateWithLifecycle()
-    val bubble by Ride.bubbleEnabled.collectAsStateWithLifecycle()
     val themeMode by ThemeChoice.mode.collectAsStateWithLifecycle()
-    var twoWheeler by remember { mutableStateOf(Ride.prefs.twoWheeler) }
     var showBatteryPrompt by remember { mutableStateOf(false) }
     val now by produceState(Ride.now()) {
         while (true) {
@@ -452,16 +436,13 @@ fun RideScreen(code: String) {
     val trails by Ride.trails.collectAsStateWithLifecycle()
     val pastRides by PastRides.rides.collectAsStateWithLifecycle()
     val openRide by PastRides.open.collectAsStateWithLifecycle()
-    val showTrails by Ride.showTrails.collectAsStateWithLifecycle()
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
     var myPhone by remember { mutableStateOf(Ride.prefs.phone) }
-    var loudHalts by remember { mutableStateOf(Ride.prefs.loudHalts) }
     var breakEveryMin by remember { mutableIntStateOf(Ride.prefs.breakEveryMin) }
 
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
-    var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
     var dragStops by remember { mutableStateOf(Ride.prefs.dragStops) }
     var versionsShown by remember {
         mutableStateOf(Ride.prefs.versionsShown.takeIf { System.currentTimeMillis() - Ride.prefs.versionsShownAt < VERSIONS_AGAIN_MS })
@@ -485,8 +466,7 @@ fun RideScreen(code: String) {
     }
     val times by Ride.etas.times.collectAsStateWithLifecycle()
     val arrivalsWatched = remember { MutableStateFlow<String?>(null) }
-    LaunchedEffect(arrivalTimes) {
-        if (!arrivalTimes) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 Ride.updateEtas(everyoneTo = arrivalsWatched.value) // asks for nothing that isn't due
@@ -714,24 +694,11 @@ fun RideScreen(code: String) {
                 Ride.leaveGroup()
             }
             override fun setName(name: String) = Ride.setName(name)
-            override fun setTwoWheeler(on: Boolean) {
-                twoWheeler = on
-                Ride.prefs.twoWheeler = on
-            }
-            override fun setBubble(on: Boolean) {
-                Ride.setBubble(on)
-                if (on && !Settings.canDrawOverlays(context)) Sys.openOverlaySettings(context)
-            }
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
             override fun setTheme(mode: ThemeMode) = ThemeChoice.choose(mode)
-            override fun setShowTrails(on: Boolean) = Ride.setShowTrails(on)
             override fun setDragStops(on: Boolean) {
                 dragStops = on
                 Ride.prefs.dragStops = on
-            }
-            override fun setArrivalTimes(on: Boolean) {
-                arrivalTimes = on
-                Ride.prefs.arrivalTimes = on
             }
             override fun watchArrivals(id: String?) { arrivalsWatched.value = id }
             override fun openRide(id: String?) {
@@ -827,10 +794,6 @@ fun RideScreen(code: String) {
                 Ride.prefs.breakEveryMin = minutes
             }
             override fun setTalk(on: Boolean) = Ride.setTalk(on)
-            override fun setLoudHalts(on: Boolean) {
-                loudHalts = on
-                Ride.prefs.loudHalts = on
-            }
             override fun setIntercomHalt(on: Boolean) = Ride.setIntercomHalt(on)
             override fun allowMediaAccess() = Sys.openNotificationAccess(context)
             override fun openAppsList() = Sys.openAppsList(context)
@@ -906,10 +869,10 @@ fun RideScreen(code: String) {
             care = careStates, careLater = careLater, riddenM = riddenM, odometer = odometer,
         ),
         settings = SettingsUiState(
-            name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
+            name = Ride.prefs.name, theme = themeMode, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
-            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
+            dragStops = dragStops,
 
             breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
             savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
@@ -917,7 +880,7 @@ fun RideScreen(code: String) {
             sosTexts = sosTexts, medical = medical,
             phone = myPhone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
-            talk = talkOn, loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
+            talk = talkOn, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
         actions = actions,
         map = { handle, riderPoints, placePoints, trailLines, padding, onLongPress, onTap ->
@@ -1184,7 +1147,7 @@ fun RideContent(
         me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", isMe = true, rotation = it.bearing ?: 0f)) }
     }
     // Everyone's recent path, mine the darkest and on top: shows who took a different road.
-    val trailLines = if (!settings.showTrails) emptyList() else state.trails.entries.sortedBy { it.key == state.myId }.mapNotNull { (uid, segments) ->
+    val trailLines = state.trails.entries.sortedBy { it.key == state.myId }.mapNotNull { (uid, segments) ->
         val rider = state.riders[uid] ?: return@mapNotNull null
         val faded = !rider.riding || now - rider.ts > Thresholds.STALE_MS
         if (uid == state.myId) MapTrail(uid, hex(ink.ink), segments, opacity = if (faded) 0.35 else 1.0, widthDp = 4f)
@@ -1249,25 +1212,8 @@ fun RideContent(
                         onLater = { care.forEach { actions.care.later(it.item) } },
                     )
                 }
-                if (!inkScreen && (settings.fuel || touched > 0 || me == null)) Row(Modifier.padding(horizontal = 12.dp)) {
-                    if (settings.fuel) InkWord(fuelWords(state.fuelLeftKm), "fuel", onMap = true) { dialog = RideDialog.Fuel }
-                    Spacer(Modifier.weight(1f))
-                    // Only once the map has been moved, or there's still to find out where I am.
-                    if (touched > 0 || me == null) InkWord(if (me == null) "Find me" else "Recentre", "center_me", onMap = true) {
-                        touched = 0
-                        val everyone = around(friends.filter { it.lat != null && it.lng != null })
-                        when {
-                            me == null -> {
-                                centreWhenFound = true
-                                actions.locateMe()
-                            }
-                            everyone != null && mapHandle.show(everyone) -> {
-                                shown = everyone
-                                shownIn = mapPadding
-                            }
-                            else -> mapHandle.focus(me.lat, me.lng)
-                        }
-                    }
+                if (!inkScreen && settings.fuel) Row(Modifier.padding(horizontal = 12.dp)) {
+                    InkWord(fuelWords(state.fuelLeftKm), "fuel", onMap = true) { dialog = RideDialog.Fuel }
                 }
             }
             state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
@@ -1299,10 +1245,10 @@ fun RideContent(
         // --- bottom. Out of the way while a card is there: this can be taller. ---
         val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
         run {
-            val next = route.ahead(myId).firstOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
-            val at = route.at(myId)?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            val next = route.ahead(myId).firstOrNull()?.let { placeLine(it, route, state) }
+            val at = route.at(myId)?.let { placeLine(it, route, state) }
             // Before a ride it's about the whole way, not the next stop.
-            val last = route.ahead(myId).lastOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            val last = route.ahead(myId).lastOrNull()?.let { placeLine(it, route, state) }
             val before = if (inkScreen) null else Before(
                 arrival = (last?.arrival as? ArrivalRow.State.OnTheWay)?.let { (if (it.rough) "about " else "") + clock(it) },
                 hasRoute = route.places.any { !it.over }, alone = friends.isEmpty(),
@@ -1328,7 +1274,26 @@ fun RideContent(
                         halt = actions::halt, call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
                         route = { page = RidePage.ROUTE }, share = { dialog = RideDialog.Share }, settings = { page = RidePage.SETTINGS },
                         end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
-                        everyone = if (touched > 0 && state.rideActive) ({ touched = 0 }) else null,
+                        locate = when {
+                            state.rideActive -> if (touched > 0) Locate("Show everyone", "everyone") { touched = 0 } else null
+                            // Before a ride: once the map has been moved, or there's still to find out where I am.
+                            touched > 0 || me == null -> Locate(if (me == null) "Find me" else "Show everyone", "center_me") {
+                                touched = 0
+                                val everyone = around(friends.filter { it.lat != null && it.lng != null })
+                                when {
+                                    me == null -> {
+                                        centreWhenFound = true
+                                        actions.locateMe()
+                                    }
+                                    everyone != null && mapHandle.show(everyone) -> {
+                                        shown = everyone
+                                        shownIn = mapPadding
+                                    }
+                                    else -> mapHandle.focus(me.lat, me.lng)
+                                }
+                            }
+                            else -> null
+                        },
                         talk = if (!settings.talk || friends.isEmpty()) null else { m ->
                             TalkButton(
                                 talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
@@ -1375,7 +1340,7 @@ fun RideContent(
             RidePage.ROUTE -> RoutePage(
                 route = route,
                 me = me,
-                line = { p, on -> placeLine(p, on, state, settings.arrivalTimes) },
+                line = { p, on -> placeLine(p, on, state) },
                 onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
                 dragging = settings.dragStops,
                 onDragging = actions::setDragStops,
@@ -1458,10 +1423,9 @@ fun RideContent(
                         p = p,
                         myId = myId,
                         me = me,
-                        rows = if (!settings.arrivalTimes) emptyList()
-                        else EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
+                        rows = EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
                         byWay = p.aheadOf(myId) && route.before(myId, p) != null,
-                        watch = { on -> actions.watchArrivals(p.id.takeIf { on && settings.arrivalTimes }) },
+                        watch = { on -> actions.watchArrivals(p.id.takeIf { on }) },
                         onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },
                         onShow = { dialog = null; page = RidePage.MAP; mapHandle.focus(p.place.lat, p.place.lng, 14.0) },
                         onAddStop = { dialog = null; search(fromRoute = page == RidePage.ROUTE) },
@@ -1523,7 +1487,7 @@ fun RideContent(
                 RideDialog.Fuel -> {
                     // By road, by way of the stops still to come.
                     val last = route.ahead(myId).lastOrNull()
-                    val way = last?.let { placeLine(it, route, state, settings.arrivalTimes).arrival as? ArrivalRow.State.OnTheWay }
+                    val way = last?.let { placeLine(it, route, state).arrival as? ArrivalRow.State.OnTheWay }
                     FuelCard(
                         left = state.fuelLeftKm,
                         reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.shortLabel.orEmpty()),

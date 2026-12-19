@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Arrival times on the ride screen, in the destination's card, and their switch. */
+/** Arrival times on the ride screen, and in the destination's card. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h1900dp-xxhdpi") // tall: no scrolling
 class ArrivalsScreenTest {
@@ -25,7 +25,6 @@ class ArrivalsScreenTest {
 
     private val did = mutableListOf<String>()
     private val actions = object : NoActions() {
-        override fun setArrivalTimes(on: Boolean) { did += "times $on" }
         override fun watchArrivals(id: String?) { did += "watch $id" }
     }
 
@@ -67,22 +66,5 @@ class ArrivalsScreenTest {
         show(before.copy(times = Fake.times.copy(to = rough)), dialog = RideDialog.PlaceMenu("dest"))
         compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala, about", substring = true)
         compose.onNodeWithText("© OpenStreetMap", substring = true).assertExists()
-    }
-
-    @Test fun `switched off, nothing is shown or asked`() {
-        show(beforeWithTimes, Fake.settings.copy(arrivalTimes = false), dialog = RideDialog.PlaceMenu("dest"))
-        compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala")
-        compose.onNodeWithTag("arrivals").assertDoesNotExist()
-        assertFalse("watch dest" in did)
-    }
-
-    @Test fun `on until the rider turns it off`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        assertTrue(Prefs(context).arrivalTimes)
-        Prefs(context).arrivalTimes = false
-        assertFalse(Prefs(context).arrivalTimes)
-        show(Fake.riding, page = RidePage.SETTINGS)
-        compose.onNodeWithText("Arrival times").performClick()
-        assertEquals(listOf("times false"), did)
     }
 }

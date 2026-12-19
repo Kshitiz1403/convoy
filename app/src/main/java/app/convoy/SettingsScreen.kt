@@ -106,20 +106,15 @@ fun SettingsScreen(
                     InkNote("Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.", Modifier.padding(bottom = 8.dp), color = red)
                 }
             } else InkRow("OpenFreeMap", "Google Maps needs an API key in the build (see README)")
-            Switch("Ride trails", "Who took a different road", settings.showTrails, onChange = actions::setShowTrails)
-            Switch(
-                "Two-wheeler routing", "Motorcycle roads where there are any", settings.twoWheeler,
-                "For directions in Google Maps, and for arrival times.", actions::setTwoWheeler,
-            )
-            Switch(
-                "Arrival times", "When each of you gets there. Google gets your positions, without names.", settings.arrivalTimes,
-                if (settings.arrivalTimes) "If Google can't say, OpenStreetMap's server works them out." else "Nothing is sent now.", actions::setArrivalTimes,
+            // Arrival times are always on: what they send stays said here.
+            InkNote(
+                "For arrival times, Google gets your positions, without names, and works them out for two-wheelers. If Google can't say, OpenStreetMap's server does.",
+                Modifier.padding(top = 10.dp),
             )
 
             InkSection("During a ride")
-            Switch("Floating Halt", "Over Google Maps, press and hold", settings.bubble, onChange = actions::setBubble)
-            if (settings.bubble && !settings.canOverlay) {
-                InkRow("Needs permission", "To show over other apps", "Allow", "allow_overlay", red, onClick = actions::openOverlaySettings)
+            if (!settings.canOverlay) {
+                InkRow("Floating Halt", "Needs permission to show over Google Maps", "Allow", "allow_overlay", red, onClick = actions::openOverlaySettings)
             }
             Switch(
                 "Hold to talk", if (settings.talk) "Plays in your friends' helmets" else "You don't hear what friends say either", settings.talk,
@@ -170,10 +165,6 @@ fun SettingsScreen(
                     )
                 }
             }
-            Switch(
-                "Louder for halts", if (settings.loudHalts) "Your volume comes back afterwards" else "At zero volume you won't hear the words, not even for an SOS", settings.loudHalts,
-                if (settings.loudHalts) "Also for an SOS, a possible crash or a friend who has stopped." else null, actions::setLoudHalts,
-            )
             if (settings.batteryOk) InkRow("Runs in the background", "Battery optimisation is off")
             else InkRow("May be stopped mid-ride", "Battery optimisation is on", "Fix", "battery_fix", red, red, onClick = actions::requestBatteryUnrestricted)
             Switch(

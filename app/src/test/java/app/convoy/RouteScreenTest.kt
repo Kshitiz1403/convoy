@@ -121,8 +121,8 @@ class RouteScreenTest {
         says("stretch_dest", "1 h 8 min, 54 km")
     }
 
-    @Test fun `without times, the distance from the place before, not from me`() {
-        show(Fake.onTheWay.copy(times = Times()), page = RidePage.ROUTE, settings = Fake.settings.copy(arrivalTimes = false))
+    @Test fun `not knowing where I am, the distance from the place before`() {
+        show(Fake.onTheWay.copy(times = Times(), me = null), page = RidePage.ROUTE)
         val km = Geo.shortDistance(Geo.distanceM(Fake.breakfast.lat, Fake.breakfast.lng, Fake.fuel.lat, Fake.fuel.lng))
         compose.onNodeWithText("$km from stop 1 in a straight line").assertExists()
         none("route_total")

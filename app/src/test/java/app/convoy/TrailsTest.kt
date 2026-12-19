@@ -106,9 +106,4 @@ class TrailsTest {
         show(Fake.riding.copy(trails = mapOf("gone" to path(0, 1))))
         assertEquals(emptyList<MapTrail>(), drawn)
     }
-
-    @Test fun `trails can be turned off`() {
-        show(Fake.riding.copy(trails = mapOf("ravi" to path(0, 1))), Fake.settings.copy(showTrails = false))
-        assertEquals(emptyList<MapTrail>(), drawn)
-    }
 }

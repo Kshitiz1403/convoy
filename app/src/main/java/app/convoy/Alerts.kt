@@ -26,10 +26,10 @@ import java.util.Locale
  * messages. Speech uses the navigation-guidance audio channel, so it goes to a Bluetooth helmet
  * headset when one is connected and ducks music.
  *
- * Alarms and the halt countdown must be heard: they pause the music and turn the volume up ([Loudness],
- * unless the rider turned that off: [turnUp]) until they're over. Everything else keeps the rider's volume.
+ * Alarms and the halt countdown must be heard: they pause the music and turn the volume up ([Loudness]) until
+ * they're over. Everything else keeps the rider's volume.
  */
-class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
+class Alerts(context: Context) {
     private val ctx = context.applicationContext
     private val audio = ctx.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -135,7 +135,7 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
         handler.postDelayed(giveUp, GIVE_UP_MS)
         handler.postDelayed({
             if (alarming || countingDown) { // not over already
-                if (turnUp()) loudness.raise()
+                loudness.raise()
                 block()
             }
         }, wait)

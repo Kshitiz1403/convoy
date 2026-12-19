@@ -106,14 +106,10 @@ object Ride {
     val groupLink: StateFlow<GroupLink?> = _groupLink.asStateFlow()
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
-    private val _bubbleEnabled = MutableStateFlow(true)
-    val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
     /** Everyone's recent path, by uid, built on this phone from the positions it receives. */
     private val trailRecorder = TrailRecorder()
     private val _trails = MutableStateFlow<Map<String, Trail>>(emptyMap())
     val trails: StateFlow<Map<String, Trail>> = _trails.asStateFlow()
-    private val _showTrails = MutableStateFlow(true)
-    val showTrails: StateFlow<Boolean> = _showTrails.asStateFlow()
     private val _crashDetection = MutableStateFlow(false)
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
     private val _savePower = MutableStateFlow(false)
@@ -222,7 +218,7 @@ object Ride {
 
     /** When everyone gets to the group's places. */
     val etas = EtaBook { from, to ->
-        Roads.times(from, to, prefs.twoWheeler, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
+        Roads.times(from, to, onGoogleMap = MapChoice.effective.value == MapProvider.GOOGLE)
     }
 
     /** Asks for the arrival times that are due: yours, and your friends' for the place ([RoutePlace.id]) whose times are being looked at. */
@@ -230,7 +226,7 @@ object Ride {
         val me = myLocation.value?.let { Spot(it.latitude, it.longitude) }
         val myId = _uid.value ?: "me"
         val friends = EtaText.travellers(myId, null, _riders.value.values, now())
-        etas.update(Trips.of(route(), myId, me, friends, everyoneTo), mode = prefs.twoWheeler to MapChoice.effective.value, now = now())
+        etas.update(Trips.of(route(), myId, me, friends, everyoneTo), mode = MapChoice.effective.value, now = now())
     }
 
     /** Halt ids the service has already reacted to; outlives service restarts within the process. */
@@ -245,12 +241,10 @@ object Ride {
     fun init(context: Context) {
         prefs = Prefs(context.applicationContext)
         prefs.forgetUnsharedPhone()
-        _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
         _savePower.value = prefs.savePower
         _intercomHalt.value = prefs.intercomHalt
         _talkOn.value = prefs.talk
-        _showTrails.value = prefs.trails
         // With a ride Android or a phone maker cut short: it's still going to be added, when it's resumed or kept.
         _riddenM.value = prefs.riddenM + (runCatching { RideInProgress(context.filesDir).recorder()?.distanceM }.getOrNull() ?: 0.0)
         _fuel.value = prefs.fuel
@@ -380,16 +374,6 @@ object Ride {
         prefs.medical = medical
         val me = _uid.value ?: return
         groupRef()?.child("riders/$me/medical")?.setValue(medical.toFields())
-    }
-
-    fun setBubble(on: Boolean) {
-        prefs.bubble = on
-        _bubbleEnabled.value = on
-    }
-
-    fun setShowTrails(on: Boolean) {
-        prefs.trails = on
-        _showTrails.value = on
     }
 
     fun setCrashDetection(on: Boolean) {

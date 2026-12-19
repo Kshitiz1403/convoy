@@ -235,7 +235,7 @@ class RideService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Convoy:ride")
             .apply { acquire(12 * 60 * 60_000L) }
 
-        alerts = Alerts(this, turnUp = { Ride.prefs.loudHalts })
+        alerts = Alerts(this)
         beginRecording(userStarted)
         sosTexting = SosTexting(startedAt = Ride.now())
         outbox = SmsOutbox(
@@ -306,8 +306,8 @@ class RideService : Service() {
             }
         }
         s.launch {
-            combine(AppVisibility.foreground, Ride.bubbleEnabled) { fg, on -> on && !fg }
-                .collect { show -> if (show) bubble?.show() else bubble?.hide() }
+            // Over other apps, whenever Convoy itself isn't on screen.
+            AppVisibility.foreground.collect { fg -> if (fg) bubble?.hide() else bubble?.show() }
         }
         s.launch {
             while (isActive) {

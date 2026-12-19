@@ -144,7 +144,7 @@ class TalkTest {
 
     @Test fun `on unless it's turned off`() {
         assertTrue(Prefs(ApplicationProvider.getApplicationContext()).talk)
-        assertTrue(SettingsUiState("", ThemeMode.SYSTEM, true, true, MapProvider.GOOGLE, true, false, true, true).talk)
+        assertTrue(SettingsUiState("", ThemeMode.SYSTEM, MapProvider.GOOGLE, true, false, true, true).talk)
     }
 
     @Test fun `turned off, there's no button`() {

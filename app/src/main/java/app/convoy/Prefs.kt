@@ -18,14 +18,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("rideActive", false)
         set(v) = sp.edit().putBoolean("rideActive", v).apply()
 
-    var twoWheeler: Boolean
-        get() = sp.getBoolean("twoWheeler", true)
-        set(v) = sp.edit().putBoolean("twoWheeler", v).apply()
-
-    var bubble: Boolean
-        get() = sp.getBoolean("bubble", true)
-        set(v) = sp.edit().putBoolean("bubble", v).apply()
-
     /** Preferred map: a [MapProvider] name. */
     var mapProvider: String
         get() = sp.getString("map", MapProvider.GOOGLE.name) ?: MapProvider.GOOGLE.name
@@ -35,16 +27,6 @@ class Prefs(context: Context) {
     var theme: String
         get() = sp.getString("theme", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         set(v) = sp.edit().putString("theme", v).apply()
-
-    /** Draw each rider's path on the map. */
-    var trails: Boolean
-        get() = sp.getBoolean("trails", true)
-        set(v) = sp.edit().putBoolean("trails", v).apply()
-
-    /** Show when everyone reaches the destination ([EtaBook]): on unless the rider turns it off. */
-    var arrivalTimes: Boolean
-        get() = sp.getBoolean("arrivalTimes", true)
-        set(v) = sp.edit().putBoolean("arrivalTimes", v).apply()
 
     /** Drag stops into order on the route page: off unless the rider turns it on, as arrows are easier with gloves. */
     var dragStops: Boolean
@@ -141,11 +123,6 @@ class Prefs(context: Context) {
     var lastRideStrongestG: Float
         get() = sp.getFloat("lastRideStrongestG", 0f)
         set(v) = sp.edit().putFloat("lastRideStrongestG", v).apply()
-
-    /** Turn the phone up for halts and other alarms ([Loudness]): on unless the rider turns it off. */
-    var loudHalts: Boolean
-        get() = sp.getBoolean("loudHalts", true)
-        set(v) = sp.edit().putBoolean("loudHalts", v).apply()
 
     /** Calling a halt from a helmet intercom (beta): off unless the rider turns it on. */
     var intercomHalt: Boolean

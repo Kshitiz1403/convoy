@@ -210,7 +210,7 @@ object FamilyLink {
         val onServer = now - clock
         val route = Ride.route()
         val to = FamilyPage.heading(route, me)
-        val way = to?.takeIf { Ride.prefs.arrivalTimes }
+        val way = to
             ?.let { EtaText.stateOf(me, Spot(loc.latitude, loc.longitude), it, route, Ride.etas.times.value, now) } as? ArrivalRow.State.OnTheWay
         val shown = FamilyPage.riding(
             me, Ride.prefs.name, loc.latitude, loc.longitude, if (loc.hasSpeed()) loc.speed.toDouble() else 0.0,

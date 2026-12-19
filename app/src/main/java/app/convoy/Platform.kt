@@ -61,9 +61,8 @@ object Nav {
     }
 
     private fun directions(lat: Double, lng: Double): Intent {
-        // mode=l is Google Maps' two-wheeler mode (where available); d is driving.
-        val mode = if (Ride.prefs.twoWheeler) "l" else "d"
-        return Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng&mode=$mode")).setPackage(MAPS)
+        // mode=l is Google Maps' two-wheeler mode, where there is one; elsewhere it gives driving directions.
+        return Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lng&mode=l")).setPackage(MAPS)
     }
 
     private fun onAnyMap(lat: Double, lng: Double) = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
