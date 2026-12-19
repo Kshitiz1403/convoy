@@ -603,6 +603,7 @@ object Ride {
         val g = groupRef() ?: return
         val dest = _dest.value ?: return
         val last = Route.finishedAt(dest, _regroup.value, _stops.value, _visits.value.orEmpty(), _riders.value.values, now()) ?: return
+        Log.i(TAG, "the route is finished: asking the server to clear it")
         var same = false
         g.child(PlaceKind.DEST.key).runTransaction(object : Transaction.Handler {
             override fun doTransaction(data: MutableData): Transaction.Result {
@@ -614,6 +615,7 @@ object Ride {
             }
 
             override fun onComplete(error: DatabaseError?, committed: Boolean, data: DataSnapshot?) {
+                if (!committed || !same) Log.i(TAG, "the route stays: ${error?.message ?: "it has changed meanwhile"}")
                 if (!committed || !same || _groupCode.value != g.key) return
                 val stops = _stops.value.filter { it.ts <= last }.flatMap { listOf("stops/${it.id}", "visits/${it.id}") }
                 val regroup = _regroup.value?.takeIf { it.ts <= last }?.let { listOf(PlaceKind.REGROUP.key, "visits/${Route.key(PlaceKind.REGROUP, it)}") }
@@ -659,6 +661,7 @@ object Ride {
     }
 
     private var looking: Job? = null
+    private var tidying: Job? = null
 
     /** Tells the group whether I have Convoy in front of me, also when the connection is lost or Convoy is killed. */
     private fun tellLooking(me: DatabaseReference) {
@@ -668,8 +671,13 @@ object Ride {
                 if (front == null) return@collect
                 me.child("looking").onDisconnect().setValue(false)
                 me.child("looking").setValue(front)
-                if (front) clearFinished() // Convoy may have been open in the background since yesterday
             }
+        }
+        tidying?.cancel()
+        // Convoy may have been in the background since yesterday. It hears what it missed only after it's back in front.
+        tidying = scope.launch {
+            combine(AppVisibility.foreground, _connected, _dest, _visits, _riders) { front, online, _, _, _ -> front && online }
+                .collect { if (it) clearFinished() }
         }
     }
 
@@ -730,6 +738,7 @@ object Ride {
         attached.forEach { (q, l) -> q.removeEventListener(l) }
         attached.clear()
         looking?.cancel()
+        tidying?.cancel()
         PastRides.stop()
         _riders.value = emptyMap()
         trailRecorder.clear()
