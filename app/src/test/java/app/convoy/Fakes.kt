@@ -67,6 +67,8 @@ internal open class NoActions : RideActions {
     override fun cancelHaltCountdown() {}
     override fun setSosTexts(on: Boolean) {}
     override fun setPhone(phone: String) {}
+    override fun phone(uid: String) {}
+    override fun pickNumber(uid: String) {}
     override fun addSosContact(contact: SosContact) {}
     override fun removeSosContact(contact: SosContact) {}
     override fun pickSosContact() {}

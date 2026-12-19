@@ -275,6 +275,27 @@ class ScreenshotTest {
     @Test fun stopsMenuAhead() = ride("22f_stops_menu_ahead", Fake.onTheWay, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun stopsPlanning() = ride("22g_stops_planning", Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders, times = Times()))
     @Test fun pinDialogFirst() = ride("10b_pin_dialog_no_destination", Fake.notRiding, dialog = RideDialog.Pin(Place(18.75, 73.41, "Lonavala")))
+    private val withNumbers = Fake.riding.copy(numbers = mapOf("ravi" to FriendNumber("9876500002"), "kabir" to FriendNumber("9876500003", "Kabir Bike")))
+    @Test fun callMap() = ride("28_call_map", withNumbers.copy(times = Fake.times))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun callMapCredit() = ride("28k_call_map_openfreemap_small_phone", Fake.notRiding.copy(numbers = withNumbers.numbers, mapProvider = MapProvider.OPENFREEMAP))
+    @Test fun callCard() = ride("28b_call_card", withNumbers, dialog = RideDialog.SpeedDial)
+    @Test fun callCardDark() = ride("28b_call_card_dark", withNumbers, dialog = RideDialog.SpeedDial, dark = true)
+    @Test fun callFriend() = ride("28c_call_friend", withNumbers, dialog = RideDialog.Rider("ravi"))
+    @Test fun callFriendPicked() = ride(
+        "28d_call_friend_picked_dark", withNumbers.copy(riders = Fake.riders + Fake.extraRiders), dialog = RideDialog.Rider("kabir"), dark = true,
+    )
+    @Test fun callHalt() = ride("28e_call_halt", withNumbers.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS))))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun callHaltSmall() = ride("28f_call_halt_small_phone", withNumbers.copy(halts = listOf(Fake.haltFromRavi)))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun callMapSmall() = ride("28g_call_map_small_phone", withNumbers.copy(riders = Fake.riders + Fake.extraRiders), settings = Fake.settings.copy(fuel = true))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun callFriendSmall() = ride("28h_call_friend_small_phone", Fake.riding, dialog = RideDialog.Rider("ravi"))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun callCardSmall() = ride("28i_call_card_small_phone", withNumbers.copy(riders = Fake.riders + Fake.extraRiders), dialog = RideDialog.SpeedDial)
+    @Test fun callSettings() = ride("28j_call_settings", page = RidePage.SETTINGS, settings = Fake.settings.copy(phone = "+91 98765 00001"))
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

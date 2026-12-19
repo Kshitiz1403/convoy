@@ -48,7 +48,7 @@ class SosSettingsTest {
     }
 
     @Test fun `your number is saved when you leave Settings`() {
-        show(Fake.settings.copy(sosTexts = true))
+        show(Fake.settings)
         compose.onNodeWithTag("my_phone").performTextInput("+91 98765 00001")
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("back").performClick()
@@ -61,6 +61,14 @@ class SosSettingsTest {
         assertEquals(listOf("allow"), did)
     }
 
+    @Test fun `says when friends can't text you yet`() {
+        show(Fake.settings.copy(sosTexts = true))
+        compose.onNodeWithText("Friends can't text you yet").assertExists()
+        compose.onNodeWithTag("my_phone").performTextInput("98765 00001")
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("Friends can't text you yet").assertDoesNotExist()
+    }
+
     @Test fun `no friend has a number yet`() {
         show(Fake.settings.copy(sosTexts = true))
         compose.onNodeWithText("None have added their number yet").assertExists()
@@ -68,7 +76,6 @@ class SosSettingsTest {
 
     @Test fun `off by default - just the switch, and turning it on`() {
         show(Fake.settings)
-        compose.onNodeWithTag("my_phone").assertDoesNotExist()
         compose.onNodeWithTag("sos_new_number").assertDoesNotExist()
         compose.onNodeWithText("Text an SOS that doesn't get through").performClick()
         assertEquals(listOf("sos texts true"), did)

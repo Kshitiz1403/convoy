@@ -144,15 +144,30 @@ class Prefs(context: Context) {
         get() = sp.getString("intercomLatest", "") ?: ""
         set(v) = sp.edit().putString("intercomLatest", v).apply()
 
-    /** SOS texts (opt-in): share your number with the group, and text an SOS nobody's phone confirms. */
+    /** SOS texts (opt-in): text an SOS nobody's phone confirms. */
     var sosTexts: Boolean
         get() = sp.getBoolean("sosTexts", false)
         set(v) = sp.edit().putBoolean("sosTexts", v).apply()
 
-    /** Your own number, shared with the group for SOS texts. */
+    /** Your own number, shared with the group so they can call you and text you an SOS; empty: not shared. */
     var phone: String
         get() = sp.getString("phone", "") ?: ""
         set(v) = sp.edit().putString("phone", v).apply()
+
+    /**
+     * Before 0.28.0 the number was only shared while SOS texts were on, and stayed here when they were turned
+     * off. Now it's shared whenever there is one, so a number taken back like that is forgotten, not shared again.
+     */
+    fun forgetUnsharedPhone() {
+        if (sp.getBoolean("phoneIsShared", false)) return
+        if (!sosTexts) phone = ""
+        sp.edit().putBoolean("phoneIsShared", true).apply()
+    }
+
+    /** Numbers picked from the contacts for friends who haven't shared theirs: [FriendNumbers] JSON, kept on this phone. */
+    var friendNumbers: String?
+        get() = sp.getString("friendNumbers", null)
+        set(v) = sp.edit().putString("friendNumbers", v).apply()
 
     /** Extra numbers to text on an SOS that doesn't get through: a [SosContacts] JSON array, kept on this phone. */
     var sosContacts: String?

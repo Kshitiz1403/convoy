@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -150,6 +152,8 @@ data class RideUiState(
     val fuelByRange: Boolean = false,
     /** Tapped a fuel notification: show the card (then cleared with [RideActions.fuelHandled]). */
     val fuelRequested: Boolean = false,
+    /** Friends who can be phoned from here, by uid. */
+    val numbers: Map<String, FriendNumber> = emptyMap(),
 )
 
 /** What the settings page shows. */
@@ -183,9 +187,10 @@ data class SettingsUiState(
     /** The hardest jolt on the latest ride, and what counts as a crash on this phone (both in g). */
     val strongestJoltG: Double = 0.0,
     val crashThresholdG: Double = CrashDetector.DEFAULT_IMPACT_G,
-    /** SOS texts: my own number (shared with the group), my extra numbers, friends who added theirs. */
-    val sosTexts: Boolean = false,
+    /** My own number, shared with the group; empty: not shared. */
     val phone: String = "",
+    /** SOS texts: my extra numbers, and friends who added theirs. */
+    val sosTexts: Boolean = false,
     val sosContacts: List<SosContact> = emptyList(),
     val friendsWithNumbers: List<String> = emptyList(),
     val canSendSms: Boolean = true,
@@ -258,8 +263,12 @@ interface RideActions {
     fun setSavePower(on: Boolean)
     /** SOS texts on or off (opt-in). */
     fun setSosTexts(on: Boolean)
-    /** Your own number, for friends' SOS texts. */
+    /** Your own number, so friends can call you and text you an SOS; empty: not shared. */
     fun setPhone(phone: String)
+    /** Phone a friend (one of [RideUiState.numbers]). */
+    fun phone(uid: String)
+    /** Pick a friend's number from the phone's contacts. */
+    fun pickNumber(uid: String)
     fun addSosContact(contact: SosContact)
     fun removeSosContact(contact: SosContact)
     /** Pick an extra SOS number from the phone's contacts. */
@@ -322,6 +331,8 @@ sealed interface RideDialog {
     data object Odometer : RideDialog
     /** What's in my tank, and whether it's enough. */
     data object Fuel : RideDialog
+    /** Phone one of my friends. */
+    data object SpeedDial : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -330,7 +341,7 @@ private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
 private val RideDialog?.isCard: Boolean
     get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
-        this is RideDialog.Odometer || this is RideDialog.Fuel
+        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -395,6 +406,7 @@ fun RideScreen(code: String) {
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
+    var myPhone by remember { mutableStateOf(Ride.prefs.phone) }
     var loudHalts by remember { mutableStateOf(Ride.prefs.loudHalts) }
     var breakEveryMin by remember { mutableIntStateOf(Ride.prefs.breakEveryMin) }
 
@@ -434,16 +446,43 @@ fun RideScreen(code: String) {
     var smsAllowed by remember { mutableStateOf(canSms()) }
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { smsAllowed = it }
     LaunchedEffect(resumes) { smsAllowed = canSms() } // e.g. allowed in Android's settings meanwhile
-    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        val picked = runCatching {
+    /** The contact picked in Android's own picker, which needs no permission to read the others. */
+    fun contactFrom(result: ActivityResult): SosContact? {
+        val uri = result.data?.data ?: return null
+        return runCatching {
             context.contentResolver.query(uri, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use { c ->
                 if (c.moveToFirst()) SosContact(c.getString(0) ?: "", c.getString(1) ?: "") else null
             }
-        }.getOrNull()
-        if (picked != null && picked.number.isNotBlank() &&
-            sosContacts.none { SosText.clean(it.number) == SosText.clean(picked.number) }
-        ) saveSosContacts(sosContacts + picked)
+        }.getOrNull()?.takeIf { it.number.isNotBlank() }
+    }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = contactFrom(result)
+        if (picked != null && sosContacts.none { SosText.clean(it.number) == SosText.clean(picked.number) }) saveSosContacts(sosContacts + picked)
+    }
+
+    // Phoning friends: on the number they share, or else one picked from this phone's contacts.
+    var pickedNumbers by remember { mutableStateOf(FriendNumbers.parse(Ride.prefs.friendNumbers)) }
+    val numbers = remember(riders, myId, pickedNumbers) { FriendNumbers.of(riders.values, myId, pickedNumbers) }
+    val numbersNow by rememberUpdatedState(numbers)
+    // Saved, because Android may start the screen afresh while its own is in front (turning the phone does that).
+    var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val friendPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uid = pickingFor
+        pickingFor = null
+        val picked = contactFrom(result)
+        if (uid == null || picked == null) return@rememberLauncherForActivityResult
+        if (FriendNumbers.dialable(picked.number) == null) {
+            toast(context, "That contact's number can't be called.")
+            return@rememberLauncherForActivityResult
+        }
+        pickedNumbers = pickedNumbers + (uid to picked)
+        Ride.prefs.friendNumbers = FriendNumbers.toJson(pickedNumbers)
+    }
+    var callWhenAnswered by rememberSaveable { mutableStateOf<String?>(null) }
+    val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Either way: without it, the phone app opens with the number filled in.
+        callWhenAnswered?.let { number -> PhoneCalls.call(context, number) }
+        callWhenAnswered = null
     }
     val crashThresholdG = remember {
         context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -620,12 +659,23 @@ fun RideScreen(code: String) {
             override fun setSavePower(on: Boolean) = Ride.setSavePower(on)
             override fun setSosTexts(on: Boolean) {
                 sosTexts = on
-                Ride.setSosTexts(on)
+                Ride.prefs.sosTexts = on
                 if (on && !smsAllowed) smsPermission.launch(Manifest.permission.SEND_SMS)
             }
             override fun setPhone(phone: String) {
+                myPhone = phone
                 Ride.setPhone(phone)
-                if (phone.isNotBlank() && !smsAllowed) smsPermission.launch(Manifest.permission.SEND_SMS)
+            }
+            override fun phone(uid: String) {
+                val number = numbersNow[uid]?.number ?: return
+                Usage.count(Use.PHONE)
+                if (PhoneCalls.allowed(context)) return PhoneCalls.call(context, number)
+                callWhenAnswered = number
+                callPermission.launch(Manifest.permission.CALL_PHONE)
+            }
+            override fun pickNumber(uid: String) {
+                pickingFor = uid
+                bestEffort { friendPicker.launch(Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE)) }
             }
             override fun addSosContact(contact: SosContact) {
                 if (sosContacts.none { SosText.clean(it.number) == SosText.clean(contact.number) }) saveSosContacts(sosContacts + contact)
@@ -717,6 +767,7 @@ fun RideScreen(code: String) {
             fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
+            numbers = numbers,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -728,7 +779,7 @@ fun RideScreen(code: String) {
             savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
             sosTexts = sosTexts,
-            phone = Ride.prefs.phone, sosContacts = sosContacts, canSendSms = smsAllowed,
+            phone = myPhone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
             loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
         ),
@@ -994,6 +1045,7 @@ fun RideContent(
                     HaltCard(
                         h = h, me = me, now = now,
                         onDismiss = { dismissed += h.id },
+                        onCall = if (h.uid in state.numbers) { -> actions.phone(h.uid) } else null,
                         onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
                     )
                 }
@@ -1018,6 +1070,11 @@ fun RideContent(
                 Box(Modifier.weight(1f)) {
                     // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
                     if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
+                }
+                // Beside the others, not on top of them: on a small phone that would reach the buttons at the top.
+                if (friends.isNotEmpty()) {
+                    RoundButton(Ic.call, "Call a friend", "speed_dial", size = 56.dp) { dialog = RideDialog.SpeedDial }
+                    Spacer(Modifier.width(10.dp))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
@@ -1108,6 +1165,7 @@ fun RideContent(
             RideDialog.Versions -> d.takeIf { versions != null }
             RideDialog.Odometer -> d.takeIf { state.rideActive }
             RideDialog.Fuel -> d
+            RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
             else -> null
         }
         BottomCard(
@@ -1120,6 +1178,7 @@ fun RideContent(
                     RideDialog.Versions -> "Convoy versions"
                     RideDialog.Odometer -> "Odometer"
                     RideDialog.Fuel -> "Fuel"
+                    RideDialog.SpeedDial -> "Call a friend"
                     else -> null
                 }.orEmpty()
             },
@@ -1165,6 +1224,9 @@ fun RideContent(
                         now = now,
                         route = route,
                         myVersion = state.myVersion,
+                        number = state.numbers[r.uid],
+                        onCall = { dialog = null; actions.phone(r.uid) },
+                        onPickNumber = { actions.pickNumber(r.uid) },
                         onNavigate = {
                             dialog = null
                             if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
@@ -1172,6 +1234,17 @@ fun RideContent(
                         onClose = { dialog = null },
                     )
                 }
+                RideDialog.SpeedDial -> SpeedDialCard(
+                    friends = friends,
+                    numbers = state.numbers,
+                    color = { uid -> parse(riderColor(uid, ids)) },
+                    status = { friendStatus(it, me, now, route) },
+                    myNumberShared = settings.phone.isNotBlank(),
+                    onCall = { dialog = null; actions.phone(it.uid) },
+                    onPick = { actions.pickNumber(it.uid) },
+                    onAddMine = { dialog = null; page = RidePage.SETTINGS },
+                    onClose = { dialog = null },
+                )
                 RideDialog.Fuel -> {
                     // By road, by way of the stops still to come.
                     val last = route.ahead(myId).lastOrNull()
@@ -1514,7 +1587,7 @@ internal fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false
 }
 
 @Composable
-private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavigate: () -> Unit) {
+private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, /** Null: no number for them. */ onCall: (() -> Unit)?, onNavigate: () -> Unit) {
     val signals = LocalSignals.current
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -1543,10 +1616,23 @@ private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, onNavi
                     colors = ButtonDefaults.textButtonColors(contentColor = signals.onHaltContainer),
                     modifier = Modifier.testTag("halt_ok"),
                 ) { Text("Dismiss") }
+                if (onCall != null) {
+                    Button(
+                        onClick = onCall,
+                        colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        modifier = Modifier.testTag("halt_call"),
+                    ) {
+                        Icon(painterResource(Ic.call), null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Call")
+                    }
+                }
                 if (h.lat != null) {
                     Button(
                         onClick = onNavigate,
                         colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
                     ) {
                         Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
