@@ -16,6 +16,7 @@ A small Android app for riding in a group of 2–3 friends:
 - **An SOS that reaches everyone**: friends who aren't riding too, with Convoy closed, and your family by text. It opens a card
   with 112, where you are, and what a doctor would ask.
 - **Family can follow along** on a web page, without Convoy: just this ride, or every ride of the group.
+- **Your year in rides**, as a picture to share.
 - **Bike care**: reminds you of the chain, the service, insurance and PUC in time.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
@@ -354,6 +355,8 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - A ride carries on if Android restarts Convoy, or if you tap **Start ride** again within 30 minutes of it being
     closed. If the phone dies for good, the ride is kept up to there.
   - Riders count as one ride if they were out at the same time and came within 10 km of each other.
+- **Your year in rides**: at the top of **Past rides**. Your kilometres month by month, the longest ride, who rode most and where you
+  went, added up from the group's past rides. **Share** sends it as a picture, with your friends' names and kilometres on it.
 
 Keep phones charging on the bike if you can: GPS every 3 seconds plus a screen uses a lot of battery. The screen uses the
 most: with directions in your helmet you can turn it off, and everything carries on. ⚙️ → During a ride shows how much
@@ -416,7 +419,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); when the bike needs something (`CareTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); when the bike needs something (`CareTest`); adding up a year of rides (`YearInRidesTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Family's web page | `node tools/test-live-page.js` | What `hosting/live.html` says during, before and after a ride, for one rider and for a group |
 | Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
@@ -456,6 +459,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Trails.kt` | Ride trails: each rider's recent path, built from the positions this phone receives (pure logic, unit-tested) |
 | `RideSummary.kt`, `SummaryCard.kt` | What a ride comes to: adding it up from this phone's GPS (pure logic, unit-tested), and the shareable card |
 | `PastRides.kt`, `PastRidesScreen.kt` | Past rides: recording everyone's path as the ride goes, sending mine to the group, keeping a copy on the phone; the list and a ride's page |
+| `YearInRides.kt` | A year of rides added up (pure logic, unit-tested), and the picture of it |
 | `GroupRides.kt` | One rider's part in a ride, making rides out of everyone's parts, names, trails as short text (pure logic, unit-tested) |
 | `RideServer.kt` | Past rides in the Firebase database |
 | `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |

@@ -284,6 +284,8 @@ interface RideActions {
     fun renameRide(id: String, name: String)
     /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
+    /** The same for a whole year. */
+    fun shareYearImage(image: ImageBitmap)
     /** The fuel range and its warnings on or off. */
     fun setFuelOn(on: Boolean)
     /** My tank is good for [rangeKm]. With litres: the bike's mileage, and how big the tank is if this was a full one. */
@@ -366,7 +368,7 @@ interface RideActions {
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
-enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE, CARE }
+enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE, CARE, YEAR }
 
 sealed interface RideDialog {
     data class Pin(val place: Place) : RideDialog
@@ -780,6 +782,10 @@ fun RideScreen(code: String) {
             override fun rideTrails(id: String) = PastRides.trails(id) { riderColor(it, Ride.riders.value.keys.sorted()) }
             override fun renameRide(id: String, name: String) = PastRides.rename(id, name)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
+            override fun shareYearImage(image: ImageBitmap) {
+                shareImage(context, image, "Share your year")
+                Usage.count(Use.YEAR)
+            }
             override fun setCrashDetection(on: Boolean) = Ride.setCrashDetection(on)
             override fun setSavePower(on: Boolean) = Ride.setSavePower(on)
             override fun setSosTexts(on: Boolean) {
@@ -1361,7 +1367,10 @@ fun RideContent(
                 onCare = ::showCare,
             )
             RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
-            RidePage.PAST_RIDES -> PastRidesPage(state.pastRides, now, onOpen = { actions.openRide(it) }, onBack = { page = pastRidesFrom })
+            RidePage.PAST_RIDES -> PastRidesPage(
+                state.pastRides, now, onOpen = { actions.openRide(it) }, onYear = { page = RidePage.YEAR }, onBack = { page = pastRidesFrom },
+            )
+            RidePage.YEAR -> YearPage(state.pastRides.orEmpty(), now, onShare = actions::shareYearImage, onBack = { page = RidePage.PAST_RIDES })
             RidePage.MAP -> Unit
         }
 
@@ -1599,7 +1608,7 @@ private fun SwitchGroupDialog(current: String, next: String, riding: Boolean, on
 }
 
 /** A picture of a ride to the share sheet, through the app's file provider. */
-private fun shareImage(context: Context, image: ImageBitmap) {
+private fun shareImage(context: Context, image: ImageBitmap, title: String = "Share your ride") {
     bestEffort {
         val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "convoy-ride.png")
         file.outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -1607,7 +1616,7 @@ private fun shareImage(context: Context, image: ImageBitmap) {
         val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .apply { clipData = ClipData.newRawUri(null, uri) } // lets the share sheet show a preview
-        context.startActivity(Intent.createChooser(send, "Share your ride"))
+        context.startActivity(Intent.createChooser(send, title))
     }
 }
 

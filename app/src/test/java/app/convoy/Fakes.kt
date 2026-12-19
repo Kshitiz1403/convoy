@@ -60,6 +60,7 @@ internal open class NoActions : RideActions {
     override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))
     override fun renameRide(id: String, name: String) {}
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
+    override fun shareYearImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun setOdometer(on: Boolean) {}
     override fun setFuelOn(on: Boolean) {}
     override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {}
@@ -295,6 +296,24 @@ internal object Fake {
             past(49, 246.0, 9.2, "Mahabaleshwar", with = listOf("Meera"), halts = 6, bend = 1.7, uid = "ravi", name = "Ravi"),
             past(400, 61.3, 2.1, "Sinhagad Fort", with = listOf("Meera"), halts = 1, bend = 2.4),
         )
+    }
+
+    /** A year with a ride most fortnights, some alone and some with friends, up to [NOW] in early December. */
+    val yearOfRides: List<PastRide> by lazy {
+        val places = listOf("Lonavala", "Mahabaleshwar", "Lavasa", "Lonavala", "Sinhagad Fort", "Alibag", "Lonavala", "Tamhini Ghat", "Bhimashankar", "Panchgani")
+        val parts = (0 until 22).flatMap { i ->
+            val start = NOW - (4 + i * 15L) * 86_400_000L
+            val km = 40.0 + (i * 37 % 11) * 23
+            fun part(uid: String, name: String, share: Double): RidePart {
+                val route = (0..40).map { p ->
+                    val a = p / 40.0 * 5
+                    TrailPoint(18.5 + a * 0.05 * (1 + i % 3), 73.8 - a * 0.04 + 0.03 * kotlin.math.sin(a * (1.5 + i % 4)), start + p * 240_000L)
+                }
+                return RidePart(uid, name, RideSummary(start, start + (km / 35 * 3_600_000).toLong(), km * share * 1_000, (km / 45 * 3_600_000).toLong(), 1_800_000, 24.0, route, i % 4, emptyList()), places[i % places.size])
+            }
+            listOfNotNull(part("asha", "Asha", 1.0), if (i % 2 == 0) part("ravi", "Ravi", 1.02) else null, if (i % 3 == 0) part("meera", "Meera", 0.9) else null)
+        }
+        GroupRides.of(parts, "asha", "Asha")
     }
 
     /** A newer Convoy on GitHub, two versions on: what each added, newest first. */

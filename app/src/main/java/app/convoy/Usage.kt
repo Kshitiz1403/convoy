@@ -38,6 +38,8 @@ enum class Use(val key: String) {
     INTERCOM_HALT("intercomHalts"),
     /** Phoned a friend from Convoy. (Road calls are [CALL].) */
     PHONE("phoneCalls"),
+    /** Shared a year in rides as a picture. */
+    YEAR("yearShared"),
     /** Marked something as done for the bike. */
     CARE("bikeCare"),
     /** Said something with hold to talk. */
