@@ -599,11 +599,12 @@ object Ride {
      * destination is still the one we know, and whatever was added after it stays.
      */
     private fun clearFinished() {
-        if (!knowsRoute || rideActive.value) return
+        if (!knowsRoute || rideActive.value || clearing) return
         val g = groupRef() ?: return
         val dest = _dest.value ?: return
         val last = Route.finishedAt(dest, _regroup.value, _stops.value, _visits.value.orEmpty(), _riders.value.values, now()) ?: return
         Log.i(TAG, "the route is finished: asking the server to clear it")
+        clearing = true
         var same = false
         g.child(PlaceKind.DEST.key).runTransaction(object : Transaction.Handler {
             override fun doTransaction(data: MutableData): Transaction.Result {
@@ -615,6 +616,7 @@ object Ride {
             }
 
             override fun onComplete(error: DatabaseError?, committed: Boolean, data: DataSnapshot?) {
+                clearing = false
                 if (!committed || !same) Log.i(TAG, "the route stays: ${error?.message ?: "it has changed meanwhile"}")
                 if (!committed || !same || _groupCode.value != g.key) return
                 val stops = _stops.value.filter { it.ts <= last }.flatMap { listOf("stops/${it.id}", "visits/${it.id}") }
@@ -684,6 +686,8 @@ object Ride {
     /** What's on the route, and who's riding, has all been heard from the server: until then, nothing there could also mean not yet. */
     private val heard = mutableSetOf<String>()
     private val knowsRoute get() = heard.size == 5
+    /** The server has been asked to clear a finished route, and hasn't answered yet. */
+    private var clearing = false
 
     private fun heard(what: String) {
         if (!heard.add(what) || !knowsRoute) return
@@ -749,6 +753,7 @@ object Ride {
         _stops.value = emptyList()
         _visits.value = null
         heard.clear()
+        clearing = false
         _halts.value = emptyList()
         _calls.value = emptyList()
         _acks.value = emptyMap()
