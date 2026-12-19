@@ -173,7 +173,7 @@ private fun ColumnScope.PickName(other: Rider, typed: String, onPicked: (String)
             contentColor = if (ok) colors.onPrimaryContainer else colors.onSurfaceVariant,
         ) {
             Text(
-                if (ok) "Friends will hear: \"${Reason.FUEL.spoken(name)}\"" else "Add a letter, like \"${Names.clean(other.name)} K\", or use a nickname.",
+                if (ok) "Friends will hear: \"${Reason.FUEL.spoken(name)}\"" else "Add a letter or a surname, or use a nickname.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp).testTag("name_note"),
             )
         }
