@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -32,12 +34,13 @@ class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+    private fun shoot(name: String, dark: Boolean = false, then: () -> Unit = {}, content: @Composable () -> Unit) {
         // Drive the animation clock by hand: waiting for "idle" is flaky under Robolectric.
         // Two seconds is enough for every enter animation to finish.
         compose.mainClock.autoAdvance = false
         compose.setContent { ConvoyTheme(dark = dark) { Surface(Modifier.fillMaxSize()) { content() } } }
         compose.mainClock.advanceTimeBy(2_000)
+        then()
         captureScreenRoboImage("build/screenshots/$name.png")
     }
 
@@ -48,7 +51,8 @@ class ScreenshotTest {
         dialog: RideDialog? = null,
         page: RidePage = RidePage.MAP,
         settings: SettingsUiState = Fake.settings,
-    ) = shoot(name, dark) { RideContent(state, settings, NoActions(), FakeMap, dialog, page) }
+        then: () -> Unit = {},
+    ) = shoot(name, dark, then) { RideContent(state, settings, NoActions(), FakeMap, dialog, page) }
 
     @Test fun join() = shoot("01_join") { JoinContent("Asha", "", busy = false, error = null, {}, {}, {}, {}) }
     @Test fun joinDark() = shoot("01_join_dark", dark = true) { JoinContent("Asha", "K7QX2M", false, null, {}, {}, {}, {}) }
@@ -216,20 +220,31 @@ class ScreenshotTest {
     @Test fun odometerRide() = ride("25c_odometer_on_a_past_ride", withOdometer(24_318, 24_361))
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun odometerRideSmall() = ride("25d_odometer_past_ride_small_phone", withOdometer(24_318, 24_361))
+    private val fuelSettings = Fake.settings.copy(fuel = true)
     private val withFuel = Fake.onTheWay.copy(
         fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
         riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to Fake.riders.getValue("meera").copy(fuelKm = 85)),
     )
-    @Test fun fuelPanel() = ride("26_fuel_panel", withFuel.copy(fuelLeftKm = 182.0))
-    @Test fun fuelPanelLowDark() = ride("26_fuel_panel_low_dark", withFuel, dark = true)
+    @Test fun fuelPanel() = ride("26_fuel_panel", withFuel.copy(fuelLeftKm = 182.0), settings = fuelSettings)
+    @Test fun fuelPanelLowDark() = ride("26_fuel_panel_low_dark", withFuel, dark = true, settings = fuelSettings)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    @Test fun fuelPanelSmall() = ride("26_fuel_panel_small_phone", withFuel.copy(fuelLeftKm = 182.0, connected = false))
-    @Test fun fuelCard() = ride("26b_fuel_card", withFuel, dialog = RideDialog.Fuel)
-    @Test fun fuelCardDark() = ride("26b_fuel_card_dark", withFuel, dialog = RideDialog.Fuel, dark = true)
-    @Test fun fuelCardFirst() = ride("26c_fuel_first_time", Fake.notRiding, dialog = RideDialog.Fuel)
-    @Test fun fuelCardRange() = ride("26d_fuel_by_range", withFuel.copy(fuelByRange = true, fuelLeftKm = 182.0), dialog = RideDialog.Fuel)
+    @Test fun fuelPanelSmall() = ride("26_fuel_panel_small_phone", withFuel.copy(fuelLeftKm = 182.0, connected = false), settings = fuelSettings)
+    @Test fun fuelCard() = ride("26b_fuel_card", withFuel, dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelCardDark() = ride("26b_fuel_card_dark", withFuel, dialog = RideDialog.Fuel, dark = true, settings = fuelSettings)
+    @Test fun fuelCardFirst() = ride("26c_fuel_first_time", Fake.notRiding, dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelCardRange() = ride("26d_fuel_by_range", withFuel.copy(fuelByRange = true, fuelLeftKm = 182.0), dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelCardEnough() = ride("26f_fuel_enough", withFuel.copy(fuelLeftKm = 182.0), dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelCardUsedUp() = ride("26g_fuel_used_up", withFuel.copy(fuelLeftKm = null), dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelCardAlone() = ride("26h_fuel_before_a_ride", Fake.notRiding.copy(fuelLeftKm = 182.0, kmPerLitre = 35.0, tankLitres = 13.0), dialog = RideDialog.Fuel, settings = fuelSettings)
+    @Test fun fuelAdded() = ride("26i_fuel_added", withFuel, dialog = RideDialog.Fuel, settings = fuelSettings) {
+        compose.onNodeWithTag("fuel_added").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("fuel_litres").performTextReplacement("5")
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+    @Test fun fuelPanelOff() = ride("26j_fuel_off", Fake.onTheWay)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    @Test fun fuelCardSmall() = ride("26e_fuel_card_small_phone", withFuel, dialog = RideDialog.Fuel)
+    @Test fun fuelCardSmall() = ride("26e_fuel_card_small_phone", withFuel, dialog = RideDialog.Fuel, settings = fuelSettings)
     @Config(qualifiers = "w411dp-h2300dp-xxhdpi")
     @Test fun batterySetting() = ride("27_settings_battery", page = RidePage.SETTINGS, settings = Fake.settings.copy(batteryOk = true))
     @Config(qualifiers = "w411dp-h2300dp-xxhdpi")

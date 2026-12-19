@@ -201,7 +201,7 @@ data class SettingsUiState(
     /** Ask for the odometer at the start and end of each ride. */
     val odometer: Boolean = false,
     /** Show how far my tank still goes, and warn when anyone's gets low. */
-    val fuel: Boolean = true,
+    val fuel: Boolean = false,
     /** Less GPS and sharing when it makes no difference (beta). */
     val savePower: Boolean = false,
     /** What the latest ride used: "12% in 1 h 40 min"; null if not known. */
@@ -1495,7 +1495,8 @@ fun RideContent(
                     FuelCard(
                         left = state.fuelLeftKm,
                         reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.label.orEmpty()),
-                        friends = FuelText.friends(state.riders.values, state.myId, now),
+                        me = Face(state.riders[myId]?.name ?: state.myName, parse(riderColor(myId, ids))),
+                        friends = FuelText.friends(state.riders.values, myId, now).map { (r, km) -> FuelLine(r.uid, r.name, parse(riderColor(r.uid, ids)), km) },
                         byRange = state.fuelByRange, kmPerLitre = state.kmPerLitre, tankLitres = state.tankLitres,
                         onSave = { range, perLitre, tank -> dialog = null; actions.setFuel(range, perLitre, tank) },
                         onFindPump = actions::findPetrolPump,

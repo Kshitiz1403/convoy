@@ -186,7 +186,7 @@ object Ride {
     private val _fuel = MutableStateFlow<Fuel?>(null)
     val fuel: StateFlow<Fuel?> = _fuel.asStateFlow()
 
-    private val _fuelOn = MutableStateFlow(true)
+    private val _fuelOn = MutableStateFlow(false)
     val fuelOn: StateFlow<Boolean> = _fuelOn.asStateFlow()
 
     /** From a fuel notification: show the fuel card, until the ride screen has. */
