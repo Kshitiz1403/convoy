@@ -276,8 +276,8 @@ object StopText {
 
     /** "Next stop: Tiger Point" */
     fun next(p: RoutePlace): String = when (p.kind) {
-        PlaceKind.STOP -> "Next stop: ${p.label}"
-        else -> "Next: ${p.label}"
+        PlaceKind.STOP -> "Next stop: ${p.shortLabel}"
+        else -> "Next: ${p.shortLabel}"
     }
 
     fun names(names: List<String>): String =
@@ -293,7 +293,7 @@ data class NextPrompt(val title: String, val text: String, val go: RoutePlace) {
             val next = route.ahead(myId).firstOrNull() ?: return null
             val at = route.at(myId) ?: return NextPrompt(StopText.next(next), "Tap Go for directions.", next)
             val company = if (connected) StopText.company(at, riders, myId, now)?.replaceFirstChar { it.uppercase() } else null
-            return NextPrompt("You're at ${at.label}", listOfNotNull(company, StopText.next(next)).joinToString(" · "), next)
+            return NextPrompt("You're at ${at.shortLabel}", listOfNotNull(company, StopText.next(next)).joinToString(". "), next)
         }
     }
 }

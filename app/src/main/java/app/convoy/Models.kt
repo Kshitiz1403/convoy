@@ -65,12 +65,12 @@ data class Halt(
     fun mine(): String = if (crash) "Crash detected: SOS sent" else reason.mine()
 }
 
-enum class Reason(val label: String, val emoji: String) {
-    HALT("Halt", "🛑"),
-    FUEL("Fuel", "⛽"),
-    BREAK("Break", "☕"),
-    ISSUE("Issue", "🔧"),
-    SOS("SOS", "🆘");
+enum class Reason(val label: String) {
+    HALT("Halt"),
+    FUEL("Fuel"),
+    BREAK("Break"),
+    ISSUE("Issue"),
+    SOS("SOS");
 
     fun spoken(name: String): String = when (this) {
         HALT -> "Halt! $name is calling a halt."

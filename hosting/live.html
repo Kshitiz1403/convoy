@@ -9,70 +9,85 @@
 <title>A Convoy ride</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css"
       integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/convoy.css">
 <style>
-  :root { color-scheme: light dark; --orange: #D84315; --red: #C62828; --go: #1E7D32; --bg: #FAF8FF; --fg: #1B1B21; --muted: #5D5E67; --card: #FFFFFF; --line: #E3E1EC; --chip: #ECEDF6; }
-  @media (prefers-color-scheme: dark) {
-    :root { --go: #66BB6A; --bg: #121318; --fg: #E4E1E9; --muted: #A9AAB4; --card: #1E1F25; --line: #34353C; --chip: #2B2D35; }
+  /* With a map: it fills what the words leave, and fades into them. Without one, it's a page of words like the others. */
+  .live { max-width: none; padding: 0; position: relative; }
+  .map { position: relative; z-index: 1; flex: 1 0 20rem; overflow: hidden; background: var(--land); }
+  .live:has(#notices > *) .map { flex-basis: 24rem; } /* a notice never covers the map's credit, also with large text */
+  #map { position: absolute; inset: 0; font: inherit; }
+  .map::after { content: ""; position: absolute; inset: auto 0 0; height: 5.5rem; background: linear-gradient(transparent, var(--land)); pointer-events: none; }
+  .words .map { display: none; }
+  .words #alarm { margin-bottom: 2rem; }
+  .words .news { flex: 1; display: flex; flex-direction: column; }
+  .live .news { position: relative; padding: .5rem var(--side) calc(2rem + env(safe-area-inset-bottom)); }
+  .live .news footer { padding-top: 1.25rem; }
+  .live #alarm { padding: 2.5rem var(--side) 0; position: relative; z-index: 2; }
+  .sos .live .map::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 4rem; background: linear-gradient(var(--land), transparent); pointer-events: none; }
+
+  .notices { display: grid; gap: .5rem; max-width: 26rem; }
+  .notices:has(*) { margin-bottom: 1.5rem; }
+  .notice { border-radius: 1.375rem; background: var(--button); padding: .875rem 1.125rem; }
+  .notice b { display: block; font-weight: 550; letter-spacing: -.02em; }
+  .notice p { margin: 0; }
+
+  .who { list-style: none; padding: 0; margin-top: .75rem; }
+  .who button { width: 100%; min-height: 4.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .75rem; padding: .375rem 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .who button > span { flex: 1 1 9rem; min-width: 0; color: var(--grey); }
+  .who b { display: block; color: var(--ink); font-size: 1.25rem; line-height: 1.625rem; font-weight: 550; letter-spacing: -.025em; overflow-wrap: anywhere; }
+  .who em { font-style: normal; font-size: 1.75rem; line-height: 2rem; letter-spacing: -.04em; white-space: nowrap; }
+  .who:has([aria-pressed="true"]) [aria-pressed="false"] :is(b, em) { color: var(--grey); }
+
+  .credit { position: absolute; z-index: 1; right: var(--side); bottom: .25rem; max-width: calc(100% - 2 * var(--side)); margin: 0; font-size: min(.8125rem, 16px); line-height: 1.4; /* small enough to leave the map, also with large text */ background: color-mix(in srgb, var(--land) 80%, transparent); border-radius: .375rem; padding: 0 .25rem; }
+  .credit a { color: inherit; }
+  #centre { position: absolute; z-index: 2; right: 1rem; top: 1rem; min-height: 3rem; padding: 0 1.125rem; border: 0; border-radius: 1.375rem; background: var(--button); color: var(--ink); font: 550 1.0625rem/1.4375rem Geist, system-ui, sans-serif; letter-spacing: -.02em; cursor: pointer; }
+
+  /* on the map */
+  .pin { width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--ink); color: var(--land); font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--land); z-index: 1; }
+  .pin.on { width: 3.75rem; height: 3.75rem; font-size: 1.625rem; box-shadow: 0 0 0 .875rem color-mix(in srgb, var(--ink) 10%, transparent); }
+  .sos .pin.on { box-shadow: 0 0 0 1.125rem rgb(255 255 255 / .2); }
+  .pin.old { background: var(--grey); }
+  .to { width: 1rem; height: 1rem; border-radius: 50%; background: var(--land); box-shadow: inset 0 0 0 4px var(--ink), 0 0 0 3px var(--land); }
+  .to span { position: absolute; left: 1.5rem; top: -.2rem; font-weight: 600; white-space: nowrap; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 3px var(--land), 0 0 3px var(--land), 0 0 6px var(--land), 0 0 6px var(--land); }
+
+  @media (max-width: 59.99rem) {
+    .live .notices { position: absolute; z-index: 2; inset: 1rem 1rem auto; margin: 0; }
   }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  #map { flex: 1; min-height: 12rem; position: relative; }
-  .nomap #map { display: none; }
-  .card { background: var(--card); border-radius: 1.75rem 1.75rem 0 0; box-shadow: 0 -4px 24px rgb(0 0 0 / .14); z-index: 1; margin-top: -1.5rem;
-          padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom)); }
-  .nomap .card { margin: auto; border-radius: 1.75rem; width: min(26rem, 100% - 2rem); box-shadow: none; border: 1px solid var(--line); }
-  .head { display: flex; align-items: center; gap: .9rem; }
-  .badge { flex: none; width: 3rem; height: 3rem; border-radius: 50%; background: var(--orange); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 1.25rem; }
-  .badge svg { width: 1.75rem; height: 1.75rem; }
-  h1 { font-size: 1.35rem; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
-  p { margin: 0; }
-  #sub { color: var(--muted); }
-  ul { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .5rem; }
-  li { background: var(--chip); border-radius: 1rem; padding: .7rem .9rem; overflow-wrap: anywhere; }
-  li.warn { background: transparent; border: 1px solid var(--line); color: var(--muted); }
-  #sos { background: var(--red); color: #fff; border-radius: 1rem; padding: .9rem 1rem; margin-bottom: 1rem; }
-  #sos strong { display: block; font-size: 1.1rem; }
-  .buttons { display: flex; gap: .6rem; margin-top: 1rem; }
-  .button { flex: 1; text-align: center; text-decoration: none; font: inherit; font-weight: 600; border-radius: 1rem; padding: .85rem 1rem; border: 1px solid var(--line);
-            color: var(--fg); background: var(--card); cursor: pointer; }
-  .button.call { background: #fff; color: var(--red); border: 0; display: block; margin-top: .8rem; }
-  footer { margin-top: 1rem; font-size: .8rem; color: var(--muted); }
-  footer a { color: inherit; }
-  .hidden { display: none !important; }
-  .me { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--orange); border: 3px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .35); color: #fff; display: grid; place-items: center; font-weight: 700; }
-  .me.old { opacity: .55; }
-  li.rider { padding: 0; }
-  li.rider button { width: 100%; display: flex; align-items: center; gap: .8rem; padding: .6rem .9rem; border: 2px solid transparent; border-radius: 1rem; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  li.rider button[aria-pressed="true"] { border-color: var(--orange); }
-  li.rider i { flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 700; }
-  li.rider b { display: block; line-height: 1.3; }
-  li.rider span { display: block; color: var(--muted); font-size: .9rem; }
-  .flag { width: 2.1rem; height: 2.1rem; border-radius: 50%; background: #2B2D31; border: 2px solid #fff; display: grid; place-items: center; }
-  .flag svg { width: 1.2rem; height: 1.2rem; }
-  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: 1.5rem; } /* clear of the card */
-  @media (min-width: 48rem) {
-    .card { position: absolute; left: 1.5rem; bottom: 2.5rem; width: 24rem; border-radius: 1.75rem; margin: 0; }
-    .nomap .card { position: static; }
-    .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: 0; }
+  @media (min-width: 60rem) {
+    .live { display: block; }
+    .live .map { position: absolute; inset: 0; }
+    .live .map::after { inset: 0 auto 0 0; width: 38rem; height: auto; background: linear-gradient(90deg, var(--land) 27rem, transparent); }
+    .sos .live .map::before { content: none; }
+    .live :is(#alarm, .news, .notices) { position: absolute; z-index: 2; left: 3rem; width: 24rem; padding: 0; margin: 0; }
+    .live :is(#alarm, .notices) { top: 3rem; }
+    .sos .live .notices { top: 14rem; }
+    .live .news { bottom: 2.5rem; max-height: calc(100% - 5rem); overflow: auto; padding: 3px; margin: -3px; }
+    .credit { bottom: 1rem; right: 1rem; }
   }
 </style>
 </head>
-<body class="nomap">
-<div id="map" aria-label="Map"></div>
-<main class="card" aria-live="polite">
-  <div id="sos" class="hidden"><strong id="sosText"></strong><span>Their friends have been alerted.</span>
-    <a class="button call" href="tel:112">Call 112</a></div>
-  <div class="head">
-    <div class="badge" id="badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#fff" d="M12,2L4.5,20.29L5.21,21L12,18L18.79,21L19.5,20.29Z"/></svg></div>
-    <div><h1 id="title">Looking for the ride…</h1><p id="sub"></p></div>
+<body>
+<main id="page" class="words">
+  <section id="alarm" class="hidden"><h1 id="alarmTitle"></h1><p id="alarmText"></p></section>
+  <div id="notices" class="notices" role="status"></div>
+  <div class="map">
+    <div id="map" aria-label="Map"></div>
+    <button id="centre" class="hidden" type="button">Recentre</button>
+    <p class="credit"><a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
   </div>
-  <ul id="facts"></ul>
-  <div class="buttons hidden" id="buttons">
-    <button class="button hidden" id="centre" type="button">Centre</button>
-    <a class="button" id="maps" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
-  </div>
-  <footer>Shared with you from <a href="/">Convoy</a>. Only people with this link can see it<span id="until">, until the ride ends</span>.</footer>
+  <section class="news" aria-live="polite">
+    <div id="big" class="big hidden"><span id="number"></span><small id="unit"></small></div>
+    <h1 id="title">Looking for the ride…</h1>
+    <div id="lines"></div>
+    <div id="callNow" class="act hidden"><a class="bar call" href="tel:112">Call 112</a></div>
+    <ul id="who" class="who"></ul>
+    <div id="buttons" class="act hidden">
+      <a id="maps" class="bar main hidden" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+    </div>
+    <footer>Shared with you from <a href="/">Convoy</a>. Only people with this link can see it<span id="until">, until the ride ends</span>.</footer>
+  </section>
 </main>
 <script>
 "use strict";
@@ -99,17 +114,24 @@ let data;              // what the database has; undefined until it has answered
 let problem = null;    // "broken", "gone" or "offline", when there's nothing to show
 let ahead = 0;         // this device's clock, compared with the server's
 let chosen = null;     // the rider the map follows, in a group
-let map = null, flag = null, following = true, framed = false;
+let map = null, flag = null, following = true, framed = false, drawnFor = "";
 const pins = new Map(), paths = new Map();
 try { chosen = group ? localStorage.getItem("rider") : null; } catch { /* not allowed here: nothing is remembered */ }
 
 // --- words ---
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** "12:36" and "PM", or "17:36" and nothing, as this device writes the time. */
+const parts = (ms) => { const [, time, half] = /^([\d:.]+)\s*(.*)$/.exec(clock(ms)) || [null, clock(ms), ""]; return [time, half]; };
 const day = (ms, now) => (new Date(ms).toDateString() === new Date(now).toDateString() ? "" : ` on ${new Date(ms).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}`);
 const span = (ms) => {
   const m = Math.round(ms / MIN);
   return m < 60 ? `${Math.max(m, 1)} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+};
+/** The same as one number: "12" "min", "1:05" "h". */
+const spanBig = (ms) => {
+  const m = Math.max(Math.round(ms / MIN), 1);
+  return m < 60 ? [`${m}`, "min"] : [`${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`, "h"];
 };
 const metres = (a, b) => {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -119,39 +141,76 @@ const metres = (a, b) => {
 const distance = (m) => (m < 950 ? `${Math.round(m / 50) * 50} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 const names = (all) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`);
 const located = (r) => typeof r.lat === "number" && typeof r.lng === "number";
+/** "Karla Caves" for "Karla Caves, Ekvira Devi Road, Karla, Lonavala", as in the app. */
+const short = (label) => {
+  const all = String(label).split(", ");
+  for (let n = all.length; n > 0; n--) { const some = all.slice(0, n).join(", "); if (some.length <= 26) return some; }
+  return all[0];
+};
 
 /** How a rider is doing at [now] (server time). Only text comes out of here: it's never put in the page as HTML. */
 function doing(r, now) {
   const at = Number(r.at) || 0, age = now - at;
   const still = r.stillSince ? at - r.stillSince : 0; // as of the last news
-  const speed = Math.round((r.speed || 0) * 3.6);
-  const seen = age < 20000 ? "just now" : age < MIN ? "less than a minute ago" : `${span(age)} ago`;
-  const now_ = still >= STOPPED ? `For ${span(still + Math.min(age, STALE))}` : speed >= 5 ? `${speed} km/h` : "Standing still";
-  const facts = [];
-  if (r.dest && r.dest.label) {
-    const left = metres(r, r.dest);
-    const eta = r.eta > now && r.eta < now + 24 * 60 * MIN ? `, there around ${clock(r.eta)}` : "";
-    facts.push({ text: left < 200 ? `At ${r.dest.label}` : `On the way to ${r.dest.label}: ${distance(left)} to go in a straight line${eta}` });
-  }
-  if (age > STALE) facts.push({ warn: true, text: `No news for ${span(age)}. That's usually just a stretch without network. It carries on by itself.` });
-  if (typeof r.battery === "number" && r.battery <= 15) facts.push({ warn: true, text: `Their phone is at ${r.battery}%, so this may stop before the ride does.` });
-  return { stopped: still >= STOPPED, stale: age > STALE, sub: `${age > STALE ? "Last seen" : now_ + " · updated"} ${seen}`, facts };
+  const stopped = still >= STOPPED, stale = age > STALE, speed = Math.round((r.speed || 0) * 3.6);
+  const ago = age < 20000 ? "just now" : age < MIN ? "less than a minute ago" : `${span(age)} ago`;
+  return {
+    stopped, stale, speed, for: still + Math.min(age, STALE),
+    seen: stale ? `Last seen ${ago}` : `Updated ${ago}`,
+    pace: speed >= 5 ? `${speed} km/h` : "Standing still",
+  };
 }
 
-/** One rider. */
+/** Where they're going, and how far that still is. Null without a destination. */
+function going(r, now) {
+  if (!r.dest || !r.dest.label) return null;
+  const left = metres(r, r.dest);
+  return { to: short(r.dest.label), there: left < 200, left: distance(left), eta: r.eta > now && r.eta < now + 24 * 60 * MIN ? r.eta : null };
+}
+
+/**
+ * One rider. [big]: the one large thing, with its unit; [title]: under it, or the heading if there's nothing large;
+ * [lines]: the rest; [notices]: something to know about the page itself.
+ */
 function words(r, now) {
   const name = r.name || "Your rider";
-  if (r.ended) return { title: `${name}'s ride is over`, sub: `It ended at ${clock(r.ended)}${day(r.ended, now)}.`, facts: [] };
-  if (!located(r)) return { title: `${name} hasn't set off yet`, sub: "You can leave this page open: it starts when the ride does.", facts: [] };
-  const d = doing(r, now);
-  return { title: `${name} ${d.stopped ? "has stopped" : "is riding"}`, sub: d.sub, facts: d.facts };
+  if (r.ended) return { title: `${name}'s ride is over`, lines: [`It ended at ${clock(r.ended)}${day(r.ended, now)}.`] };
+  if (!located(r)) return { title: `${name} hasn't set off yet`, lines: ["You can leave this page open: it starts when the ride does."] };
+  const d = doing(r, now), g = going(r, now), lines = [];
+  // How fast they were going is old news if there hasn't been any for a while.
+  const pace = d.stale ? `${d.seen}.` : `${d.pace}, ${d.seen.toLowerCase()}.`;
+  let w;
+  if (d.stopped) {
+    w = { big: spanBig(d.for), title: `${name} has stopped` };
+    if (g) lines.push(g.there ? `At ${g.to}.` : `On the way to ${g.to}, ${g.left} to go in a straight line${g.eta ? `, there around ${clock(g.eta)}` : ""}.`);
+    lines.push(`${d.seen}.`);
+  } else if (g && g.there) {
+    w = { title: `${name} is at ${g.to}` };
+    lines.push(pace);
+  } else if (g && g.eta) {
+    w = { big: parts(g.eta), clock: true, title: `is around when ${name} reaches ${g.to}` };
+    lines.push(`${g.left} to go in a straight line.`, pace);
+  } else if (g) {
+    w = { big: g.left.split(" "), title: `${name} is on the way to ${g.to}` };
+    lines.push("In a straight line.", pace);
+  } else if (d.speed >= 5 && !d.stale) {
+    w = { big: [`${d.speed}`, "km/h"], title: `${name} is riding` };
+    lines.push(`${d.seen}.`);
+  } else {
+    w = { title: `${name} is ${d.stale ? "riding" : "standing still"}` };
+    lines.push(`${d.seen}.`);
+  }
+  const notices = [];
+  if (d.stale) notices.push([`No news for ${span(now - r.at)}`, "That's usually just a stretch without network. It carries on by itself."]);
+  if (typeof r.battery === "number" && r.battery <= 15) notices.push([`${name}'s phone is at ${r.battery}%`, "This may stop before the ride does."]);
+  return { ...w, lines, notices };
 }
 
 /** Who's out riding now, by name. */
 const out = (riders, now) => Object.entries(riders || {}).map(([id, r]) => ({ ...r, id }))
   .filter((r) => located(r) && !r.ended && now - r.at < LOST).sort((a, b) => String(a.name).localeCompare(String(b.name)) || (a.id < b.id ? -1 : 1));
 
-/** The whole group. */
+/** The whole group. [who]: a line for everyone. */
 function groupWords(riders, now) {
   const riding = out(riders, now);
   if (riding.length === 1) return words(riding[0], now);
@@ -159,16 +218,22 @@ function groupWords(riders, now) {
     const last = Math.max(0, ...Object.values(riders || {}).map((r) => Number(r.ended) || 0));
     return {
       title: "Nobody is riding right now",
-      sub: `${last ? `The last ride ended at ${clock(last)}${day(last, now)}. ` : ""}Keep this link: it shows them whenever they ride.`, facts: [],
+      lines: [`${last ? `The last ride ended at ${clock(last)}${day(last, now)}. ` : ""}Keep this link: it shows them whenever they ride.`],
     };
   }
-  const to = riding.map((r) => r.dest && r.dest.label).filter(Boolean);
+  const to = riding.map((r) => r.dest && r.dest.label).filter(Boolean).map(short);
+  const followed = riding.find((r) => r.id === chosen);
   return {
-    title: `${names(riding.map((r) => r.name || "Someone"))} are riding`,
-    sub: to.length && new Set(to).size === 1 ? `On the way to ${to[0]}` : "Tap a name to follow them on the map",
-    facts: riding.map((r) => {
-      const d = doing(r, now);
-      return { rider: r, text: `${d.stopped && !d.stale ? "Stopped. " : ""}${d.sub}` };
+    big: [`${riding.length}`, "riding"],
+    title: to.length === riding.length && new Set(to).size === 1 ? `On the way to ${to[0]}` : names(riding.map((r) => r.name || "Someone")),
+    lines: [followed ? `Following ${followed.name || "them"}. Tap again to see everyone.` : "Tap a name to follow them on the map."],
+    who: riding.map((r) => {
+      const d = doing(r, now), moving = d.speed >= 5;
+      return {
+        id: r.id, name: r.name || "Someone",
+        about: d.stale ? d.seen : d.stopped ? `Stopped, ${d.seen.toLowerCase()}` : moving ? d.seen : `Standing still, ${d.seen.toLowerCase()}`,
+        value: d.stale ? "" : d.stopped ? span(d.for) : moving ? `${d.speed} km/h` : "",
+      };
     }),
   };
 }
@@ -181,29 +246,22 @@ const PROBLEMS = {
 
 // --- page ---
 
-const COLORS = ["#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#3949AB"];
-const color = (id) => (group ? COLORS[Object.keys(data.riders || {}).sort().indexOf(id) % COLORS.length] : "#D84315");
 const initial = (r) => String(r.name || "?").trim().slice(0, 1).toUpperCase();
 
-function item(f) {
-  const li = document.createElement("li");
-  if (!f.rider) {
-    li.textContent = f.text;
-    if (f.warn) li.className = "warn";
-    return li;
-  }
-  li.className = "rider";
-  const button = document.createElement("button"), dot = document.createElement("i"), about = document.createElement("div");
-  const name = document.createElement("b"), line = document.createElement("span");
+function element(tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  return el;
+}
+
+/** Someone in the group, to tap. */
+function row(p) {
+  const li = document.createElement("li"), button = document.createElement("button"), about = document.createElement("span");
   button.type = "button";
-  button.setAttribute("aria-pressed", String(f.rider.id === chosen));
-  dot.textContent = initial(f.rider);
-  dot.style.background = color(f.rider.id);
-  name.textContent = f.rider.name || "Someone";
-  line.textContent = f.text;
-  about.append(name, line);
-  button.append(dot, about);
-  button.onclick = () => follow(f.rider.id === chosen ? null : f.rider.id);
+  button.setAttribute("aria-pressed", String(p.id === chosen));
+  about.append(element("b", p.name), element("span", p.about));
+  button.append(about, element("em", p.value));
+  button.onclick = () => follow(p.id === chosen ? null : p.id);
   li.append(button);
   return li;
 }
@@ -211,80 +269,141 @@ function item(f) {
 function show() {
   if (data === undefined && !problem) return;
   const now = Date.now() - ahead;
-  const w = problem ? { title: PROBLEMS[problem][0], sub: PROBLEMS[problem][1], facts: [] } : group ? groupWords(data.riders, now) : words(data, now);
+  const w = problem ? { title: PROBLEMS[problem][0], lines: [PROBLEMS[problem][1]] } : group ? groupWords(data.riders, now) : words(data, now);
   const riding = problem ? [] : group ? out(data.riders, now) : located(data) && !data.ended ? [{ ...data, id: "me" }] : [];
-  $("title").textContent = w.title;
-  $("sub").textContent = w.sub;
-  $("facts").replaceChildren(...w.facts.map(item));
+  const sos = riding.filter((r) => r.sos);
+
+  // An SOS comes before everything else on the page, and all of it turns red.
+  document.body.classList.toggle("sos", sos.length > 0);
+  $("alarm").classList.toggle("hidden", !sos.length);
+  if (sos.length) {
+    $("alarmTitle").textContent = `${names(sos.map((r) => r.name || "Someone"))} sent an SOS`;
+    $("alarmText").textContent = `${sos.length === 1 ? `At ${clock(sos[0].sos)}` : sos.map((r) => `${r.name} at ${clock(r.sos)}`).join(", ")}. Their friends have been alerted.`;
+  }
+  const big = Boolean(w.big) && !sos.length;
+  $("big").classList.toggle("hidden", !big);
+  $("big").classList.toggle("clock", Boolean(w.clock));
+  if (big) { $("number").textContent = w.big[0]; $("unit").textContent = w.big[1]; }
+  // During an SOS the heading is the SOS, so how they're doing is one line.
+  const one = riding.length === 1 ? riding[0] : riding.find((r) => r.id === chosen) || sos[0];
+  const d = sos.length && one ? doing(one, now) : null;
+  $("title").textContent = d ? (d.stopped ? `Stopped for ${span(d.for)}` : d.stale ? d.seen : d.pace) : w.title;
+  $("title").classList.toggle("name", big || sos.length > 0);
+  $("lines").replaceChildren(...(d ? (d.stale && !d.stopped ? [] : [`${d.seen}.`]) : w.lines).map((l) => element("p", l)));
+  $("who").replaceChildren(...(w.who || []).map(row));
+  $("notices").replaceChildren(...(w.notices || []).map(([title, text]) => {
+    const el = document.createElement("div");
+    el.className = "notice";
+    el.append(element("b", title), element("p", text));
+    return el;
+  }));
   if (group) $("until").textContent = ", until the group stops it";
   document.title = problem ? "A Convoy ride" : group ? "Convoy rides" : `${data.name || "A"}'s ride`;
-  if (!group && data && data.name) $("badge").textContent = initial(data);
 
-  const sos = riding.filter((r) => r.sos);
-  $("sos").classList.toggle("hidden", !sos.length);
-  if (sos.length) $("sosText").textContent = sos.map((r) => `${r.name} sent an SOS at ${clock(r.sos)}`).join(". ");
-  const one = riding.length === 1 ? riding[0] : riding.find((r) => r.id === chosen);
+  $("callNow").classList.toggle("hidden", !sos.length);
   $("maps").classList.toggle("hidden", !one);
+  $("maps").classList.toggle("main", !sos.length);
   if (one) $("maps").href = `https://www.google.com/maps/search/?api=1&query=${one.lat},${one.lng}`;
-  $("centre").classList.toggle("hidden", following || !riding.length);
-  $("buttons").classList.toggle("hidden", !one && (following || !riding.length));
+  $("buttons").classList.toggle("hidden", !one);
+  $("centre").classList.toggle("hidden", following);
 
-  const drawn = Boolean(riding.length && window.maplibregl);
-  const was = document.body.classList.contains("nomap");
-  document.body.classList.toggle("nomap", !drawn);
-  if (drawn) draw(riding, now, was);
+  const drawn = Boolean(riding.length && window.maplibregl), was = $("page").classList.contains("words");
+  $("page").classList.toggle("words", !drawn);
+  $("page").classList.toggle("live", drawn);
+  if (drawn) draw(riding, now, was, sos);
 }
 
-function pin(className, svg) {
-  const el = document.createElement("div");
-  el.className = className;
-  if (svg) el.innerHTML = svg; // ours, not the database's
-  return el;
+// --- the map, drawn like the app's ---
+
+const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+
+/** The app's own style for OpenFreeMap's tiles: land, water, roads and names, and nothing else (LibreRideMap.kt). */
+function style(night, red) {
+  const pick = (a, b, c, d) => (red ? (night ? d : c) : night ? b : a);
+  const land = pick("#FFFFFF", "#000000", "#D3221A", "#A01710"), label = pick("#767676", "#8F8F8F", "#FFFFFF", "#FFFFFF");
+  const road = (id, classes, color, width, from) => ({
+    id, type: "line", source: "osm", "source-layer": "transportation", minzoom: from, filter: ["in", "class", ...classes],
+    layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], ...width] },
+  });
+  const place = (id, classes, size, from) => ({
+    id, type: "symbol", source: "osm", "source-layer": "place", minzoom: from, filter: ["in", "class", ...classes],
+    layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": size, "text-max-width": 8 },
+    paint: { "text-color": label, "text-halo-color": land, "text-halo-width": 1.5 },
+  });
+  return {
+    version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: { osm: { type: "vector", url: "https://tiles.openfreemap.org/planet" } },
+    layers: [
+      { id: "land", type: "background", paint: { "background-color": land } },
+      { id: "water", type: "fill", source: "osm", "source-layer": "water", paint: { "fill-color": pick("#F1F1F2", "#141415", "#C91D16", "#96130D") } },
+      road("lanes", ["minor", "service", "track", "tertiary"], pick("#E4E4E4", "#242424", "#DE4A43", "#AE352F"), [12, 0.6, 16, 2.4], 12),
+      road("main", ["primary", "secondary"], pick("#C4C4C4", "#3C3C3C", "#E8807B", "#C87570"), [8, 0.8, 12, 1.6, 16, 4], 8),
+      road("highways", ["motorway", "trunk"], pick("#ABABAB", "#545454", "#F0A5A1", "#DB9D99"), [5, 0.8, 12, 2.6, 16, 6], 5),
+      place("suburbs", ["suburb", "village", "hamlet"], 12, 12), place("towns", ["city", "town"], 14, 6),
+    ],
+  };
 }
 
-function draw(riding, now, resized) {
+/** What's in front of the map: the words on a wide screen, the notice on a narrow one. */
+function padding() {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  if (matchMedia("(min-width: 60rem)").matches) return { left: 30 * rem, top: 0, right: 0, bottom: 0 };
+  const notices = $("notices").offsetHeight;
+  return { left: 0, right: 0, top: notices ? notices + 2 * rem : 4.375 * rem, bottom: 5.5 * rem };
+}
+
+function draw(riding, now, resized, sos) {
+  const looks = `${dark()} ${sos.length > 0}`;
   if (!map) {
-    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-    map = new maplibregl.Map({
-      container: "map", style: `https://tiles.openfreemap.org/styles/${dark ? "dark" : "liberty"}`, center: [riding[0].lng, riding[0].lat], zoom: 13, attributionControl: { compact: true },
-    });
+    map = new maplibregl.Map({ container: "map", style: style(dark(), sos.length > 0), center: [riding[0].lng, riding[0].lat], zoom: 13, attributionControl: false, dragRotate: false, pitchWithRotate: false });
+    map.touchZoomRotate.disableRotation();
     map.on("dragstart", () => { following = false; show(); });
-    map.on("load", lines);
-  } else if (resized) map.resize();
+    map.on("style.load", lines);
+  } else if (looks !== drawnFor) map.setStyle(style(dark(), sos.length > 0), { diff: false });
+  if (resized) map.resize();
+  drawnFor = looks;
   for (const [id, p] of pins) if (!riding.some((r) => r.id === id)) { p.remove(); pins.delete(id); paths.delete(id); }
   let moved = false;
   for (const r of riding) {
     const at = [r.lng, r.lat];
     let p = pins.get(r.id);
     if (!p) {
-      const el = pin("me");
-      el.textContent = initial(r);
-      el.style.background = color(r.id);
+      const el = element("div", initial(r));
+      el.className = "pin";
       p = new maplibregl.Marker({ element: el }).setLngLat(at).addTo(map);
       pins.set(r.id, p);
       paths.set(r.id, []);
     }
     p.setLngLat(at);
     p.getElement().classList.toggle("old", now - r.at > STALE);
+    p.getElement().classList.toggle("on", Boolean(r.sos) || r.id === chosen && riding.length > 1);
     const path = paths.get(r.id), last = path[path.length - 1];
     if (!last || last[0] !== at[0] || last[1] !== at[1]) { path.push(at); moved = true; }
   }
   if (moved) { lines(); if (following) frame(riding); }
   const to = (riding.find((r) => r.dest && typeof r.dest.lat === "number") || {}).dest;
   if (to) {
-    if (!flag) flag = new maplibregl.Marker({ element: pin("flag", '<svg viewBox="0 0 24 24"><path fill="#fff" d="M6 3v18h2v-7h5l1 2h6V6h-6l-1-2H8V3z"/></svg>') }).setLngLat([to.lng, to.lat]).addTo(map);
+    if (!flag) {
+      const el = document.createElement("div");
+      el.className = "to";
+      el.append(element("span", ""));
+      flag = new maplibregl.Marker({ element: el }).setLngLat([to.lng, to.lat]).addTo(map);
+    }
+    flag.getElement().firstChild.textContent = short(to.label || "");
     flag.setLngLat([to.lng, to.lat]);
   } else if (flag) { flag.remove(); flag = null; }
 }
 
 /** The map on the rider it follows, or on everyone. */
 function frame(riding) {
-  const one = riding.length === 1 ? riding[0] : riding.find((r) => r.id === chosen);
-  const duration = framed ? 800 : 0;
+  const one = riding.length === 1 ? riding[0] : riding.find((r) => r.id === chosen) || riding.find((r) => r.sos);
+  const duration = framed ? 800 : 0, room = padding();
   framed = true;
-  if (one) return map.easeTo({ center: [one.lng, one.lat], zoom: Math.max(map.getZoom(), 12), duration });
-  const lng = riding.map((r) => r.lng), lat = riding.map((r) => r.lat);
-  map.fitBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]], { padding: 70, maxZoom: 14, duration });
+  if (one) return map.easeTo({ center: [one.lng, one.lat], zoom: Math.max(map.getZoom(), 12), padding: room, duration });
+  const lng = riding.map((r) => r.lng), lat = riding.map((r) => r.lat), edge = 56;
+  map.setPadding({ left: 0, right: 0, top: 0, bottom: 0 });
+  map.fitBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]], {
+    padding: { left: room.left + edge, right: room.right + edge, top: room.top + edge, bottom: room.bottom + edge }, maxZoom: 14, duration,
+  });
 }
 
 function follow(id) {
@@ -303,13 +422,16 @@ $("centre").onclick = centre;
 
 /** Where they've been since this page was opened. */
 function lines() {
-  if (!map || !map.isStyleLoaded()) return;
-  const features = [...paths].filter(([, p]) => p.length > 1)
-    .map(([id, p]) => ({ type: "Feature", properties: { color: color(id) }, geometry: { type: "LineString", coordinates: p } }));
+  if (!map || !map.isStyleLoaded() && !map.getLayer("land")) return;
+  const features = [...paths].filter(([, p]) => p.length > 1).map(([, p]) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: p } }));
   const all = { type: "FeatureCollection", features };
   if (map.getSource("paths")) return map.getSource("paths").setData(all);
   map.addSource("paths", { type: "geojson", data: all });
-  map.addLayer({ id: "paths", type: "line", source: "paths", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5, "line-opacity": 0.75 } });
+  const red = document.body.classList.contains("sos"), trail = (id, color, width) => map.addLayer({
+    id, type: "line", source: "paths", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width },
+  });
+  trail("edge", red ? (dark() ? "#A01710" : "#D3221A") : dark() ? "#000000" : "#FFFFFF", 8);
+  trail("paths", dark() || red ? "#FFFFFF" : "#000000", 4);
 }
 
 // --- the database ---

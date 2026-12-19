@@ -43,7 +43,7 @@ object Geo {
     }
 
     fun shortDistance(m: Double): String =
-        if (m < 1000) "${(m / 10).roundToInt() * 10} m" else String.format(Locale.US, "%.1f km", m / 1000)
+        if (m < 995) "${(m / 10).roundToInt() * 10} m" else String.format(Locale.US, "%.1f km", m / 1000)
 
     private fun spokenDistance(m: Double): String =
         if (m < 1000) "${(m / 50).roundToInt().coerceAtLeast(1) * 50} meters"

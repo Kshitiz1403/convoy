@@ -6,7 +6,7 @@ import com.google.firebase.messaging.RemoteMessage
 
 /**
  * Receives pushes from the Cloud Function, even when Convoy isn't running (Android starts the app
- * for it): a ride invite ("Kshitiz started a ride · Join"), or a friend's SOS.
+ * for it): a ride invite ("Asha started a ride", with Join), or a friend's SOS.
  */
 class ConvoyMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {

@@ -83,7 +83,7 @@ class SosPushTest {
     @Test fun `sounds like an alarm, offers Call and Navigate, and opens the help card`() {
         show()
         val n = shown().single()
-        assertEquals("🆘 SOS from Ravi", n.title)
+        assertEquals("SOS from Ravi", n.title)
         assertEquals(listOf("Call Ravi", "Navigate"), n.actions.map { it.title.toString() })
         val call = behind(n.actions[0])
         assertEquals("+919876500002", call.data!!.schemeSpecificPart)
@@ -91,6 +91,7 @@ class SosPushTest {
         val open = intentOf(n.contentIntent)
         assertEquals(MainActivity.ACTION_HELP to "ravi", open.action to open.getStringExtra(MainActivity.EXTRA_UID))
         assertEquals("stays until it's dealt with", 0L, n.timeoutAfter)
+        assertEquals("red, as a halt is", 0xFFD3221A.toInt(), n.color)
         assertNull("Android may mute a notification's own sound", nm.getNotificationChannel(n.channelId).sound)
     }
 
@@ -112,7 +113,7 @@ class SosPushTest {
         assertFalse(shadowOf(service).isStoppedBySelf)
         ShadowLooper.idleMainLooper(31, TimeUnit.SECONDS)
         assertTrue(shadowOf(service).isStoppedBySelf)
-        assertEquals("🆘 SOS from Ravi", shown().single().title)
+        assertEquals("SOS from Ravi", shown().single().title)
     }
 
     @Test fun `with the permission, Call calls straight away`() {
@@ -138,6 +139,7 @@ class SosPushTest {
         Notifs.showSosCancelled(app, push.halt)
         val n = shown().single()
         assertEquals("Ravi cancelled the SOS", n.title)
+        assertEquals("nothing is wrong any more", 0xFF000000.toInt(), n.color)
 
         Notifs.clearSos(app, push.halt.id)
         assertTrue(shown().isEmpty())

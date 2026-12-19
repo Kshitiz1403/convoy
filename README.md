@@ -23,7 +23,7 @@ A small Android app for riding in a group of 2–3 friends:
 
 Ways to call a halt without fiddling with your phone:
 - a floating red **HALT bubble** over Google Maps (press and hold it),
-- the **HALT** button in the ride notification,
+- the **Halt** button in the ride notification,
 - your helmet **intercom**'s play button: pause, then play (opt-in),
 - the big button in the app, plus Fuel / Break / Issue / SOS.
 
@@ -454,7 +454,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `RideService.kt` | Foreground service during a ride: GPS, publishing, carrying out alerts |
 | `AlertEngine.kt` | Decides when to alert (halts, acks, stopped riders, gaps); pure logic, unit-tested |
 | `Alerts.kt`, `Loudness.kt` | Alarm tone, vibration, text-to-speech, notifications; turning the phone up for halts and back down |
-| `HaltBubble.kt` | Floating HALT button drawn over other apps |
+| `HaltBubble.kt` | Floating Halt button drawn over other apps |
 | `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
 | `IntercomHalt.kt`, `IntercomButtons.kt` | Halt from the intercom: spotting pause-then-play (pure logic, unit-tested), and watching the music, silencing it and taking the button for the countdown |
 | `PhoneCalls.kt` | Speed dial: whose number is known, placing the call, and the card for it |
@@ -493,5 +493,5 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Care.kt`, `CareUi.kt` | Bike care: what's due when and how that reads (pure logic, unit-tested); its page and the reminder on the map |
 | `Talk.kt`, `TalkUi.kt` | Hold to talk: recording (through the helmet if it can), sending, playing what friends say; the button and its cards |
 | `functions/index.js`, `functions/messages.js` | The only server code: turns "ride started" and an SOS in the database into a push to the group |
-| `hosting/` | The group link page, the page family follows a ride on (`live.html`) and `assetlinks.json` (`firebase deploy --only hosting`) |
+| `hosting/` | The group link page, the page family follows a ride on (`live.html`), a page for addresses that lead nowhere, their shared look (`convoy.css`, the Geist font) and `assetlinks.json` (`firebase deploy --only hosting`) |
 | `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |

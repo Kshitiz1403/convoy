@@ -424,7 +424,7 @@ class StopsTest {
         assertEquals("Next stop: Tea", prompt().title)
         visit("tea", Visit(now))
         val p = prompt(rider("ravi", 6.0))
-        assertEquals(listOf("You're at Tea", "Waiting for Ravi · Next stop: Fuel", "fuel"), listOf(p.title, p.text, p.go.id))
+        assertEquals(listOf("You're at Tea", "Waiting for Ravi. Next stop: Fuel", "fuel"), listOf(p.title, p.text, p.go.id))
         assertEquals("Next stop: Fuel", prompt().text)
         stops = listOf(tea)
         dest = null
