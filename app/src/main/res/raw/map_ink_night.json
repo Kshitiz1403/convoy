@@ -1,5 +1,5 @@
 [
-  {"elementType":"geometry","stylers":[{"color":"#000000"}]},
+  {"featureType":"landscape","elementType":"geometry","stylers":[{"color":"#000000"}]},
   {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
   {"elementType":"labels.text.fill","stylers":[{"color":"#555555"}]},
   {"elementType":"labels.text.stroke","stylers":[{"color":"#000000"}]},
@@ -10,6 +10,7 @@
   {"featureType":"administrative.neighborhood","stylers":[{"visibility":"off"}]},
   {"featureType":"poi","stylers":[{"visibility":"off"}]},
   {"featureType":"transit","stylers":[{"visibility":"off"}]},
+  {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#303030"}]},
   {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#000000"}]},
   {"featureType":"road.local","elementType":"labels","stylers":[{"visibility":"off"}]},
   {"featureType":"road.arterial","elementType":"labels","stylers":[{"visibility":"off"}]},
