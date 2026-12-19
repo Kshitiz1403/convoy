@@ -343,7 +343,7 @@ private fun StretchStatus(l: PlaceLine) {
             s != null -> "${EtaText.duration(s.seconds, s.rough)}, ${EtaText.distance(s.meters)}"
             l.arrival == ArrivalRow.State.Working -> "Working it out…"
             l.arrival is ArrivalRow.State.Unknown -> l.arrival.why
-            l.straightM != null -> "${Geo.shortDistance(l.straightM)} from ${l.from.replace(' ', '\u00a0')} in a straight line"
+            l.straightM != null -> "${Geo.shortDistance(l.straightM)} from\u00a0${l.from.replace(' ', '\u00a0')} in a straight line"
             else -> l.about
         },
         if (s != null) Modifier.testTag("stretch_${tag(l.place)}") else Modifier,
