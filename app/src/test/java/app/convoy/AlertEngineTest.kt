@@ -91,6 +91,15 @@ class AlertEngineTest {
         assertTrue(e.onAcks(mine, acks, riders, me).isEmpty())
     }
 
+    @Test fun `an SOS that reached someone who isn't riding - their phone got it, not necessarily they`() {
+        val mine = listOf(halt(uid = me, reason = Reason.SOS))
+        val riders = mapOf("ravi" to rider().copy(riding = false))
+        assertEquals(
+            listOf(AlertAction.Say("Ravi's phone got it.", vibrate = false)),
+            AlertEngine(start).onAcks(mine, mapOf("h1" to mapOf("ravi" to start + 2_000)), riders, me),
+        )
+    }
+
     @Test fun `acks of other people's halts are not announced`() {
         val acks = mapOf("h1" to mapOf("meera" to start))
         assertTrue(AlertEngine(start).onAcks(listOf(halt()), acks, emptyMap(), me).isEmpty())

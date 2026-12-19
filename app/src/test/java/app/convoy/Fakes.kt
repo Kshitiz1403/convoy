@@ -68,6 +68,12 @@ internal open class NoActions : RideActions {
     override fun setSosTexts(on: Boolean) {}
     override fun setPhone(phone: String) {}
     override fun phone(uid: String) {}
+    override fun phoneNumber(number: String) {}
+    override fun callEmergency() {}
+    override fun sosSeen(id: String) {}
+    override fun helpHandled() {}
+    override fun setMedical(medical: Medical) {}
+    override fun pickHomeContact() {}
     override fun pickNumber(uid: String) {}
     override fun addSosContact(contact: SosContact) {}
     override fun removeSosContact(contact: SosContact) {}

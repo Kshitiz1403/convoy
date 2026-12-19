@@ -3,6 +3,7 @@ package app.convoy
 import android.content.Context
 import android.location.Location
 import android.util.Log
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /**
@@ -37,11 +40,13 @@ import kotlin.random.Random
  *   groups/{code}/riders/{uid}          {name, lat, lng, speed, bearing, battery, ts, stillSince, riding, phone?,
  *                                        version, seen, (which Convoy they have, and when they last opened it)
  *                                        fuelKm?,  about how far their tank still goes
- *                                        looking}  Convoy is in front of them: friends who save power then share every position
+ *                                        looking,  Convoy is in front of them: friends who save power then share every position
+ *                                        medical?}  {blood?, notes?, homeName?, homePhone?}: see [Medical]
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
  *   groups/{code}/events/{id}           {type: "halt", reason, uid, name, lat, lng, ts, cancelled?, crash?}
+ *                                       (the Cloud Function pushes an SOS to phones without a ride running)
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
  *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
@@ -105,6 +110,12 @@ object Ride {
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
     private val _savePower = MutableStateFlow(false)
     val savePower: StateFlow<Boolean> = _savePower.asStateFlow()
+    /** Who each of my SOS calls is being texted to, by its id: for the card. Written by the ride service. */
+    val sosTexted = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** A friend whose SOS notification was tapped: show how to help them, until the ride screen has. */
+    val helpFor = MutableStateFlow<String?>(null)
+
     private val _intercomHalt = MutableStateFlow(false)
     val intercomHalt: StateFlow<Boolean> = _intercomHalt.asStateFlow()
 
@@ -261,6 +272,7 @@ object Ride {
     private fun presence() = mapOf(
         "name" to prefs.name, "version" to BuildConfig.VERSION_NAME, "seen" to ServerValue.TIMESTAMP,
         "phone" to sharedPhone(), // again each time: one typed without signal may not have got out
+        "medical" to prefs.medical.toFields(),
     )
 
     /** Serialises sign-in so two concurrent first-launch calls can't create two different anonymous users. */
@@ -336,6 +348,13 @@ object Ride {
     }
 
     private fun sharedPhone(): String? = prefs.phone.takeIf { it.isNotBlank() }
+
+    /** For a doctor, and who to ring at home: shared with the group. What's empty is taken back. */
+    fun setMedical(medical: Medical) {
+        prefs.medical = medical
+        val me = _uid.value ?: return
+        groupRef()?.child("riders/$me/medical")?.setValue(medical.toFields())
+    }
 
     fun setBubble(on: Boolean) {
         prefs.bubble = on
@@ -443,9 +462,35 @@ object Ride {
         groupRef()?.child("events/$id/cancelled")?.setValue(true)
     }
 
+    /**
+     * My SOS was texted, and I'm only cancelling it now that the ride is over: the same people are told. (During a ride
+     * that's the ride service's.)
+     */
+    fun textSosCancelled(context: Context, id: String) {
+        val people = prefs.sosTextedTo[id] ?: return
+        prefs.sosTextedTo -= id
+        val outbox = SmsOutbox(context.applicationContext, onAllSent = { Diag.log("SOS cancelled after the ride: texted") }, onFirstFailure = {})
+        outbox.send(id, people.map { it.number }, SosText.cancelled(prefs.name, at = now()))
+        scope.launch {
+            repeat(30) { // no network: for as long as it keeps trying
+                delay(61_000)
+                outbox.retryDue()
+            }
+            outbox.close()
+        }
+    }
+
     fun ack(id: String) {
         val me = _uid.value ?: return
         groupRef()?.child("acks/$id/$me")?.setValue(ServerValue.TIMESTAMP)
+    }
+
+    /**
+     * The same from a push, with Convoy otherwise closed: waits (not on the main thread) until it's out, as Android
+     * may stop Convoy right after.
+     */
+    fun ackPushed(code: String, id: String, me: String) = bestEffort {
+        Tasks.await(db.getReference("groups/$code/acks/$id/$me").setValue(ServerValue.TIMESTAMP), 10, TimeUnit.SECONDS)
     }
 
     /** Sets the destination or regroup point, or adds a stop where it fits best. */
@@ -640,6 +685,7 @@ object Ride {
             seen = s.num("seen")?.toLong() ?: 0L,
             fuelKm = s.num("fuelKm")?.toInt(),
             looking = s.child("looking").value as? Boolean,
+            medical = s.child("medical").let { m -> Medical.of { m.str(it) } },
         )
     }
 

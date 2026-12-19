@@ -1,6 +1,7 @@
 package app.convoy
 
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -61,6 +62,9 @@ object Notifs {
     const val INVITE_ID = 2
     /** The next place on the route, with Go. */
     const val NEXT_ID = 3
+    private const val CH_SOS = "sos"
+    /** A friend's SOS while I'm not riding: one for each. A number only, as a service's notification can't have a tag. */
+    fun sosId(haltId: String) = 1_000_000 + (haltId.hashCode() and 0xFFFFFF)
 
     /** "Kshitiz started a ride · Join". Join opens Convoy and starts your ride. */
     fun showInvite(context: Context, invite: Invite) {
@@ -91,6 +95,72 @@ object Notifs {
         }
     }
 
+    /**
+     * A friend's SOS on a phone without a ride running, with [SosSiren]. Stays until it's dealt with. False if Android
+     * won't let it be shown.
+     */
+    fun showSos(context: Context, h: Halt, number: String?): Boolean {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CH_SOS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        // The same push can come twice.
+        if (nm.activeNotifications.any { it.id == sosId(h.id) && it.notification.channelId == CH_SOS }) return true
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        // One of each per SOS: two friends' mustn't get each other's number.
+        fun activity(what: Int, intent: Intent) =
+            PendingIntent.getActivity(context, h.id.hashCode() * 4 + what, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        fun button(what: Int, next: Intent) = activity(what, SosButtonActivity.intent(context, next))
+        val help = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_HELP)
+            .putExtra(MainActivity.EXTRA_UID, h.uid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val n = NotificationCompat.Builder(context, CH_SOS)
+            .setSmallIcon(R.drawable.ic_stat_convoy)
+            .setContentTitle("${h.reason.emoji} ${h.headline()}")
+            .setContentText("Tap for where ${h.name} is, 112 and medical details.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setColor(0xFFC62828.toInt()).setColorized(true)
+            .setWhen(h.ts).setShowWhen(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setAutoCancel(true)
+            .setContentIntent(activity(0, help))
+            .apply {
+                if (number != null) addAction(R.drawable.ic_call, "Call ${h.name}", button(1, PhoneCalls.intent(context, number)))
+                if (h.lat != null && h.lng != null) addAction(R.drawable.ic_navigation, "Navigate", button(2, Nav.intent(context, h.lat, h.lng)))
+            }
+            .build()
+        return try {
+            SosAlarmService.alarm(context, sosId(h.id), n)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** Takes the alarm's place, also if it was swiped away: they may be on their way. */
+    fun showSosCancelled(context: Context, h: Halt) {
+        val open = PendingIntent.getActivity(context, 13, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, CH_INVITES)
+            .setSmallIcon(R.drawable.ic_stat_convoy)
+            .setContentTitle("${h.name} cancelled the SOS")
+            .setContentText("Give them a ring if you're not sure.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setTimeoutAfter(Thresholds.SOS_VISIBLE_MS)
+            .build()
+        SosSiren.stop()
+        try {
+            context.getSystemService(NotificationManager::class.java).notify(sosId(h.id), n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: nothing to show.
+        }
+    }
+
+    fun clearSos(context: Context, id: String) {
+        SosSiren.stop() // first: a running service's notification can't be taken away
+        context.getSystemService(NotificationManager::class.java).cancel(sosId(id))
+    }
+
     fun clearInvite(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(INVITE_ID)
 
     fun createChannels(context: Context) {
@@ -111,6 +181,14 @@ object Notifs {
         nm.createNotificationChannel(
             NotificationChannel(CH_INVITES, "Ride invites", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "When a friend starts a ride, with a button to join them"
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_SOS, "A friend's SOS", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "When a friend sends an SOS and you're not riding. Sounds like an alarm, also when the phone is on silent."
+                setSound(null, null) // [SosSiren]
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
     }

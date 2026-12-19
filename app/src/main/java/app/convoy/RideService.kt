@@ -61,6 +61,8 @@ class RideService : Service() {
         private const val CRASH_NOTIFICATION_ID = 7
         private const val CANCEL_TAG = ":cancelled"
         private const val PROMPT_AFTER_LEAVING_MS = 5 * 60_000L
+        /** Not "one hundred and twelve". */
+        private const val EMERGENCY_SPOKEN = "1 1 2"
 
         fun start(context: Context) {
             Ride.prefs.rideActive = true
@@ -118,11 +120,13 @@ class RideService : Service() {
     /** Until when the notification for the next place stays, once they're riding again. */
     private var promptUntil = 0L
 
-    // SOS by text: when no friend's phone confirms an SOS in time, text it from this phone's SIM.
-    private var sosFallback: SosFallback? = null
+    // SOS by text, from this phone's SIM: to my own contacts, and to friends whose phone doesn't confirm it in time.
+    private var sosTexting: SosTexting? = null
     private var outbox: SmsOutbox? = null
     /** Who each texted SOS went to (by SOS id), so a cancellation reaches the same people. */
-    private val textedTo = mutableMapOf<String, List<String>>()
+    private var textedTo: Map<String, List<SosContact>>
+        get() = Ride.prefs.sosTextedTo
+        set(v) { Ride.prefs.sosTextedTo = v }
     private val accelListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val (x, y, z) = e.values
@@ -230,11 +234,12 @@ class RideService : Service() {
 
         alerts = Alerts(this, turnUp = { Ride.prefs.loudHalts })
         beginRecording(userStarted)
-        sosFallback = SosFallback(startedAt = Ride.now())
+        sosTexting = SosTexting(startedAt = Ride.now())
         outbox = SmsOutbox(
             this,
             onAllSent = { tag ->
                 Diag.log("SOS texts sent")
+                textedTo[tag]?.let { showTexted(tag, "Texted ${SosText.who(it)}") }
                 alerts?.say(if (tag.endsWith(CANCEL_TAG)) "Texted that your SOS is cancelled." else "Your SOS has been texted.")
             },
             onFirstFailure = { alerts?.say("No mobile network. Convoy will keep trying to text your SOS.") },
@@ -301,9 +306,9 @@ class RideService : Service() {
                 recorder?.let { r ->
                     perform(e.checkBreak(r.onTheRoadMs(System.currentTimeMillis()), Ride.prefs.breakEveryMin * 60_000L, route, Ride.uid.value, myFix(), Ride.now()))
                 }
-                sosFallback?.let { f ->
-                    for (h in f.due(Ride.halts.value, Ride.acks.value, Ride.uid.value, Ride.now())) textSos(h)
-                    for (h in f.cancelledAfterTexting(Ride.halts.value)) textSosCancelled(h)
+                sosTexting?.let { s ->
+                    for (due in s.due(Ride.halts.value, Ride.uid.value, Ride.now())) textSos(due)
+                    for (h in s.cancelledAfterTexting(Ride.halts.value, textedTo.keys)) textSosCancelled(h)
                 }
                 outbox?.retryDue()
                 if (++ticks % 6 == 0) saveRecording()
@@ -361,8 +366,8 @@ class RideService : Service() {
         Ride.askOdometer.value = false
         outbox?.close()
         outbox = null
-        sosFallback = null
-        textedTo.clear()
+        sosTexting = null
+        Ride.sosTexted.value = emptyMap()
         alerts?.shutdown()
         alerts = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -489,24 +494,34 @@ class RideService : Service() {
 
     // --- SOS by text ---
 
-    /** Nobody has confirmed my SOS: text it, with its time and my location, to the group and my extra numbers. */
-    private fun textSos(h: Halt) {
+    /** Text my SOS, with its time and my location, to whoever it's due for. */
+    private fun textSos(due: SosTextDue) {
         val o = outbox ?: return
+        val h = due.sos
+        val got = Ride.acks.value[h.id].orEmpty().keys - Ride.uid.value.orEmpty()
+        /** Time's up and no friend's phone has it: they should know that, whatever happens with the texts. */
+        val nobody = if (due.friends && got.isEmpty()) "Your SOS hasn't reached anyone's phone yet." else null
         if (!Ride.prefs.sosTexts) {
-            Diag.log("SOS not confirmed by anyone; SOS texts are off")
+            if (nobody != null) {
+                Diag.log("SOS not confirmed by anyone; SOS texts are off")
+                alerts?.say("$nobody If you can, call $EMERGENCY_SPOKEN.")
+            }
             return
         }
-        val numbers = SosText.recipients(
-            Ride.riders.value.values, Ride.uid.value, Ride.prefs.phone, SosContacts.parse(Ride.prefs.sosContacts),
+        val already = textedTo[h.id].orEmpty()
+        val people = SosText.recipients(
+            (if (due.contacts) SosContacts.parse(Ride.prefs.sosContacts) else emptyList()) +
+                (if (due.friends) SosText.friends(Ride.riders.value.values, Ride.uid.value, got) else emptyList()),
+            Ride.prefs.phone, already,
         )
         when {
-            numbers.isEmpty() -> {
+            people.isEmpty() -> if (nobody != null && already.isEmpty()) {
                 Diag.log("SOS not confirmed by anyone, and no numbers to text")
-                alerts?.say("Your SOS hasn't reached anyone yet, and there are no numbers to text it to.")
+                alerts?.say("$nobody There are no numbers to text it to. If you can, call $EMERGENCY_SPOKEN.")
             }
             !o.canSend() -> {
-                Diag.log("SOS not confirmed by anyone, and texting isn't allowed")
-                alerts?.say("Your SOS hasn't reached anyone yet, and Convoy isn't allowed to send texts.")
+                Diag.log("SOS not texted: that isn't allowed")
+                alerts?.say("${nobody.orEmpty()} Convoy isn't allowed to send texts.".trim())
             }
             else -> {
                 val loc = Ride.myLocation.value
@@ -514,19 +529,22 @@ class RideService : Service() {
                     Ride.prefs.name, h.crash, sosAt = h.ts,
                     lat = loc?.latitude ?: h.lat, lng = loc?.longitude ?: h.lng, fixAt = loc?.time ?: h.ts,
                 )
-                textedTo[h.id] = numbers
-                o.send(h.id, numbers, body)
-                Diag.log("SOS not confirmed after ${SosFallback.WAIT_MS / 1000} s: texting ${numbers.size} number(s)")
-                val people = if (numbers.size == 1) "1 person" else "${numbers.size} people"
-                alerts?.confirm("Your SOS hasn't reached anyone's phone yet. Texting it to $people.")
+                textedTo += (h.id to already + people)
+                showTexted(h.id, "Texting ${SosText.who(already + people)}")
+                o.send(h.id, people.map { it.number }, body)
+                Diag.log("SOS: texting ${people.size} number(s), ${got.size} phone(s) have it")
+                alerts?.confirm("${nobody.orEmpty()} Texting your SOS to ${SosText.who(people)}.".trim())
             }
         }
     }
 
+    private fun showTexted(id: String, text: String) { Ride.sosTexted.value += (id to text) }
+
     private fun textSosCancelled(h: Halt) {
-        val numbers = textedTo[h.id] ?: return
-        outbox?.send(h.id + CANCEL_TAG, numbers, SosText.cancelled(Ride.prefs.name, at = Ride.now()))
-        Diag.log("SOS cancelled after texting: telling ${numbers.size} number(s)")
+        val people = textedTo[h.id] ?: return
+        textedTo -= h.id
+        outbox?.send(h.id + CANCEL_TAG, people.map { it.number }, SosText.cancelled(Ride.prefs.name, at = Ride.now()))
+        Diag.log("SOS cancelled after texting: telling ${people.size} number(s)")
     }
 
     // --- crash detection ---
