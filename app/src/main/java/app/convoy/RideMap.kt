@@ -1,11 +1,15 @@
 package app.convoy
 
 import android.util.Log
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.PI
 import kotlin.math.atan
@@ -49,6 +53,20 @@ data class MapPoint(
     /** What's under the name, a line each. */
     val notes: List<String> get() = listOfNotNull(note, if (lowBattery) "Battery low" else null)
     val hasLabel: Boolean get() = !isMe && !calling && !chosen && !dot && label.isNotBlank()
+}
+
+/** Tells once for every time a finger moves over this, and leaves the movement to whatever is underneath. */
+internal fun Modifier.dragged(onDrag: () -> Unit): Modifier = pointerInput(onDrag) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) {
+                onDrag()
+                return@awaitEachGesture
+            }
+        } while (event.changes.any { it.pressed })
+    }
 }
 
 /** A rider's path, drawn under the markers. Later ones in a list are drawn over earlier ones. */

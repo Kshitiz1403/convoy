@@ -132,7 +132,7 @@ private fun MarkLabel(p: MapPoint, width: Dp, ink: Ink) {
 
 /** Text that stays readable over roads: the same letters, thicker and in the colour of the land, behind it. */
 @Composable
-private fun Outlined(text: String, style: TextStyle, color: Color, land: Color) {
+internal fun Outlined(text: String, style: TextStyle, color: Color, land: Color) {
     val around = with(LocalDensity.current) { 5.dp.toPx() }
     Box {
         Text(text, style = style.copy(drawStyle = Stroke(width = around, join = StrokeJoin.Round)), color = land, maxLines = 1, overflow = TextOverflow.Ellipsis)

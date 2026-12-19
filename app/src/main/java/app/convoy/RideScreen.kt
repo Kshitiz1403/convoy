@@ -1257,10 +1257,10 @@ fun RideContent(
                     )
                 }
                 if (!inkScreen && (settings.fuel || touched > 0 || me == null)) Row(Modifier.padding(horizontal = 12.dp)) {
-                    if (settings.fuel) InkWord(fuelWords(state.fuelLeftKm), "fuel") { dialog = RideDialog.Fuel }
+                    if (settings.fuel) InkWord(fuelWords(state.fuelLeftKm), "fuel", onMap = true) { dialog = RideDialog.Fuel }
                     Spacer(Modifier.weight(1f))
                     // Only once the map has been moved, or there's still to find out where I am.
-                    if (touched > 0 || me == null) InkWord(if (me == null) "Find me" else "Recentre", "center_me") {
+                    if (touched > 0 || me == null) InkWord(if (me == null) "Find me" else "Recentre", "center_me", onMap = true) {
                         touched = 0
                         val everyone = around(friends.filter { it.lat != null && it.lng != null })
                         when {

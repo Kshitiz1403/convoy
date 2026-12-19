@@ -235,10 +235,11 @@ internal fun InkPair(left: @Composable (Modifier) -> Unit, right: @Composable (M
 /** A button that's only a word. */
 @Composable
 internal fun InkWord(
-    label: String, tag: String, color: Color = ink().ink, style: TextStyle = InkText.small, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit,
+    label: String, tag: String, color: Color = ink().ink, style: TextStyle = InkText.small, modifier: Modifier = Modifier, enabled: Boolean = true,
+    /** Outlined like the names on it, so roads and labels don't run through it. */ onMap: Boolean = false, onClick: () -> Unit,
 ) {
     Box(Modifier.clip(InkText.CORNER).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 56.dp).then(modifier).testTag(tag), contentAlignment = Alignment.CenterStart) {
-        Text(label, style = style, color = color, maxLines = 1, softWrap = false)
+        if (onMap) Outlined(label, style, color, ink().land) else Text(label, style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 

@@ -103,6 +103,7 @@ fun GoogleRideMap(
         onDispose { handle.detach(camera) }
     }
 
+    // A pinch, a fling or a double tap. Short ones can come and go between two frames: that's what [dragged] is for.
     LaunchedEffect(camera.isMoving) {
         if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) handle.onTouched()
     }
@@ -131,7 +132,7 @@ fun GoogleRideMap(
     }
 
     GoogleMap(
-        modifier = modifier,
+        modifier = modifier.dragged { handle.onTouched() },
         cameraPositionState = camera,
         // Until there's a map to see, ours rather than Google's beige.
         googleMapOptionsFactory = { GoogleMapOptions().backgroundColor(ink.land.toArgb()) },
