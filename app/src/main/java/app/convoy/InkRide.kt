@@ -133,9 +133,7 @@ internal fun InkRide(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val sizes = remember(maxWidth, maxHeight) { InkSizes.of(maxWidth, maxHeight) }
         CompositionLocalProvider(LocalInkSizes provides sizes) {
-            // A faint edge under the status bar, so the clock can be read over the map.
-            if (alarm == null) Box(Modifier.fillMaxWidth().height(64.dp).background(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0.85f), ink.land.copy(alpha = 0f)))))
-            else if (!open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height) })
+            if (alarm != null && !open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height) })
 
             if (open || before != null) Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))

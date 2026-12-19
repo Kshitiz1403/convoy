@@ -36,6 +36,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -1161,7 +1162,9 @@ fun RideContent(
             }
         }
     }
-    fun left(lng: Double) = labelLeft(me, lng, view, with(density) { screen.width.toDp().value.toDouble() }, room = 40 + 125.0 * density.fontScale)
+    /** Before a ride it's known after Recentre, until the map is moved. */
+    val looking = view ?: shown?.takeIf { touched == 0 }
+    fun left(lng: Double) = labelLeft(me, lng, looking, with(density) { screen.width.toDp().value.toDouble() }, room = 40 + 125.0 * density.fontScale)
     val placePoints = buildList {
         for (p in route.places) {
             if (p.over) continue // the group has been and gone
@@ -1219,7 +1222,10 @@ fun RideContent(
             } }
         }
 
-        // --- top: group bar, notices, friends, my halt. Not over a friend's halt, or what's under More. ---
+        // A faint edge under the status bar, so the clock can be read over the map.
+        if (alarm == null) Box(Modifier.fillMaxWidth().height(64.dp).background(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0.85f), ink.land.copy(alpha = 0f)))))
+
+        // --- top: notices, my halt, what friends said. Not over a friend's halt, or what's under More. ---
         if (alarm == null && !more) Column(
             // Before a ride, under Past rides and Settings.
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(top = if (state.rideActive) 8.dp else 60.dp, start = 12.dp, end = 12.dp, bottom = 8.dp),
@@ -1261,7 +1267,11 @@ fun RideContent(
                                 centreWhenFound = true
                                 actions.locateMe()
                             }
-                            everyone == null || !mapHandle.show(everyone) -> mapHandle.focus(me.lat, me.lng)
+                            everyone != null && mapHandle.show(everyone) -> {
+                                shown = everyone
+                                shownIn = mapPadding
+                            }
+                            else -> mapHandle.focus(me.lat, me.lng)
                         }
                     }
                 }
