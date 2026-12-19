@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * A broken API key or billing account gives a blank grey map with no error callback. If the map
@@ -82,13 +84,15 @@ fun GoogleRideMap(
         }
     }
 
+    // Whenever the app moves the map, north is up again: a turned map is for looking around, and fitting everyone in
+    // works on a map with north up. A fit with bounds is always north up on Google's.
+    fun northUp(lat: Double, lng: Double, zoom: Float) = CameraUpdateFactory.newCameraPosition(CameraPosition(LatLng(lat, lng), zoom, 0f, 0f))
+
     DisposableEffect(camera) {
         handle.attach(
             owner = camera,
             focus = { lat, lng, zoom ->
-                val at = LatLng(lat, lng)
-                val update = if (zoom == null) CameraUpdateFactory.newLatLng(at) else CameraUpdateFactory.newLatLngZoom(at, zoom.toFloat())
-                scope.launch { camera.animateSafely(update) }
+                scope.launch { camera.animateSafely(northUp(lat, lng, zoom?.toFloat() ?: camera.position.zoom)) }
             },
             fit = { points ->
                 val bounds = LatLngBounds.builder().apply { points.forEach { include(LatLng(it.lat, it.lng)) } }.build()
@@ -98,7 +102,7 @@ fun GoogleRideMap(
             center = {
                 camera.position.takeIf { it.zoom >= 6f }?.target?.let { Fix(it.latitude, it.longitude) }
             },
-            show = { scope.launch { camera.animateSafely(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), it.zoom.toFloat())) } },
+            show = { scope.launch { camera.animateSafely(northUp(it.lat, it.lng, it.zoom.toFloat())) } },
         )
         onDispose { handle.detach(camera) }
     }
@@ -142,7 +146,7 @@ fun GoogleRideMap(
             indoorLevelPickerEnabled = false,
             mapToolbarEnabled = false,
             myLocationButtonEnabled = false,
-            rotationGesturesEnabled = false,
+            rotationGesturesEnabled = true, // two fingers; Recentre or Everyone puts north up again
             tiltGesturesEnabled = false,
             zoomControlsEnabled = false,
         ),
@@ -152,6 +156,8 @@ fun GoogleRideMap(
         contentPadding = padding,
         mapColorScheme = if (dark) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT,
     ) {
+        // How far the map is turned, so my arrow still points the way I'm going. Whole degrees: not redrawn more often.
+        val turned by remember { derivedStateOf { camera.position.bearing.roundToInt() } }
         // Trails first, so the markers sit on top of them.
         trails.forEachIndexed { order, t ->
             t.segments.forEachIndexed { i, segment ->
@@ -169,7 +175,7 @@ fun GoogleRideMap(
             }
         }
         for (p in places) key(p.id) { PointMarker(p, ink) { tap(p.id) } }
-        for (p in riders) key(p.id) { PointMarker(p, ink) { tap(p.id) } }
+        for (p in riders) key(p.id) { PointMarker(p, ink, turned) { tap(p.id) } }
     }
 }
 
@@ -184,9 +190,9 @@ private suspend fun CameraPositionState.animateSafely(update: CameraUpdate) {
 /** Redrawn only when what it shows changes. */
 @Composable
 @GoogleMapComposable
-private fun PointMarker(p: MapPoint, ink: Ink, onClick: () -> Unit) {
+private fun PointMarker(p: MapPoint, ink: Ink, mapTurned: Int = 0, onClick: () -> Unit) {
     val shape = markShape(p)
-    val heading = headingStep(p)
+    val heading = headingStep(p, mapTurned.toFloat())
     MarkerComposable(
         p.label, p.note.orEmpty(), p.isMe, p.place, p.chosen, heading, p.faded, p.lowBattery, p.calling, p.labelLeft, ink,
         state = rememberUpdatedMarkerState(LatLng(p.lat, p.lng)),

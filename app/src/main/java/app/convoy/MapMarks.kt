@@ -142,8 +142,8 @@ internal fun Outlined(text: String, style: TextStyle, color: Color, land: Color)
 
 private const val HEADING_STEP = 15f
 
-/** Turned in steps, not redrawn at every jitter of the compass. */
-internal fun headingStep(p: MapPoint): Int = (p.rotation / HEADING_STEP).roundToInt()
+/** Turned in steps, not redrawn at every jitter of the compass. [mapTurned]: how far the map itself is turned, in degrees. */
+internal fun headingStep(p: MapPoint, mapTurned: Float = 0f): Int = ((p.rotation - mapTurned) / HEADING_STEP).roundToInt()
 
 /**
  * Labels point away from me, so they don't end up on top of each other, or on my way. Unless that's off the screen: then
