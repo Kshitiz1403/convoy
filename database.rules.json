@@ -17,6 +17,69 @@
         }
       }
     },
+    "live": {
+      "$key": {
+        ".read": "!data.exists() || data.child('until').val() > now",
+        ".write": "auth != null && $key.length >= 20 && (!data.exists() || data.child('uid').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['uid', 'name', 'until']) && newData.child('uid').val() === auth.uid",
+        "uid": { ".validate": "newData.isString()" },
+        "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "until": { ".validate": "newData.isNumber() && newData.val() <= now + 90000000" },
+        "lat": { ".validate": "newData.isNumber()" },
+        "lng": { ".validate": "newData.isNumber()" },
+        "speed": { ".validate": "newData.isNumber()" },
+        "stillSince": { ".validate": "newData.isNumber()" },
+        "battery": { ".validate": "newData.isNumber()" },
+        "at": { ".validate": "newData.isNumber()" },
+        "eta": { ".validate": "newData.isNumber()" },
+        "sos": { ".validate": "newData.isNumber()" },
+        "ended": { ".validate": "newData.isNumber()" },
+        "dest": {
+          "label": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "lat": { ".validate": "newData.isNumber()" },
+          "lng": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "follow": {
+      "$key": {
+        ".read": "root.child('followOf/' + $key).exists() && root.child('groups/' + root.child('followOf/' + $key).val() + '/family/key').val() === $key",
+        ".write": "auth != null && !newData.exists() && root.child('followOf/' + $key).exists() && root.child('groups/' + root.child('followOf/' + $key).val() + '/riders/' + auth.uid).exists()",
+        "riders": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('followOf/' + $key).exists() && root.child('groups/' + root.child('followOf/' + $key).val() + '/family/key').val() === $key && root.child('groups/' + root.child('followOf/' + $key).val() + '/riders/' + auth.uid).exists()",
+            ".validate": "newData.hasChildren(['uid', 'name', 'until']) && newData.child('uid').val() === auth.uid",
+            "uid": { ".validate": "newData.isString()" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "until": { ".validate": "newData.isNumber() && newData.val() <= now + 90000000" },
+            "lat": { ".validate": "newData.isNumber()" },
+            "lng": { ".validate": "newData.isNumber()" },
+            "speed": { ".validate": "newData.isNumber()" },
+            "stillSince": { ".validate": "newData.isNumber()" },
+            "battery": { ".validate": "newData.isNumber()" },
+            "at": { ".validate": "newData.isNumber()" },
+            "eta": { ".validate": "newData.isNumber()" },
+            "sos": { ".validate": "newData.isNumber()" },
+            "ended": { ".validate": "newData.isNumber()" },
+            "dest": {
+              "label": { ".validate": "newData.isString() && newData.val().length <= 200" },
+              "lat": { ".validate": "newData.isNumber()" },
+              "lng": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "followOf": {
+      "$key": {
+        ".write": "auth != null && !data.exists() && $key.length >= 20 && newData.isString() && root.child('groups/' + newData.val() + '/riders/' + auth.uid).exists()"
+      }
+    },
     "groups": {
       "$code": {
         ".read": "auth != null",
@@ -34,6 +97,10 @@
         },
         "regroup": {
           ".write": "auth != null && root.child('groups/' + $code + '/meta').exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
+        },
+        "family": {
+          ".write": "auth != null && root.child('groups/' + $code + '/riders/' + auth.uid).exists()",
+          ".validate": "newData.hasChildren(['key', 'by', 'byName', 'ts']) && newData.child('by').val() === auth.uid && newData.child('byName').isString() && newData.child('byName').val().length <= 40 && root.child('followOf/' + newData.child('key').val()).val() === $code"
         },
         "stops": {
           "$id": {

@@ -263,7 +263,7 @@ internal fun ColumnScope.PickedPlaceCard(
 
 /** One big row to tap. [likely]: it stands out; the order never changes. */
 @Composable
-private fun Choice(
+internal fun Choice(
     @DrawableRes icon: Int, color: Color, onColor: Color, title: String, about: String, likely: Boolean, tag: String,
     enabled: Boolean = true, onClick: () -> Unit,
 ) {

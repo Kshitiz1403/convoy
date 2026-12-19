@@ -144,6 +144,17 @@ class Prefs(context: Context) {
         get() = sp.getString("intercomLatest", "") ?: ""
         set(v) = sp.edit().putString("intercomLatest", v).apply()
 
+    /** The link my family follows this ride on ([FamilyLink]), when it was made, and whether a ride has used it. */
+    var familyKey: String?
+        get() = sp.getString("familyKey", null)
+        set(v) = sp.edit().putString("familyKey", v).putBoolean("familyUsed", false).apply()
+    var familyKeyAt: Long
+        get() = sp.getLong("familyKeyAt", 0)
+        set(v) = sp.edit().putLong("familyKeyAt", v).apply()
+    var familyUsed: Boolean
+        get() = sp.getBoolean("familyUsed", false)
+        set(v) = sp.edit().putBoolean("familyUsed", v).apply()
+
     /** SOS calls I've dismissed (their ids): they don't come back when Convoy is opened again. */
     var sosSeen: Set<String>
         get() = sp.getStringSet("sosSeen", null).orEmpty().toSet()

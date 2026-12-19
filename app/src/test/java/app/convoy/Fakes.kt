@@ -36,6 +36,10 @@ internal open class NoActions : RideActions {
     override fun skipPlace(place: RoutePlace, skip: Boolean) {}
     override fun navigate(lat: Double, lng: Double) {}
     override fun shareCode() {}
+    override fun shareFamilyLink() {}
+    override fun stopFamilyLink() {}
+    override fun shareGroupLink() {}
+    override fun stopGroupLink() {}
     override fun leaveGroup() {}
     override fun setName(name: String) {}
     override fun setTwoWheeler(on: Boolean) {}

@@ -320,6 +320,15 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h2500dp-xxhdpi")
     @Test fun helpSettings() = ride("29g_help_settings", page = RidePage.SETTINGS, settings = textingMum.copy(phone = "+91 98765 00001", friendsWithNumbers = listOf("Meera", "Ravi"), medical = medical))
 
+    @Test fun familyShare() = ride("30_family_share", dialog = RideDialog.Share)
+    private val groupLink = GroupLink("k", "ravi", "Ravi")
+    @Test fun familyShareDark() = ride("30_family_share_dark", Fake.riding.copy(groupLink = groupLink), dialog = RideDialog.Share, dark = true)
+    @Test fun familyOn() = ride("30b_family_on", Fake.riding.copy(familyOn = true), dialog = RideDialog.Share)
+    @Test fun familyEvery() = ride("30e_family_every_ride", Fake.riding.copy(groupLink = groupLink), dialog = RideDialog.Share)
+    @Test fun familyMap() = ride("30c_family_map", Fake.riding.copy(familyOn = true))
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun familyShareSmall() = ride("30d_family_small_phone", Fake.notRiding.copy(familyOn = true, groupLink = groupLink), dialog = RideDialog.Share)
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

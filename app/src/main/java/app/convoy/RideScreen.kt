@@ -161,7 +161,14 @@ data class RideUiState(
     val sosTexted: Map<String, String> = emptyMap(),
     /** Tapped a friend's SOS notification: show how to help them (then cleared with [RideActions.helpHandled]). */
     val helpFor: String? = null,
-)
+    /** There's a link for family to follow this ride, or the next: only me. */
+    val familyOn: Boolean = false,
+    /** The link for family to follow every ride of the group, if someone made one. */
+    val groupLink: GroupLink? = null,
+) {
+    /** Someone outside the group can see where I am on this ride. */
+    val followed: Boolean get() = familyOn || groupLink != null
+}
 
 /** What the settings page shows. */
 data class SettingsUiState(
@@ -235,6 +242,12 @@ interface RideActions {
     fun skipPlace(place: RoutePlace, skip: Boolean)
     fun navigate(lat: Double, lng: Double)
     fun shareCode()
+    /** Send the link my family can follow this ride on, making one if there's none. */
+    fun shareFamilyLink()
+    fun stopFamilyLink()
+    /** The same for every ride of the group: one link, for everyone. */
+    fun shareGroupLink()
+    fun stopGroupLink()
     fun leaveGroup()
     fun setName(name: String)
     fun setTwoWheeler(on: Boolean)
@@ -355,6 +368,8 @@ sealed interface RideDialog {
     data object SpeedDial : RideDialog
     /** How to help a friend: 112, where they are, medical details. With or without an SOS from them. */
     data class Helping(val uid: String) : RideDialog
+    /** Invite a friend to the group, or let family follow the ride. */
+    data object Share : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -363,7 +378,8 @@ private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
 private val RideDialog?.isCard: Boolean
     get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
-        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial || this is RideDialog.Helping
+        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial || this is RideDialog.Helping ||
+        this is RideDialog.Share
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -494,6 +510,8 @@ fun RideScreen(code: String) {
     var sosSeen by remember { mutableStateOf(Ride.prefs.sosSeen) }
     val sosTexted by Ride.sosTexted.collectAsStateWithLifecycle()
     val helpFor by Ride.helpFor.collectAsStateWithLifecycle()
+    val familyKey by FamilyLink.key.collectAsStateWithLifecycle()
+    val groupLink by Ride.groupLink.collectAsStateWithLifecycle()
 
     // Phoning friends: on the number they share, or else one picked from this phone's contacts.
     var pickedNumbers by remember { mutableStateOf(FriendNumbers.parse(Ride.prefs.friendNumbers)) }
@@ -629,6 +647,20 @@ fun RideScreen(code: String) {
                 Usage.count(Use.NAVIGATE)
             }
             override fun shareCode() = shareCode(context, code)
+            override fun shareFamilyLink() {
+                scope.launch {
+                    if (!FamilyLink.create()) toast(context, NO_LINK)
+                    FamilyLink.key.value?.let { shareText(context, FamilyPage.shareText(it), "Send to family") }
+                }
+            }
+            override fun stopFamilyLink() = FamilyLink.stop()
+            override fun shareGroupLink() {
+                scope.launch {
+                    val link = FamilyLink.createForGroup()
+                    if (link == null) toast(context, NO_LINK) else shareText(context, FamilyPage.groupShareText(link.key), "Send to family")
+                }
+            }
+            override fun stopGroupLink() = FamilyLink.stopForGroup()
             override fun leaveGroup() {
                 if (Ride.rideActive.value) RideService.stop(context)
                 Ride.leaveGroup()
@@ -817,7 +849,7 @@ fun RideScreen(code: String) {
             fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
-            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor,
+            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -1076,7 +1108,8 @@ fun RideContent(
                     code = state.code,
                     connected = state.connected,
                     rideActive = state.rideActive,
-                    onShare = actions::shareCode,
+                    followed = state.followed,
+                    onShare = { dialog = RideDialog.Share },
                     onSearch = { search() },
                     onSettings = { page = RidePage.SETTINGS },
                 )
@@ -1245,6 +1278,7 @@ fun RideContent(
             RideDialog.Fuel -> d
             RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
             is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
+            RideDialog.Share -> d
             else -> null
         }
         BottomCard(
@@ -1259,6 +1293,7 @@ fun RideContent(
                     RideDialog.Fuel -> "Fuel"
                     RideDialog.SpeedDial -> "Call a friend"
                     is RideDialog.Helping -> "Help for a friend"
+                    RideDialog.Share -> "Share"
                     else -> null
                 }.orEmpty()
             },
@@ -1315,6 +1350,15 @@ fun RideContent(
                         onClose = { dialog = null },
                     )
                 }
+                RideDialog.Share -> ShareCard(
+                    code = state.code, me = Face(state.riders[myId]?.name ?: state.myName, parse(riderColor(myId, ids))),
+                    friends = friends.map { Face(it.name, parse(riderColor(it.uid, ids))) },
+                    rideLink = state.familyOn, groupLink = state.groupLink, mine = state.groupLink?.by == myId, riding = state.rideActive,
+                    onInvite = { dialog = null; actions.shareCode() },
+                    onRide = actions::shareFamilyLink, onStopRide = actions::stopFamilyLink,
+                    onGroup = actions::shareGroupLink, onStopGroup = actions::stopGroupLink,
+                    onClose = { dialog = null },
+                )
                 // Stays open: you may need the next thing on it after the call.
                 is RideDialog.Helping -> Help.of(d.uid, state.riders, state.halts, now)?.let { help ->
                     HelpCard(
@@ -1403,7 +1447,12 @@ fun RideContent(
             onDismissRequest = { dialog = null },
             icon = { Icon(painterResource(Ic.stop), null) },
             title = { Text("End the ride?") },
-            text = { Text("You'll stop sharing your location, and halt calls won't reach you.") },
+            text = {
+                Text(
+                    "You'll stop sharing your location, and halt calls won't reach you." +
+                        if (state.followed) " Your family sees that the ride is over." else "",
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { dialog = null; actions.endRide() },
@@ -1488,6 +1537,7 @@ private fun TopBar(
     code: String,
     connected: Boolean,
     rideActive: Boolean,
+    followed: Boolean,
     onShare: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -1517,14 +1567,16 @@ private fun TopBar(
                     Text(
                         when {
                             !connected -> "Offline · will sync"
+                            rideActive && followed -> "Riding · family can follow"
                             rideActive -> "Riding · sharing location"
+                            followed -> "Not riding · family link"
                             else -> "Not riding"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (!connected) colors.error else colors.onSurfaceVariant,
                     )
                 }
-                Icon(painterResource(Ic.share), "Share group code", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(painterResource(Ic.share), "Share", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
         RoundButton(Ic.search, "Find a place", "search", size = 56.dp, onClick = onSearch)
@@ -2069,6 +2121,8 @@ private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, fuel: (@Comp
 }
 
 // --- dialogs ---
+
+private const val NO_LINK = "The link couldn't be made. Check your internet and try again."
 
 /** Without a ride running, your position is looked up again when you come back to Convoy after this long. */
 private const val OLD_FIX_MS = 2 * 60_000L
