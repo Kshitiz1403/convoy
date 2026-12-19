@@ -32,20 +32,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,30 +49,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.times
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 /*
  * The riding screen: the map, when I'm there, Talk, More and Halt. Everything else is one step away, under More. A friend's
@@ -150,12 +135,6 @@ private class InkSizes(small: Boolean) {
 }
 
 internal val HALT_HEIGHT = 76.dp
-private val CORNER = RoundedCornerShape(22.dp)
-private val WORDS = TextStyle(fontFamily = Geist, fontWeight = FontWeight(550), fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.02).em)
-private val BIG_WORD = TextStyle(fontFamily = Geist, fontWeight = FontWeight(500), letterSpacing = (-0.04).em)
-private val PLAIN = TextStyle(fontFamily = Geist, fontWeight = FontWeight(450), fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.01).em)
-private val SMALL = PLAIN.copy(fontWeight = FontWeight(550), letterSpacing = (-0.02).em)
-
 /** Between Start ride and Halt, which are in the same spot: a double tap shouldn't stop everybody. */
 internal const val HALT_WAITS_MS = 1_500L
 
@@ -181,7 +160,7 @@ internal fun InkRide(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))
                 .statusBarsPadding().padding(horizontal = 8.dp).padding(bottom = 16.dp),
         ) {
-            @Composable fun Small(label: String, tag: String, then: () -> Unit) = Word(label, tag, ink.ink, SMALL, Modifier.padding(horizontal = 16.dp)) { onOpen(false); then() }
+            @Composable fun Small(label: String, tag: String, then: () -> Unit) = InkWord(label, tag, ink.ink, InkText.small, Modifier.padding(horizontal = 16.dp)) { onOpen(false); then() }
             FlowRow(Modifier.weight(1f)) {
                 Small("Route", "route", actions.route)
                 Small("Share", "share_ride", actions.share)
@@ -196,7 +175,7 @@ internal fun InkRide(
                 Spacer(Modifier.weight(1f))
                 actions.everyone?.let { back ->
                     Surface(onClick = back, shape = CircleShape, color = ink.tint, contentColor = ink.ink, shadowElevation = 2.dp, modifier = Modifier.testTag("everyone")) {
-                        Text("Everyone", style = SMALL, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 13.dp))
+                        Text("Everyone", style = InkText.small, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 13.dp))
                     }
                 }
             }
@@ -216,14 +195,14 @@ internal fun InkRide(
                 // The map is told about this part only: what's under More covers it for a moment, and shouldn't move it.
                 Column(Modifier.onSizeChanged { if (!open) onHeight(it.height + below) }) {
                     if (alarm != null && !open) actions.help?.let {
-                        Choice("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
+                        InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
                         Spacer(Modifier.height(10.dp))
                     }
                     Row(Modifier.fillMaxWidth().pulls(open, enabled = riding, onOpen), verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.weight(1f)) {
                             when {
                                 alarm != null && !open -> actions.navigate?.let {
-                                    Choice("Navigate", "halt_navigate", sizes.round, ink.tint, ink.ink, Modifier.fillMaxWidth().padding(end = if (riding) 10.dp else 0.dp), it)
+                                    InkPill("Navigate", "halt_navigate", sizes.round, ink.tint, ink.ink, Modifier.fillMaxWidth().padding(end = if (riding) 10.dp else 0.dp), it)
                                 }
                                 open && !sizes.numberStays -> Unit // a small phone needs the room
                                 else -> Arrival(headline, above, sizes, ink, actions)
@@ -239,9 +218,9 @@ internal fun InkRide(
                     if (riding) {
                         Spacer(Modifier.height(sizes.aboveHalt))
                         Surface(
-                            onClick = { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } }, shape = CORNER, color = ink.halt, contentColor = ink.onHalt,
+                            onClick = { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } }, shape = InkText.CORNER, color = ink.halt, contentColor = ink.onHalt,
                             modifier = Modifier.fillMaxWidth().height(HALT_HEIGHT).testTag("halt"),
-                        ) { Centred { Text("Halt", style = WORDS.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight(600), letterSpacing = (-0.03).em)) } }
+                        ) { Centred { Text("Halt", style = InkText.button.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight(600), letterSpacing = (-0.03).em)) } }
                     }
                 }
             }
@@ -258,64 +237,27 @@ private fun Arrival(h: Headline, above: String?, sizes: InkSizes, ink: Ink, acti
         (if (tap == null) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = if (go != null) "Directions" else "Search", onClick = tap))
             .fillMaxWidth().padding(end = 8.dp).testTag("arrival"),
     ) {
-        above?.let { Text(it, style = PLAIN, color = ink.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.dp).testTag("above")) }
+        above?.let { Text(it, style = InkText.plain, color = ink.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.dp).testTag("above")) }
         BigText(h.big, h.unit, if (h.unit == null) sizes.ask else sizes.number, sizes.unit, ink.ink)
-        Text(h.place ?: "Tap to search", style = PLAIN, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber - 2.dp))
-    }
-}
-
-/** How high Geist's figures and capitals are, as a share of its size. */
-private const val CAP = 0.72f
-
-/** A number as large as the design has it, or as large as fits. It's big enough not to grow with the phone's text size. */
-@Composable
-internal fun BigText(big: String, unit: String?, size: Dp, unitSize: Dp, color: Color, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier) {
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        fun bigStyle(s: Dp) = with(density) {
-            TextStyle(
-                fontFamily = Geist, fontWeight = FontWeight(if (unit == null) 500 else 450), fontSize = s.toSp(), letterSpacing = (-0.06).em,
-            )
-        }
-        fun unitStyle(s: Dp) = with(density) { TextStyle(fontFamily = Geist, fontWeight = FontWeight(500), fontSize = s.toSp(), letterSpacing = (-0.02).em) }
-        val fits = remember(big, unit, size, constraints.maxWidth, density) {
-            val wide = measurer.measure(big, bigStyle(size), maxLines = 1, softWrap = false).size.width +
-                (unit?.let { measurer.measure(it, unitStyle(unitSize), maxLines = 1).size.width + with(density) { 8.dp.toPx() } } ?: 0f)
-            min(1f, constraints.maxWidth / wide * 0.98f)
-        }
-        // Exactly as high as the figures: the room a font keeps above and below them is a lot at this size.
-        Row(
-            Modifier.layout { row, room ->
-                val placed = row.measure(room)
-                val figures = (size * fits * CAP).roundToPx()
-                layout(placed.width, figures) { placed.place(0, figures - placed[FirstBaseline]) }
-            },
-        ) {
-            Text(big, style = bigStyle(size * fits), color = color, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline().testTag("big"))
-            unit?.let {
-                Spacer(Modifier.width(2.dp))
-                Text(it, style = unitStyle(unitSize * fits.coerceAtLeast(0.8f)), color = color, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
-            }
-        }
+        Text(h.place ?: "Tap to search", style = InkText.plain, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber - 2.dp))
     }
 }
 
 /** What friends should know, why to stop, and the rest: large plain words. */
 @Composable
 private fun More(sizes: InkSizes, ink: Ink, followed: Boolean, alarm: Alarm?, actions: InkActions, onPick: () -> Unit) {
-    val words = BIG_WORD.copy(fontSize = sizes.word, lineHeight = sizes.word * 1.15f)
+    val words = InkText.word.copy(fontSize = sizes.word, lineHeight = sizes.word * 1.15f)
     @Composable fun One(label: String, tag: String, color: Color = ink.ink, modifier: Modifier = Modifier, then: () -> Unit) =
-        Word(label, tag, color, words, modifier.heightIn(min = sizes.row)) { onPick(); then() }
+        InkWord(label, tag, color, words, modifier.heightIn(min = sizes.row)) { onPick(); then() }
     Column(Modifier.testTag("more_open").padding(bottom = if (sizes.numberStays) 14.dp else 4.dp)) {
-        if (followed) Text("Family can follow this ride", style = PLAIN, color = ink.muted, modifier = Modifier.padding(bottom = 16.dp).testTag("followed"))
+        if (followed) Text("Family can follow this ride", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(bottom = 16.dp).testTag("followed"))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Tell them", style = PLAIN, color = ink.muted, modifier = Modifier.padding(bottom = 6.dp))
+                Text("Tell them", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(bottom = 6.dp))
                 for (c in RoadCall.entries) One(c.label, "call_${c.name}", modifier = Modifier.fillMaxWidth()) { actions.call(c) }
             }
             Column(Modifier.weight(1f)) {
-                Text("Halt for", style = PLAIN, color = ink.muted, modifier = Modifier.padding(bottom = 6.dp))
+                Text("Halt for", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(bottom = 6.dp))
                 for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE)) One(r.label, "reason_${r.name}", ink.word, Modifier.fillMaxWidth()) { actions.halt(r) }
             }
         }
@@ -333,25 +275,7 @@ private fun More(sizes: InkSizes, ink: Ink, followed: Boolean, alarm: Alarm?, ac
 
 /** As large as the phone's text size makes it, as long as the word still fits in the circle. */
 @Composable
-internal fun inACircle(): TextStyle = with(LocalDensity.current) { SMALL.copy(letterSpacing = (-0.02).em, fontSize = minOf(17.sp.toDp(), 19.dp).toSp()) }
-
-/** A button that's only a word. */
-@Composable
-private fun Word(label: String, tag: String, color: Color, style: TextStyle, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(Modifier.clip(CORNER).clickable(onClick = onClick).heightIn(min = 56.dp).then(modifier).testTag(tag), contentAlignment = Alignment.CenterStart) {
-        Text(label, style = style, color = color, maxLines = 1, softWrap = false)
-    }
-}
-
-@Composable
-private fun Choice(label: String, tag: String, height: Dp, color: Color, onColor: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = color, contentColor = onColor, modifier = modifier.height(height).testTag(tag)) {
-        Centred { Text(label, style = WORDS, maxLines = 1) }
-    }
-}
-
-@Composable
-private fun Centred(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+internal fun inACircle(): TextStyle = with(LocalDensity.current) { InkText.small.copy(letterSpacing = (-0.02).em, fontSize = minOf(17.sp.toDp(), 19.dp).toSp()) }
 
 @Composable
 private fun AlarmHeadline(alarm: Alarm, sizes: InkSizes, ink: Ink, onDismiss: () -> Unit, modifier: Modifier) {
@@ -368,8 +292,8 @@ private fun AlarmHeadline(alarm: Alarm, sizes: InkSizes, ink: Ink, onDismiss: ()
                 autoSize = TextAutoSize.StepBased(minFontSize = 30.sp, maxFontSize = if (largest > 30.sp) largest else 31.sp, stepSize = 2.sp),
                 modifier = Modifier.heightIn(max = sizes.headline * 2.4f).testTag("halt_headline"),
             )
-            alarm.away?.let { Text(it, style = PLAIN, color = ink.ink, modifier = Modifier.padding(top = 18.dp)) }
-            if (alarm.others.isNotEmpty()) Text("${StopText.names(alarm.others)} called one too", style = PLAIN, color = ink.ink, modifier = Modifier.testTag("halt_others"))
+            alarm.away?.let { Text(it, style = InkText.plain, color = ink.ink, modifier = Modifier.padding(top = 18.dp)) }
+            if (alarm.others.isNotEmpty()) Text("${StopText.names(alarm.others)} called one too", style = InkText.plain, color = ink.ink, modifier = Modifier.testTag("halt_others"))
         }
         // Larger than it looks, for a glove.
         Box(Modifier.size(72.dp).clip(CircleShape).clickable(onClick = onDismiss).testTag("halt_ok"), contentAlignment = Alignment.Center) {
