@@ -22,4 +22,14 @@ class MapStyleTest {
         assertEquals(4, styles.size)
         for (f in styles) assertFalse("${f.name} fixes a width", f.readText().contains("\"weight\""))
     }
+
+    @Test fun `only the land is painted, so roads drawn as surfaces close up aren't white on white`() {
+        // Google's newer renderer draws city streets close up as surfaces, which a colour for every shape turned white.
+        val styles = File("src/main/res/raw").listFiles { f -> f.name.startsWith("map_ink") }!!
+        for (f in styles) {
+            val rules = f.readLines().filter { it.trim().startsWith("{") } // one rule a line
+            for (r in rules) assertFalse("${f.name}: a colour for every shape: $r", "\"featureType\"" !in r && "\"elementType\":\"geometry" in r)
+            assertEquals("${f.name}: every road has a colour", 1, rules.count { "{\"featureType\":\"road\",\"elementType\":\"geometry.fill\"" in it })
+        }
+    }
 }
