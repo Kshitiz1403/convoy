@@ -1306,7 +1306,7 @@ fun RideContent(
             TalkPanel(
                 state.talk, hearing, deaf, away = talkAway,
                 // Taller than what it covers: what it says is above the finger, not under it.
-                minHeight = with(density) { bottomPanelPx.toDp() } + 88.dp, modifier = Modifier.align(Alignment.BottomCenter),
+                minHeight = with(density) { bottomPanelPx.toDp() } + 132.dp, modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 

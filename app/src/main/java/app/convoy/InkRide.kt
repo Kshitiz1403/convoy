@@ -176,7 +176,9 @@ internal fun InkRide(
                 }
                 val fade = 56.dp
                 val density = LocalDensity.current
-                val below = WindowInsets.navigationBars.getBottom(density) + with(density) { (sizes.below + fade - 12.dp).roundToPx() }
+                // Up to where the panel's words start: the fade above them still shows the map, so the map's middle (where the
+                // crosshair puts me) is the middle of what can be seen.
+                val below = WindowInsets.navigationBars.getBottom(density) + with(density) { sizes.below.roundToPx() }
                 Column(
                     Modifier.fillMaxWidth().drawBehind {
                         val h = fade.toPx()
@@ -188,7 +190,7 @@ internal fun InkRide(
                         More(sizes, ink, followed, alarm, actions, onPick = { onOpen(false) })
                     }
                     // The map is told about this part only: what's under More covers it for a moment, and shouldn't move it.
-                    Column(Modifier.onSizeChanged { if (!open) onHeight(it.height + below) }) {
+                    Column(Modifier.testTag("ride_panel").onSizeChanged { if (!open) onHeight(it.height + below) }) {
                         if (alarm != null && !open) actions.help?.let {
                             InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
                             Spacer(Modifier.height(10.dp))
