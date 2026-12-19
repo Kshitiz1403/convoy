@@ -6,7 +6,7 @@ const path = require("path");
 const vm = require("vm");
 
 const html = fs.readFileSync(path.join(__dirname, "../hosting/live.html"), "utf8");
-const script = html.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+const script = html.match(/<script>\r?\n([\s\S]*?)<\/script>/)[1];
 
 /** The page with a given address, in a pretend browser. [answer]: what the database says, as [status, JSON]. */
 function open(hash, answer = [200, null]) {
