@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /** Navigating to a friend: tap their chip or their marker, then Navigate. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [36])
+@Config(application = Application::class, sdk = [36], qualifiers = "w360dp-h640dp-xhdpi") // the smallest phone there is
 class RiderCardTest {
     @get:Rule val compose = createComposeRule()
 

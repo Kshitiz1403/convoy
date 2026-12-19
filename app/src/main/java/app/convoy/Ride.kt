@@ -41,7 +41,8 @@ import kotlin.random.Random
  *                                        version, seen, (which Convoy they have, and when they last opened it)
  *                                        fuelKm?,  about how far their tank still goes
  *                                        looking,  Convoy is in front of them: friends who save power then share every position
- *                                        medical?}  {blood?, notes?, homeName?, homePhone?}: see [Medical]
+ *                                        medical?,  {blood?, notes?, homeName?, homePhone?}: see [Medical]
+ *                                        talk}  hears what friends say: see [Talk]
  *   groups/{code}/dest, /regroup        {lat, lng, label, by, byName, ts}
  *   groups/{code}/stops/{id}            {lat, lng, label, by, byName, ts, order}  on the way to the destination
  *   groups/{code}/visits/{place}/{uid}  {at?, left?}  who got to a place and left it when: see [Route]
@@ -50,6 +51,7 @@ import kotlin.random.Random
  *   groups/{code}/calls/{id}            {kind, uid, name, lat, lng, ts, sentAt}  road calls (a separate node:
  *                                       versions before 0.10.0 read every event as a halt)
  *   groups/{code}/acks/{eventId}/{uid}  ts
+ *   groups/{code}/talk/{id}             {uid, name, ts, sentAt, ms, audio}  what someone said ([Talk]), for ten minutes
  *   groups/{code}/rides, /trails        past rides: see [FirebaseRides]
  *   usage/{day}/{uid}                   how often each rider uses what: see [FirebaseUsage]
  *   groups/{code}/family                {key, by, byName, ts}  the link family can follow every ride of the group on
@@ -116,6 +118,9 @@ object Ride {
     val crashDetection: StateFlow<Boolean> = _crashDetection.asStateFlow()
     private val _savePower = MutableStateFlow(false)
     val savePower: StateFlow<Boolean> = _savePower.asStateFlow()
+    private val _talkOn = MutableStateFlow(true)
+    val talkOn: StateFlow<Boolean> = _talkOn.asStateFlow()
+
     /** Who each of my SOS calls is being texted to, by its id: for the card. Written by the ride service. */
     val sosTexted = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -244,6 +249,7 @@ object Ride {
         _crashDetection.value = prefs.crashDetection
         _savePower.value = prefs.savePower
         _intercomHalt.value = prefs.intercomHalt
+        _talkOn.value = prefs.talk
         _showTrails.value = prefs.trails
         // With a ride Android or a phone maker cut short: it's still going to be added, when it's resumed or kept.
         _riddenM.value = prefs.riddenM + (runCatching { RideInProgress(context.filesDir).recorder()?.distanceM }.getOrNull() ?: 0.0)
@@ -279,7 +285,7 @@ object Ride {
     private fun presence() = mapOf(
         "name" to prefs.name, "version" to BuildConfig.VERSION_NAME, "seen" to ServerValue.TIMESTAMP,
         "phone" to sharedPhone(), // again each time: one typed without signal may not have got out
-        "medical" to prefs.medical.toFields(),
+        "medical" to prefs.medical.toFields(), "talk" to prefs.talk,
     )
 
     /** Serialises sign-in so two concurrent first-launch calls can't create two different anonymous users. */
@@ -382,6 +388,14 @@ object Ride {
     fun setSavePower(on: Boolean) {
         prefs.savePower = on
         _savePower.value = on
+    }
+
+    /** Hold to talk, on or off: friends are told, so they know who hears them. */
+    fun setTalk(on: Boolean) {
+        prefs.talk = on
+        _talkOn.value = on
+        val me = _uid.value ?: return
+        groupRef()?.child("riders/$me/talk")?.setValue(on)
     }
 
     fun setIntercomHalt(on: Boolean) {
@@ -696,6 +710,7 @@ object Ride {
             fuelKm = s.num("fuelKm")?.toInt(),
             looking = s.child("looking").value as? Boolean,
             medical = s.child("medical").let { m -> Medical.of { m.str(it) } },
+            talk = s.child("talk").value == true,
         )
     }
 
