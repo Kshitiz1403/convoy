@@ -98,6 +98,8 @@ class CrosshairTest {
             Snapshot.sendApplyNotifications()
         }
         compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle() // laid out again, and only then is the map told
+        compose.mainClock.advanceTimeBy(300)
         val words = compose.onNodeWithTag("settings", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("the clock is there: $words", words.top >= 52.dp)
         middleOfWhatShows(top = words.bottom)
