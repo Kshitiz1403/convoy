@@ -164,7 +164,7 @@ The APK ends up at `Convoy.apk` in this folder.
    unknown developer, choose **Install anyway**. This is expected for an app that isn't from the Play Store.
 3. Open Convoy and enter your name. One person taps **Create a new group** and shares the group link
    (the share button at the top). Everyone else taps the link and then **Join group**, or types the
-   6-letter code.
+   6-letter code. If a friend there has the same name, Convoy asks whether that was you, and else to pick another one.
 4. Tap **Start ride** and allow location (**Precise**, *While using the app*) and notifications.
 5. When asked, let Convoy run **unrestricted** in the background. Some phone makers also need:
    - **Xiaomi / Redmi / POCO**: App info → *Autostart* on, *Battery saver* → **No restrictions**
@@ -351,7 +351,8 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     can see all of it, and Convoy has no way to delete it.** (The project's owner can, in the Firebase console
     under `groups/{code}/rides` and `trails`.)
   - Without signal a ride waits on your phone, also if you close Convoy, and rides you've opened before still open.
-  - New phone or reinstalled? Join the group again with the same name and the rides are back.
+  - New phone or reinstalled? Join the group again with the same name and the rides are back. Convoy asks whether the rider
+    with your name is you: tap **That's me**.
   - A friend on a version before 0.20.0 doesn't send their part. You then see what your phone received of them,
     with a thin straight line where it missed a stretch.
   - A ride carries on if Android restarts Convoy, or if you tap **Start ride** again within 30 minutes of it being

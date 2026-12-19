@@ -51,7 +51,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-/** Settings, as a full page over the map. Name changes are saved when you leave the page. */
+/**
+ * Settings, as a full page over the map. Name changes are saved when you leave the page.
+ *
+ * @param namesake who else in the group goes by a name
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -66,9 +70,15 @@ fun SettingsScreen(
     care: List<CareState> = emptyList(),
     onCare: () -> Unit = {},
     initialMedical: Boolean = false,
+    namesake: (String) -> Rider? = { null },
 ) {
     var medicalOpen by remember { mutableStateOf(initialMedical) }
     var name by remember { mutableStateOf(settings.name) }
+    // Only a new one: whoever has had the same name since before this was checked isn't nagged about it.
+    val other = if (Names.clean(name).equals(settings.name, ignoreCase = true)) null else namesake(name)
+    /** An old me, from before a reinstall: the name that was mine, I can have back. */
+    var thatsMe by remember { mutableStateOf<String?>(null) }
+    val taken = other != null && !Names.clean(name).equals(thatsMe, ignoreCase = true)
     var phone by remember { mutableStateOf(settings.phone) }
     var newNumber by remember { mutableStateOf("") }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -76,7 +86,7 @@ fun SettingsScreen(
     val signals = LocalSignals.current
 
     fun close() {
-        name.trim().takeIf { it.isNotEmpty() && it != settings.name }?.let(actions::setName)
+        Names.clean(name).takeIf { it.isNotEmpty() && it != settings.name && !taken }?.let(actions::setName)
         phone.trim().takeIf { it != settings.phone }?.let(actions::setPhone)
         onBack()
     }
@@ -93,11 +103,22 @@ fun SettingsScreen(
                     value = name,
                     onValueChange = { name = it.take(20) },
                     label = { Text("Your name") },
-                    supportingText = { Text("Friends see this on the map and in alerts") },
+                    supportingText = {
+                        Text(
+                            if (taken) "There's already a ${other.name} in this group, so your name stays ${settings.name}."
+                            else "Friends see this on the map and in alerts",
+                        )
+                    },
+                    isError = taken,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("my_name"),
                 )
+                if (taken) {
+                    TextButton(onClick = { thatsMe = Names.clean(name) }, modifier = Modifier.padding(horizontal = 16.dp).testTag("name_me")) {
+                        Text("That was me, on another phone")
+                    }
+                }
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it.take(20) },

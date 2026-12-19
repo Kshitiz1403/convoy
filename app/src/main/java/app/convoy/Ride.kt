@@ -322,12 +322,19 @@ object Ride {
         return code
     }
 
-    /** Joins an existing group. Throws with a user-facing message on failure. */
-    suspend fun joinGroup(rawCode: String) {
+    /**
+     * Joins an existing group. Throws with a user-facing message on failure, and [SameName] if someone there has my name:
+     * [thatsMe] joins anyway.
+     */
+    suspend fun joinGroup(rawCode: String, thatsMe: Boolean = false) {
         val code = rawCode.trim().uppercase()
         val me = signIn() ?: throw IllegalStateException(_authError.value)
         val exists = withNetTimeout { db.getReference("groups/$code/meta").get().await().exists() }
         if (!exists) throw IllegalArgumentException("There's no group with code $code.")
+        if (!thatsMe) {
+            val riders = withNetTimeout { db.getReference("groups/$code/riders").get().await() }.children.mapNotNull(::parseRider)
+            Names.taken(prefs.name, riders, me)?.let { throw SameName(it) }
+        }
         enter(code, me)
     }
 

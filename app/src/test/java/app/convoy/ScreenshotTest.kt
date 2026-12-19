@@ -59,6 +59,22 @@ class ScreenshotTest {
     @Test fun joinFromLink() = shoot("01b_join_from_link") {
         JoinContent("Ravi", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
     }
+    private val rahul = Rider("r1", "Rahul", null, null, 0.0, null, Fake.NOW - 12 * 86_400_000L, null, riding = false)
+    @Test fun joinSameName() = shoot("01c_join_same_name") {
+        JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
+        SameNameDialog(rahul, Fake.NOW, {}, {}, {})
+    }
+    @Test fun joinSameNameDark() = shoot("01c_join_same_name_dark", dark = true) {
+        JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {})
+        SameNameDialog(rahul.copy(riding = true, ts = Fake.NOW), Fake.NOW, {}, {}, {})
+    }
+    @Test fun joinOtherName() = shoot("01d_join_pick_another_name") {
+        JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, takenName = "Rahul")
+    }
+    @Test fun settingsSameName() = ride(
+        "08h_settings_same_name", page = RidePage.SETTINGS,
+        then = { compose.onNodeWithTag("my_name").performTextReplacement("Ravi"); compose.mainClock.advanceTimeBy(1_000) },
+    )
     @Test fun setupNeeded() = shoot("02_setup_needed") {
         SetupNeededScreen("Firebase isn't configured: app/google-services.json was missing when this APK was built.")
     }
