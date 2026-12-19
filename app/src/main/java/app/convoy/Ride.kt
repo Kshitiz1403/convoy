@@ -296,6 +296,11 @@ object Ride {
         try {
             val user = withTimeout(20_000) { auth.signInAnonymously().await().user }
             _authError.value = null
+            // The database has been connecting meanwhile. If it asked who I am just before this, its "nobody" can arrive after
+            // the news that I'm signed in and replace it (firebase-database 23.0.0). Everything is then refused, "Permission
+            // denied", until Convoy is opened again. Connecting anew makes it ask again.
+            db.goOffline()
+            db.goOnline()
             _uid.value = user?.uid
             user?.uid
         } catch (e: Exception) {
