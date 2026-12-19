@@ -186,6 +186,7 @@ private fun JoinScreen() {
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var sameName by remember { mutableStateOf<SameName?>(null) }
     val authError by Ride.authError.collectAsStateWithLifecycle()
 
     // Opened from a group link: fill in its code.
@@ -200,12 +201,14 @@ private fun JoinScreen() {
     }
 
     fun run(action: suspend () -> Unit) {
-        Ride.prefs.name = name.trim()
+        Ride.prefs.name = Names.clean(name)
         busy = true
         error = null
         scope.launch {
             try {
                 action()
+            } catch (e: SameName) {
+                sameName = e
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {
@@ -219,7 +222,7 @@ private fun JoinScreen() {
         code = code,
         busy = busy,
         error = error ?: authError,
-        onNameChange = { name = it.take(20) },
+        onNameChange = { name = it.take(Names.MAX) },
         onCodeChange = { v ->
             code = v.uppercase().filter { it.isLetterOrDigit() }.take(6)
             fromLink = false
@@ -228,6 +231,14 @@ private fun JoinScreen() {
         onJoin = { run { Ride.joinGroup(code) } },
         fromLink = fromLink,
     )
+    BottomCard(sameName, name = { "Is that you?" }, onDismiss = { sameName = null }, onHeight = {}) { same ->
+        SameNameCard(
+            same.other, parse(same.color), typed = name, now = Ride.now(),
+            onMe = { sameName = null; run { Ride.joinGroup(code, thatsMe = true) } },
+            onPicked = { new -> sameName = null; name = new; run { Ride.joinGroup(code) } },
+            onClose = { sameName = null },
+        )
+    }
 }
 
 /** The join screen as a pure function of its inputs. [fromLink]: [code] came from a group link. */

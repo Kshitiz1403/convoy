@@ -1380,6 +1380,7 @@ fun RideContent(
                 onPastRides = ::showPastRides,
                 care = state.care,
                 onCare = ::showCare,
+                namesake = { Names.taken(it, state.riders.values, state.myId) },
             )
             RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
             RidePage.PAST_RIDES -> PastRidesPage(

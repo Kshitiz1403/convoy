@@ -296,6 +296,11 @@ object Ride {
         try {
             val user = withTimeout(20_000) { auth.signInAnonymously().await().user }
             _authError.value = null
+            // The database has been connecting meanwhile. If it asked who I am just before this, its "nobody" can arrive after
+            // the news that I'm signed in and replace it (firebase-database 23.0.0). Everything is then refused, "Permission
+            // denied", until Convoy is opened again. Connecting anew makes it ask again.
+            db.goOffline()
+            db.goOnline()
             _uid.value = user?.uid
             user?.uid
         } catch (e: Exception) {
@@ -322,12 +327,19 @@ object Ride {
         return code
     }
 
-    /** Joins an existing group. Throws with a user-facing message on failure. */
-    suspend fun joinGroup(rawCode: String) {
+    /**
+     * Joins an existing group. Throws with a user-facing message on failure, and [SameName] if someone there has my name:
+     * [thatsMe] joins anyway.
+     */
+    suspend fun joinGroup(rawCode: String, thatsMe: Boolean = false) {
         val code = rawCode.trim().uppercase()
         val me = signIn() ?: throw IllegalStateException(_authError.value)
         val exists = withNetTimeout { db.getReference("groups/$code/meta").get().await().exists() }
         if (!exists) throw IllegalArgumentException("There's no group with code $code.")
+        if (!thatsMe) {
+            val riders = withNetTimeout { db.getReference("groups/$code/riders").get().await() }.children.mapNotNull(::parseRider)
+            Names.taken(prefs.name, riders, me)?.let { throw SameName(it, riderColor(it.uid, riders.map { r -> r.uid }.sorted())) }
+        }
         enter(code, me)
     }
 
