@@ -64,12 +64,23 @@ class FuelTest {
 
     @Test fun `remembered on the phone, with the bike's numbers`() {
         val prefs = Prefs(ApplicationProvider.getApplicationContext<Context>())
-        assertTrue(prefs.fuelOn)
         assertNull(prefs.fuel)
         prefs.fuel = Fuel(455.5, 1_000.0, t0)
         assertEquals(Fuel(455.5, 1_000.0, t0), prefs.fuel)
         prefs.fuel = null
         assertNull(prefs.fuel)
+    }
+
+    @Test fun `off unless turned on, but who was already using it keeps it`() {
+        val prefs = Prefs(ApplicationProvider.getApplicationContext<Context>())
+        assertFalse(prefs.fuelOn)
+        prefs.fuelByRange = false // what saving the card does
+        prefs.fuel = Fuel(455.5, 1_000.0, t0)
+        assertTrue(prefs.fuelOn)
+        prefs.fuel = null // an odometer reading said it's used up
+        assertTrue(prefs.fuelOn)
+        prefs.fuelOn = false
+        assertFalse("their own choice comes first", prefs.fuelOn)
     }
 
     @Test fun `it's an estimate, and reads like one`() {
@@ -90,6 +101,9 @@ class FuelTest {
         assertTrue(FuelText.reach(40.0, 58_400.0, "Lonavala")!!.text.startsWith("Not enough for Lonavala"))
         assertNull(FuelText.reach(null, 58_400.0, "Lonavala"))
         assertNull(FuelText.reach(98.0, null, "Lonavala"))
+        assertEquals("the longest one fills the width", 455.0, FuelText.scale(33.0, listOf(85, 120), 58.4, 455.0)!!, 0.0)
+        assertEquals(98.0, FuelText.scale(98.0, emptyList(), 58.4, null)!!, 0.0)
+        assertNull("nothing to compare with", FuelText.scale(98.0, emptyList(), null, null))
     }
 
     // --- my own warnings ---
@@ -164,15 +178,15 @@ class FuelTest {
 
     @Test fun `the smallest tank comes first`() {
         val meera = ravi(40).copy(uid = "meera", name = "Meera")
-        assertEquals("Meera 40 km · Ravi 120 km", FuelText.friends(listOf(ravi(120), meera, ravi(7).copy(uid = "me")), "me", t0))
-        assertNull(FuelText.friends(listOf(ravi(null)), "me", t0))
+        assertEquals(listOf("Meera" to 40, "Ravi" to 120), FuelText.friends(listOf(ravi(120), meera, ravi(7).copy(uid = "me")), "me", t0).map { (r, km) -> r.name to km })
+        assertTrue(FuelText.friends(listOf(ravi(null)), "me", t0).isEmpty())
     }
 
     // --- the card ---
 
     private val did = mutableListOf<String>()
     private var state by mutableStateOf(Fake.riding)
-    private var settings by mutableStateOf(Fake.settings)
+    private var settings by mutableStateOf(Fake.settings.copy(fuel = true))
     private val actions = object : NoActions() {
         override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) { did += "$rangeKm $kmPerLitre $tankLitres" }
         override fun findPetrolPump() { did += "pump" }
@@ -199,9 +213,8 @@ class FuelTest {
         type("fuel_litres", "13")
         compose.onNodeWithTag("fuel_save").assertIsNotEnabled()
         type("fuel_mileage", "35")
-        note("That's about 455 km.")
-        tap("fuel_full")
-        note("Next time, one tap fills this in.")
+        note("About 455 km")
+        tap("fuel_is_full")
         tap("fuel_save")
         assertEquals(listOf("455.0 35.0 13.0"), did)
         compose.onNodeWithTag("fuel_card").assertDoesNotExist()
@@ -209,19 +222,47 @@ class FuelTest {
 
     @Test fun `next time a full tank is one tap`() {
         show(Fake.riding.copy(kmPerLitre = 35.0, tankLitres = 13.0, fuelLeftKm = 33.0))
-        assertEquals("35", typed("fuel_mileage"))
-        compose.onNodeWithText("Full tank, 13 l").assertExists()
+        compose.onNodeWithText("13 litres, about 455 km").assertExists()
+        compose.onNodeWithTag("fuel_litres").assertDoesNotExist()
         tap("fuel_full")
-        assertEquals("13", typed("fuel_litres"))
+        assertEquals(listOf("455.0 35.0 13.0"), did)
+        compose.onNodeWithTag("fuel_card").assertDoesNotExist()
+    }
+
+    @Test fun `also when Convoy thinks the tank is empty`() {
+        show(Fake.riding.copy(kmPerLitre = 35.0, tankLitres = 13.0))
+        compose.onNodeWithTag("fuel_card").assertTextEquals("Filled up?")
+        compose.onNodeWithTag("fuel_added").assertDoesNotExist()
+        tap("fuel_full")
+        assertEquals(listOf("455.0 35.0 13.0"), did)
+    }
+
+    @Test fun `filled up, but how big the tank is isn't known yet`() {
+        show(Fake.riding.copy(kmPerLitre = 35.0, fuelLeftKm = 33.0))
+        tap("fuel_full")
+        assertEquals(emptyList<String>(), did)
+        type("fuel_litres", "13")
         tap("fuel_save")
         assertEquals(listOf("455.0 35.0 13.0"), did)
+    }
+
+    @Test fun `another amount isn't a full tank`() {
+        show(Fake.riding.copy(kmPerLitre = 35.0, tankLitres = 13.0, fuelLeftKm = 33.0))
+        tap("fuel_other")
+        assertEquals("35", typed("fuel_mileage"))
+        tap("fuel_is_full")
+        assertEquals("13", typed("fuel_litres"))
+        type("fuel_litres", "6")
+        tap("fuel_save")
+        assertEquals(listOf("210.0 35.0 null"), did)
     }
 
     @Test fun `five litres on top of what was left, but not more than the tank holds`() {
         show(Fake.riding.copy(kmPerLitre = 40.0, tankLitres = 13.0, fuelLeftKm = 33.0))
         tap("fuel_added")
+        compose.onNodeWithTag("fuel_by_range").assertDoesNotExist()
         type("fuel_litres", "5")
-        note("With what was left, that's about 235 km.")
+        note("About 235 km, with what was left")
         type("fuel_litres", "12.8")
         tap("fuel_save")
         assertEquals(listOf("520.0 40.0 null"), did)
@@ -230,6 +271,15 @@ class FuelTest {
     @Test fun `topping up needs to know what was left`() {
         show(Fake.riding.copy(kmPerLitre = 40.0))
         compose.onNodeWithTag("fuel_added").assertDoesNotExist()
+    }
+
+    @Test fun `back to how things stand, without saving`() {
+        show(Fake.riding.copy(kmPerLitre = 40.0, fuelLeftKm = 33.0))
+        tap("fuel_added")
+        type("fuel_litres", "5")
+        tap("fuel_back")
+        compose.onNodeWithTag("fuel_card").assertTextEquals("Fuel for about 35 km")
+        assertEquals(emptyList<String>(), did)
     }
 
     @Test fun `or the range from the bike's display`() {
@@ -245,6 +295,17 @@ class FuelTest {
         show(Fake.riding.copy(fuelByRange = true))
         compose.onNodeWithTag("fuel_range").assertExists()
         compose.onNodeWithTag("fuel_litres").assertDoesNotExist()
+        compose.onNodeWithTag("fuel_pump").assertExists()
+    }
+
+    @Test fun `and then filling up asks for the new range`() {
+        show(Fake.riding.copy(fuelByRange = true, kmPerLitre = 35.0, tankLitres = 13.0, fuelLeftKm = 33.0))
+        compose.onNodeWithText("Enter the new range").assertExists()
+        compose.onNodeWithTag("fuel_other").assertDoesNotExist()
+        tap("fuel_full")
+        type("fuel_range", "390")
+        tap("fuel_save")
+        assertEquals(listOf("390.0 null null"), did)
     }
 
     @Test fun `nonsense can't be saved`() {
@@ -259,7 +320,9 @@ class FuelTest {
         show(Fake.onTheWay.copy(fuelLeftKm = 33.0, riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 40))))
         compose.onNodeWithTag("fuel_card").assertTextEquals("Fuel for about 35 km")
         compose.onNodeWithTag("fuel_reach").assertTextContains("Not enough for Lonavala, 58 km away", substring = true)
-        compose.onNodeWithTag("fuel_friends").assertTextEquals("Ravi 40 km")
+        compose.onNodeWithTag("fuel_mine").assertTextContains("35 km")
+        compose.onNodeWithTag("fuel_of_ravi").assertTextContains("Ravi").assertTextContains("40 km")
+        compose.onNodeWithTag("fuel_of_meera").assertDoesNotExist() // doesn't say
         tap("fuel_pump")
         assertEquals(listOf("pump"), did)
     }
@@ -288,5 +351,9 @@ class FuelTest {
         show(Fake.notRiding, dialog = null, page = RidePage.SETTINGS)
         compose.onNodeWithText("Fuel range").performClick()
         assertEquals(listOf("fuel false"), did)
+        compose.runOnUiThread { settings = Fake.settings; Snapshot.sendApplyNotifications() }
+        settle()
+        compose.onNodeWithText("Fuel range").performClick()
+        assertEquals("off unless turned on", listOf("fuel false", "fuel true"), did)
     }
 }

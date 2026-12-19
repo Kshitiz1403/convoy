@@ -55,18 +55,25 @@ object FuelText {
         val km = meters / 1000
         val spare = leftKm - km
         return when {
-            spare < 0 -> Reach("Not enough for $label, ${EtaText.distance(meters)} away. You'll need fuel on the way.", enough = false)
-            spare < FuelLevel.VERY_LOW.km -> Reach("Only just enough for $label, ${EtaText.distance(meters)} away.", enough = false)
-            else -> Reach("Enough for $label, ${EtaText.distance(meters)} away, with about ${about(spare)} km to spare.", enough = true)
+            spare < 0 -> Reach("Not enough for $label, ${EtaText.distance(meters)} away. You'll need fuel on the way.", enough = false, km)
+            spare < FuelLevel.VERY_LOW.km -> Reach("Only just enough for $label, ${EtaText.distance(meters)} away.", enough = false, km)
+            else -> Reach("Enough for $label, ${EtaText.distance(meters)} away, with about ${about(spare)} km to spare.", enough = true, km)
         }
     }
 
-    data class Reach(val text: String, val enough: Boolean)
+    /** @param km how far it is */
+    data class Reach(val text: String, val enough: Boolean, val km: Double)
 
-    /** Whose tank is the smallest comes first: "Ravi 40 km · Meera 120 km". Only friends on a ride who say. */
-    fun friends(riders: Collection<Rider>, myId: String?, now: Long): String? = riders
-        .filter { it.uid != myId && it.riding && now - it.ts <= Thresholds.STALE_MS && it.fuelKm != null }
-        .sortedBy { it.fuelKm }
-        .joinToString(" · ") { "${it.name} ${about(it.fuelKm!!.toDouble())} km" }
-        .ifEmpty { null }
+    /** How far friends' tanks go, the smallest first. Only those on a ride who say. */
+    fun friends(riders: Collection<Rider>, myId: String?, now: Long): List<Pair<Rider, Int>> = riders
+        .filter { it.uid != myId && it.riding && now - it.ts <= Thresholds.STALE_MS }
+        .mapNotNull { r -> r.fuelKm?.let { r to about(it.toDouble()) } }
+        .sortedBy { it.second }
+
+    /**
+     * How many km the full width of the bars stands for: everyone's tank fits, and so does the destination. Null if there's
+     * nothing to compare my tank with.
+     */
+    fun scale(left: Double?, friends: List<Int>, destKm: Double?, fullRange: Double?): Double? =
+        (friends.map(Int::toDouble) + listOfNotNull(destKm, fullRange)).maxOrNull()?.let { maxOf(it, left ?: 0.0, 1.0) }
 }

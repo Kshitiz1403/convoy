@@ -82,9 +82,12 @@ class Prefs(context: Context) {
             else putInt("odoKm", v.readingKm).putLong("odoAtM", v.atRiddenM.toLong()).putLong("odoAt", v.at)
         }.apply()
 
-    /** Show how far the tank still goes, and warn: on unless the rider turns it off. Nothing happens until they fill it in. */
+    /**
+     * Show how far the tank still goes, and warn: off unless the rider turns it on. Before 0.34.0 it was on, so whoever has
+     * ever filled in their tank ([fuelByRange] is kept with it) keeps it.
+     */
     var fuelOn: Boolean
-        get() = sp.getBoolean("fuelOn", true)
+        get() = sp.getBoolean("fuelOn", sp.contains("fuelByRange"))
         set(v) = sp.edit().putBoolean("fuelOn", v).apply()
 
     var fuel: Fuel?
