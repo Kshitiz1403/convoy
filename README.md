@@ -14,6 +14,7 @@ A small Android app for riding in a group of 2–3 friends:
 - **Speed dial**: call a friend with two taps, without leaving for the phone app.
 - **An SOS that reaches everyone**: friends who aren't riding too, with Convoy closed, and your family by text. It opens a card
   with 112, where you are, and what a doctor would ask.
+- **Family can follow along** on a web page, without Convoy: just this ride, or every ride of the group.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
 
@@ -71,7 +72,8 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
 6. **Group links (optional).** Share sends a link like `https://<project-id>.web.app/join/K7QX2M`.
    Tapping it opens Convoy with the code filled in. On a phone without Convoy, the link is a page with the
    code and a download button. The page is in [`hosting/`](hosting) and is free on Firebase Hosting:
-   - Set `joinHost` in `app/build.gradle.kts` to your project's `<project-id>.web.app`.
+   - Set `joinHost` in `app/build.gradle.kts` to your project's `<project-id>.web.app`, and the database address at the top of
+     the script in `hosting/live.html` (the page family follows a ride on) to yours.
    - Put your signing key's **SHA-256** in `hosting/.well-known/assetlinks.json`, so Android opens the
      links straight in Convoy. Get it from a built APK with
      `apksigner verify --print-certs Convoy.apk` (in the Android SDK's `build-tools`), written with colons.
@@ -287,6 +289,15 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes (while your ride runs);
   the time in the text tells the reader how old it is when it finally arrives. Cancelling a texted SOS
   texts the same people that it's cancelled. Normal SMS charges apply.
+- **Letting family follow**: tap the group code at the top, pick which rides, and **Send link**. They open a web page with a map:
+  where you are, how fast, where you're heading and when you get there, and an SOS if you send one. They don't need an app.
+  - **This ride** shows only you. When you end the ride, the page says so and no longer where you are. You can make the link
+    before you set off.
+  - **Every ride** is one lasting link for the whole group: it shows everyone who's riding, now and on later rides. Everyone in the
+    group sees in Convoy that it's on ("*family can follow*") and who made it, and anyone can **Stop** it, for everybody. Friends
+    show up from 0.30.0.
+  - **Whoever has a link can open it**, so send it to people you trust. It never shows the group code, phone numbers or medical
+    details, and can't be guessed. With no news for a few minutes the page says so, and that it's usually a stretch without network.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
 - **Ride trails**: everyone's path from the last 3 hours is drawn in their colour, so you can see who took a
   different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
@@ -370,7 +381,7 @@ friends turn it on, and you can switch it during a ride:
   - It needs the `usage` part of `database.rules.json`. Until that's deployed, the counts wait on the phones.
 - **Services used**: Firebase (positions, halts and past rides; Cloud Functions and Cloud Messaging for ride invites and SOS), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
-  names), GitHub Releases (updates), and Firebase Hosting (the group link page). All are free at this scale.
+  names), GitHub Releases (updates), and Firebase Hosting (the group link page, and the page family follows a ride on; that one gets its map from OpenFreeMap and its map software from jsDelivr, neither of which is told whose ride it is). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
   key's Android restriction too, or Google Maps won't load there (and the app falls back to OpenFreeMap).
   Its SHA-256 also goes in `hosting/.well-known/assetlinks.json`, or group links open the web page
@@ -382,8 +393,9 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
+| Family's web page | `node tools/test-live-page.js` | What `hosting/live.html` says during, before and after a ride, for one rider and for a group |
 | Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
@@ -438,6 +450,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `tools/usage.js` | Prints those counts per person |
 | `ConvoyMessagingService.kt` | Receives the pushes (even with Convoy closed) and shows the Join or SOS notification |
 | `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
+| `FamilyLink.kt` | The links family follows a ride on: what their page is told, and the share card |
 | `functions/index.js`, `functions/messages.js` | The only server code: turns "ride started" and an SOS in the database into a push to the group |
-| `hosting/` | The group link page and `assetlinks.json` (`firebase deploy --only hosting`) |
+| `hosting/` | The group link page, the page family follows a ride on (`live.html`) and `assetlinks.json` (`firebase deploy --only hosting`) |
 | `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |

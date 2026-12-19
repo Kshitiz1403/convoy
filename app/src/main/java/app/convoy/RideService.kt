@@ -333,7 +333,10 @@ class RideService : Service() {
             Diag.log("battery used: $it")
         }
         keepRide()
-        if (running) Ride.setRiding(false)
+        if (running) {
+            Ride.setRiding(false)
+            FamilyLink.rideOver()
+        }
         Ride.prefs.rideActive = false
         cleanup()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -409,6 +412,7 @@ class RideService : Service() {
         if (unfinished == null) {
             PastRides.keepUnfinished(::colorOf, force = true)
             files.clear()
+            FamilyLink.rideBegins()
             Usage.rideBegun()
         }
         val r = unfinished ?: RideRecorder(now)
@@ -785,7 +789,9 @@ class RideService : Service() {
     private fun shareLocation(loc: Location) {
         val now = System.currentTimeMillis()
         val watched = Power.watched(Ride.riders.value, Ride.uid.value, Ride.now())
-        if (now - sharedAt < Power.shareEveryMs(Ride.savePower.value, pace, watched, lowBattery)) return
+        val everyMs = Power.shareEveryMs(Ride.savePower.value, pace, watched, lowBattery)
+        FamilyLink.update(loc, stillSince = anchor?.time, battery = batteryPercent(), everyMs = everyMs)
+        if (now - sharedAt < everyMs) return
         sharedAt = now
         Ride.publishLocation(loc, stillSince = anchor?.time ?: loc.time, battery = batteryPercent())
     }

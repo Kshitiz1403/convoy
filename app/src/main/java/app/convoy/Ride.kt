@@ -52,6 +52,9 @@ import kotlin.random.Random
  *   groups/{code}/acks/{eventId}/{uid}  ts
  *   groups/{code}/rides, /trails        past rides: see [FirebaseRides]
  *   usage/{day}/{uid}                   how often each rider uses what: see [FirebaseUsage]
+ *   groups/{code}/family                {key, by, byName, ts}  the link family can follow every ride of the group on
+ *   live/{key}, follow/{key}            what family sees on a web page, of one ride or of the group: see [FamilyPage]
+ *   followOf/{key}                      the group of a lasting link; only the rules read it
  */
 object Ride {
     private const val TAG = "Convoy"
@@ -96,6 +99,9 @@ object Ride {
     /** eventId -> (uid -> ack time) */
     private val _acks = MutableStateFlow<Map<String, Map<String, Long>>>(emptyMap())
     val acks: StateFlow<Map<String, Map<String, Long>>> = _acks.asStateFlow()
+    /** The link family can follow every ride of this group on, if someone made one. */
+    private val _groupLink = MutableStateFlow<GroupLink?>(null)
+    val groupLink: StateFlow<GroupLink?> = _groupLink.asStateFlow()
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     private val _bubbleEnabled = MutableStateFlow(true)
@@ -243,6 +249,7 @@ object Ride {
         _riddenM.value = prefs.riddenM + (runCatching { RideInProgress(context.filesDir).recorder()?.distanceM }.getOrNull() ?: 0.0)
         _fuel.value = prefs.fuel
         _fuelOn.value = prefs.fuelOn
+        FamilyLink.init()
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."
             return
@@ -322,6 +329,7 @@ object Ride {
         val me = _uid.value
         val g = groupRef()
         looking?.cancel()
+        FamilyLink.leaving()
         if (me != null && g != null) {
             g.child("riders/$me/looking").onDisconnect().cancel() // or it would bring back a nameless me
             g.child("riders/$me").removeValue()
@@ -606,6 +614,7 @@ object Ride {
         }
         watch(g.child("dest")) { _dest.value = parsePlace(it) }
         watch(g.child("regroup")) { _regroup.value = parsePlace(it) }
+        watch(g.child("family")) { s -> _groupLink.value = s.str("key")?.let { GroupLink(it, s.str("by").orEmpty(), s.str("byName") ?: "a friend") } }
         watch(g.child("stops")) { s -> _stops.value = s.children.mapNotNull(::parsePlace) }
         watch(g.child("visits")) { s ->
             val first = _visits.value == null
@@ -642,6 +651,7 @@ object Ride {
         _trails.value = emptyMap()
         _dest.value = null
         _regroup.value = null
+        _groupLink.value = null
         _stops.value = emptyList()
         _visits.value = null
         _halts.value = emptyList()

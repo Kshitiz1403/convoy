@@ -125,6 +125,66 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await denied("...and nothing next to them", call("PUT", `${U}/asha`, "asha", used({ lat: 18.5 })));
   await denied("only under a day", call("PUT", "usage/everything/asha", "asha", used()));
 
+  // A ride that family follows on a web page: whoever has the key reads it, without signing in. Only its rider writes.
+  const KEY = "live/abcdefghijklmnopqrstuvwx";
+  const soon = () => Date.now() + 12 * 3600 * 1000;
+  const seen = (more = {}) => ({
+    uid: "asha", name: "Asha", lat: 18.5, lng: 73.8, speed: 14.2, stillSince: 1, battery: 80, at: 1, until: soon(),
+    dest: { label: "Lonavala", lat: 18.75, lng: 73.41 }, eta: 2, ...more,
+  });
+  await allowed("Asha makes a link for her family", call("PUT", KEY, "asha", { uid: "asha", name: "Asha", until: soon() }));
+  await allowed("...and rides", call("PUT", KEY, "asha", seen()));
+  check("family sees it without signing in", (await call("GET", KEY, null)).json?.lat === 18.5);
+  await denied("nobody can list the links", call("GET", "live", null));
+  await denied("...not even a rider", call("GET", "live", "asha"));
+  check("a key that's wrong gives nothing", (await call("GET", "live/zzzzzzzzzzzzzzzzzzzzzzzz", null)).json === null);
+  await denied("nobody writes without signing in", call("PUT", KEY, null, seen()));
+  await denied("...or over someone else's", call("PUT", KEY, "ravi", seen({ uid: "ravi" })));
+  await denied("...or in someone else's name", call("PUT", "live/bbbbbbbbbbbbbbbbbbbbbbbb", "ravi", seen()));
+  await denied("...or takes it away", call("DELETE", KEY, "ravi"));
+  await denied("a key that could be guessed isn't allowed", call("PUT", "live/asha", "asha", seen()));
+  await denied("only what the page shows", call("PUT", KEY, "asha", seen({ group: "ABC234" })));
+  await denied("...and numbers where they belong", call("PUT", KEY, "asha", seen({ lat: "<b>" })));
+  await denied("it can't be kept open for days", call("PUT", KEY, "asha", seen({ until: Date.now() + 3 * 86400 * 1000 })));
+  await allowed("the ride is over", call("PUT", KEY, "asha", { uid: "asha", name: "Asha", ended: 5, until: soon() }));
+  check("   (and no longer where)", (await call("GET", KEY, null)).json?.lat === undefined);
+  await allowed("a ride nobody ended", call("PUT", KEY, "asha", seen({ until: Date.now() - 1000 })));
+  await denied("...can't be seen for good", call("GET", KEY, null));
+  await allowed("Asha switches it off", call("DELETE", KEY, "asha"));
+  check("   (gone)", (await call("GET", KEY, null)).json === null);
+
+  // The group's lasting link: everyone who rides, each phone its own part. The code stays out of reach.
+  const E = "abcdefghijklmnopqrstuvEE", F = `follow/${E}`;
+  const family = (by, more = {}) => ({ key: E, by, byName: "Asha", ts: NOW, ...more });
+  await allowed("   (Asha and Ravi are in the group)", call("PATCH", `${G}/riders/asha`, "asha", { name: "Asha" }));
+  await denied("a link for a group you're not in", call("PUT", `followOf/${E}`, "stranger", "ABC234"));
+  await denied("...or that doesn't exist", call("PUT", `followOf/${E}`, "asha", "NOPE22"));
+  await denied("a link that isn't known can't be the group's", call("PUT", `${G}/family`, "asha", family("asha")));
+  await allowed("Asha makes one for the group", call("PUT", `followOf/${E}`, "asha", "ABC234"));
+  await allowed("...and tells the group", call("PUT", `${G}/family`, "asha", family("asha")));
+  await denied("nobody can point it at another group", call("PUT", `followOf/${E}`, "asha", "ABC234"));
+  await denied("nobody can read which group it is", call("GET", `followOf/${E}`, "asha"));
+  await denied("...nor all of them", call("GET", "followOf", null));
+  check("nobody has ridden yet", (await call("GET", F, null)).ok);
+  await allowed("Asha's phone adds her", call("PUT", `${F}/riders/asha`, "asha", seen()));
+  await allowed("...and Ravi's adds him", call("PUT", `${F}/riders/ravi`, "ravi", seen({ uid: "ravi", name: "Ravi" })));
+  const all = (await call("GET", F, null)).json;
+  check("family sees both without signing in", all?.riders?.asha?.lat === 18.5 && all?.riders?.ravi?.name === "Ravi");
+  check("...and not the group code", !JSON.stringify(all).includes("ABC234"));
+  await denied("...which gives them no way into the group", call("GET", G, null));
+  await denied("nobody can list the links", call("GET", "follow", "asha"));
+  await denied("nobody adds someone else", call("PUT", `${F}/riders/ravi`, "asha", seen({ uid: "ravi" })));
+  await denied("...or themselves, from outside the group", call("PUT", `${F}/riders/stranger`, "stranger", seen({ uid: "stranger" })));
+  await denied("only what the page shows", call("PUT", `${F}/riders/asha`, "asha", seen({ phone: "98765" })));
+  await denied("...and nothing next to the riders", call("PUT", `${F}/note`, "asha", "x"));
+  await denied("nobody from outside stops it", call("DELETE", `${G}/family`, "stranger"));
+  await denied("...or empties it", call("DELETE", F, "stranger"));
+  await allowed("anyone in the group stops it: first what it showed", call("DELETE", F, "ravi"));
+  await allowed("...then the link", call("DELETE", `${G}/family`, "ravi"));
+  await denied("nobody sees anything any more", call("GET", F, null));
+  await denied("...and no phone adds to it", call("PUT", `${F}/riders/asha`, "asha", seen()));
+  await denied("...nor does it come back by itself under another name", call("PUT", `${G}/family`, "stranger", family("stranger")));
+
   console.log(failed ? `${failed} failed` : "all good");
   process.exit(failed ? 1 : 0);
 })();
