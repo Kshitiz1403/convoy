@@ -117,11 +117,17 @@ class RideSummaryTest {
         assertEquals("Sat, 6 Dec 2025", RideText.day(t0, now = t0 + 40L * 86_400_000))
     }
 
+    @Test fun `in the list without the weekday, and how long as short as it gets`() {
+        assertEquals("6 Dec", RideText.date(t0, now = t0))
+        assertEquals("6 Dec 2025", RideText.date(t0, now = t0 + 40L * 86_400_000))
+        assertEquals(listOf("2:20", "1:00", "45 min", "30 s"), listOf(8_400_000L, 3_600_000L, 2_700_000L, 30_000L).map(RideText::short))
+    }
+
     @Test fun `when it was, with AM or PM only as often as needed`() {
         fun at(hour: Int, minute: Int) = Calendar.getInstance().apply { set(2025, Calendar.DECEMBER, 6, hour, minute, 0) }.timeInMillis
         fun s(from: Long, to: Long) = RideSummary(from, to, 0.0, 0, 0, 0.0, emptyList())
-        assertEquals("Sat, 6 Dec · 7:05 – 11:17 AM", RideText.when_(s(at(7, 5), at(11, 17)), now = t0))
-        assertEquals("Sat, 6 Dec · 7:05 AM – 2:40 PM", RideText.when_(s(at(7, 5), at(14, 40)), now = t0))
+        assertEquals("7:05 to 11:17 AM", RideText.time(s(at(7, 5), at(11, 17))))
+        assertEquals("7:05 AM to 2:40 PM", RideText.time(s(at(7, 5), at(14, 40))))
     }
 
 }

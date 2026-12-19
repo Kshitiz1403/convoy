@@ -73,33 +73,6 @@ private val Dark = darkColorScheme(
     inverseSurface = White, inverseOnSurface = Black, inversePrimary = Black,
 )
 
-/** Colours with a fixed meaning. Red is for halts, and nothing else. */
-@Immutable
-data class Signals(
-    val halt: Color,
-    val onHalt: Color,
-    val haltContainer: Color,
-    val onHaltContainer: Color,
-    val go: Color,
-    val onGo: Color,
-    val regroup: Color,
-    val onRegroup: Color,
-)
-
-private val LightSignals = Signals(
-    halt = Color(0xFFE0291F), onHalt = White,
-    haltContainer = RedWord, onHaltContainer = White,
-    go = Black, onGo = White,
-    regroup = Black, onRegroup = White,
-)
-
-private val DarkSignals = Signals(
-    halt = Color(0xFFE5342A), onHalt = White,
-    haltContainer = Color(0xFFA01710), onHaltContainer = White,
-    go = White, onGo = Black,
-    regroup = White, onRegroup = Black,
-)
-
 /** What the riding screens and the map are drawn with. A friend's halt swaps it for the red one. */
 @Immutable
 data class Ink(
@@ -129,8 +102,6 @@ data class Ink(
 /** The colours for what's on the map right now: see [LocalMapAlarm]. */
 @Composable
 fun ink(): Ink = Ink.of(LocalDarkTheme.current, LocalMapAlarm.current)
-
-val LocalSignals = staticCompositionLocalOf { LightSignals }
 
 /** Whether the app is drawing dark, after the rider's override. Read this, not isSystemInDarkTheme(). */
 val LocalDarkTheme = staticCompositionLocalOf { false }
@@ -193,10 +164,7 @@ private val ConvoyType = Typography().run {
 
 @Composable
 fun ConvoyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(
-        LocalSignals provides if (dark) DarkSignals else LightSignals,
-        LocalDarkTheme provides dark,
-    ) {
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
         MaterialTheme(
             colorScheme = if (dark) Dark else Light,
             shapes = ConvoyShapes,
@@ -206,69 +174,11 @@ fun ConvoyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -
     }
 }
 
-/** The app's icons (Material Symbols Rounded, in res/drawable). While riding there are none: words only. */
+/** The few icons there are (Material Symbols Rounded): everything else is a word. */
 object Ic {
-    @DrawableRes val search = R.drawable.ic_search
-    @DrawableRes val settings = R.drawable.ic_settings
-    @DrawableRes val share = R.drawable.ic_share
-    @DrawableRes val myLocation = R.drawable.ic_my_location
-    @DrawableRes val fitAll = R.drawable.ic_zoom_out_map
-    @DrawableRes val halt = R.drawable.ic_front_hand
-    @DrawableRes val navigate = R.drawable.ic_navigation
-    @DrawableRes val flag = R.drawable.ic_flag
-    @DrawableRes val regroup = R.drawable.ic_groups
-    @DrawableRes val odometer = R.drawable.ic_speed
-    @DrawableRes val route = R.drawable.ic_route
-    @DrawableRes val add = R.drawable.ic_add
-    @DrawableRes val skip = R.drawable.ic_skip_next
-    @DrawableRes val undo = R.drawable.ic_undo
     @DrawableRes val drag = R.drawable.ic_drag_handle
     @DrawableRes val up = R.drawable.ic_arrow_up
     @DrawableRes val down = R.drawable.ic_arrow_down
-    @DrawableRes val bike = R.drawable.ic_two_wheeler
-    @DrawableRes val batteryLow = R.drawable.ic_battery_alert
-    @DrawableRes val battery = R.drawable.ic_battery_saver
-    @DrawableRes val offline = R.drawable.ic_cloud_off
     @DrawableRes val close = R.drawable.ic_close
-    @DrawableRes val check = R.drawable.ic_check
-    @DrawableRes val waiting = R.drawable.ic_schedule
-    @DrawableRes val leave = R.drawable.ic_logout
     @DrawableRes val back = R.drawable.ic_arrow_back
-    @DrawableRes val map = R.drawable.ic_map
-    @DrawableRes val create = R.drawable.ic_group_add
-    @DrawableRes val join = R.drawable.ic_login
-    @DrawableRes val start = R.drawable.ic_play_arrow
-    @DrawableRes val stop = R.drawable.ic_stop
-    @DrawableRes val pin = R.drawable.ic_pin_drop
-    @DrawableRes val copy = R.drawable.ic_content_copy
-    @DrawableRes val delete = R.drawable.ic_delete
-    @DrawableRes val edit = R.drawable.ic_edit
-    @DrawableRes val place = R.drawable.ic_location_on
-    @DrawableRes val layers = R.drawable.ic_layers
-    @DrawableRes val update = R.drawable.ic_download
-    @DrawableRes val history = R.drawable.ic_history
-    @DrawableRes val person = R.drawable.ic_person
-    @DrawableRes val call = R.drawable.ic_call
-    @DrawableRes val medical = R.drawable.ic_medical
-    @DrawableRes val family = R.drawable.ic_family
-    @DrawableRes val talk = R.drawable.ic_mic
-    @DrawableRes val care = R.drawable.ic_care
-    @DrawableRes val trophy = R.drawable.ic_trophy
-    @DrawableRes val intercom = R.drawable.ic_headset_mic
-    @DrawableRes val volume = R.drawable.ic_volume_up
-
-    @DrawableRes fun of(reason: Reason): Int = when (reason) {
-        Reason.HALT -> R.drawable.ic_front_hand
-        Reason.FUEL -> R.drawable.ic_local_gas_station
-        Reason.BREAK -> R.drawable.ic_local_cafe
-        Reason.ISSUE -> R.drawable.ic_build
-        Reason.SOS -> R.drawable.ic_sos
-    }
-
-    @DrawableRes fun of(call: RoadCall): Int = when (call) {
-        RoadCall.SLOW -> R.drawable.ic_slow_down
-        RoadCall.WAIT -> R.drawable.ic_schedule
-        RoadCall.ROAD -> R.drawable.ic_warning
-        RoadCall.POLICE -> R.drawable.ic_shield
-    }
 }

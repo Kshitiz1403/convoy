@@ -17,7 +17,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
-import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import kotlin.math.abs
 
 /**
@@ -33,7 +33,7 @@ class HaltBubble(
 ) {
     private companion object {
         const val HOLD_MS = 700L
-        const val IDLE = "HALT"
+        const val IDLE = "Halt"
     }
 
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -56,14 +56,13 @@ class HaltBubble(
         if (view != null || !Settings.canDrawOverlays(ctx)) return
         val v = TextView(ctx).apply {
             setTextColor(Color.WHITE)
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 20f
+            typeface = runCatching { ResourcesCompat.getFont(ctx, R.font.geist) }.getOrNull()?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            letterSpacing = 0.1f
-            compoundDrawablePadding = (1 * density).toInt()
+            letterSpacing = -0.02f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#D32F2F"))
+                setColor(Color.parseColor("#E0291F"))
                 setStroke((3 * density).toInt(), Color.WHITE)
             }
             elevation = 8 * density
@@ -85,20 +84,13 @@ class HaltBubble(
         view?.let(::render)
     }
 
-    /** HALT under a raised hand (the in-app HALT button's icon), or the seconds left over CANCEL. */
+    /** "Halt", or the seconds left over "Cancel". */
     private fun render(v: TextView) {
         val left = secondsLeft
-        val hand = if (left != null) null else ContextCompat.getDrawable(ctx, Ic.halt)?.mutate()?.apply {
-            setTint(Color.WHITE)
-            val px = (30 * density).toInt()
-            setBounds(0, 0, px, px)
-        }
-        v.setCompoundDrawables(null, hand, null, null)
-        val top = if (left != null) 0 else (10 * density).toInt()
-        v.setPadding(0, top, 0, if (left != null) (4 * density).toInt() else (8 * density).toInt())
+        v.setPadding(0, 0, 0, if (left != null) (4 * density).toInt() else 0)
         v.text = if (left == null) IDLE else SpannableStringBuilder()
-            .append("$left\n", RelativeSizeSpan(2.2f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            .append("CANCEL", RelativeSizeSpan(0.85f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            .append("$left\n", RelativeSizeSpan(1.5f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            .append("Cancel", RelativeSizeSpan(0.75f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     fun hide() {

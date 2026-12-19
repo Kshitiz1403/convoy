@@ -1,40 +1,28 @@
 package app.convoy
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,22 +33,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import android.graphics.Color as AndroidColor
 
 // The scrims Android uses behind 3-button navigation by default.
 private val LIGHT_SCRIM = AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF)
@@ -151,30 +135,12 @@ private fun AppRoot() {
     }
 }
 
-/** The app icon, as on the home screen: a white navigation arrow on orange. */
 @Composable
-private fun AppBadge(size: Int = 72) {
-    Box(Modifier.size(size.dp).background(colorResource(R.color.ic_launcher_background), CircleShape)) {
-        // The launcher glyph already sits in its safe zone, so it fills the whole badge.
-        Icon(painterResource(R.drawable.ic_launcher_foreground), null, tint = Color.White, modifier = Modifier.fillMaxSize())
-    }
-}
-
-@Composable
-fun SetupNeededScreen(message: String) {
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AppBadge()
-        Text("Convoy needs setup", style = MaterialTheme.typography.headlineSmall)
-        Text(message, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            "Follow the Firebase steps in the project's README, then rebuild and reinstall the app.",
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall,
-        )
+fun SetupNeededScreen(message: String) = InkPage("setup_page") {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LocalInkSizes.current.side, vertical = 48.dp)) {
+        InkHeading("Convoy needs setup", "setup_title")
+        InkNote(message, Modifier.padding(top = 14.dp), color = ink().ink)
+        InkNote("Follow the Firebase steps in the project's README, then rebuild and reinstall the app.", Modifier.padding(top = 14.dp))
     }
 }
 
@@ -254,109 +220,35 @@ fun JoinContent(
     onJoin: () -> Unit,
     fromLink: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
     val nameOk = name.isNotBlank()
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-    ) {
-        AppBadge()
-        Spacer(Modifier.height(20.dp))
-        Text("Convoy", style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Ride together. Call halts, see where everyone is, and share where you're headed.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurfaceVariant,
-        )
-        if (fromLink) {
-            Spacer(Modifier.height(20.dp))
-            Surface(shape = MaterialTheme.shapes.medium, color = colors.primaryContainer, modifier = Modifier.testTag("link_note")) {
-                Text(
-                    "You opened a link to group $code. ${if (nameOk) "Tap" else "Enter your name, then tap"} Join group below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(32.dp))
-
-        OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            label = { Text("Your name") },
-            supportingText = { Text("Friends see this on the map and in alerts") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            modifier = Modifier.fillMaxWidth().testTag("name_input"),
-        )
-        Spacer(Modifier.height(16.dp))
-        // From a link, joining is the point: Join group is the bold button, not Start a new group.
-        ProminentButton(
-            prominent = !fromLink,
-            onClick = onCreate,
-            enabled = nameOk && !busy,
-            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("create_group"),
-        ) {
-            Icon(painterResource(Ic.create), null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Start a new group")
-        }
-
-        Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(Modifier.weight(1f))
-            Text(
-                "or join friends",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp),
+    // One thing to do: with a code that's joining, without one it's starting a group.
+    val joining = code.isNotEmpty()
+    InkPage("join_page", foot = {
+        if (joining) InkBar(if (busy) "One moment…" else "Join group", "join_group", Bar.MAIN, enabled = nameOk && code.length == 6 && !busy, onClick = onJoin)
+        else InkBar(if (busy) "One moment…" else "Start a new group", "create_group", Bar.MAIN, enabled = nameOk && !busy, onClick = onCreate)
+    }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LocalInkSizes.current.side).padding(top = 48.dp, bottom = 40.dp)) {
+            InkHeading("Convoy", "join_title")
+            InkNote("Ride together. Call halts, see where everyone is, and share where you're headed.", Modifier.padding(top = 14.dp, bottom = 30.dp))
+            InkField(
+                name, onNameChange, "Your name, as friends see it", "name_input", empty = "Asha",
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             )
-            HorizontalDivider(Modifier.weight(1f))
-        }
-
-        OutlinedTextField(
-            value = code,
-            onValueChange = onCodeChange,
-            label = { Text("Group code") },
-            placeholder = { Text("e.g. K7QX2M") },
-            singleLine = true,
-            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 4.sp),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-            modifier = Modifier.fillMaxWidth().testTag("code_input"),
-        )
-        Spacer(Modifier.height(12.dp))
-        ProminentButton(
-            prominent = fromLink,
-            onClick = onJoin,
-            enabled = nameOk && code.length == 6 && !busy,
-            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("join_group"),
-        ) {
-            Icon(painterResource(Ic.join), null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Join group")
-        }
-
-        if (busy) {
-            Spacer(Modifier.height(24.dp))
-            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-        }
-        error?.let {
-            Spacer(Modifier.height(16.dp))
-            Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(10.dp))
+            InkField(
+                code, onCodeChange, if (joining) "Group code" else "Group code, if you have one", "code_input", empty = "6 letters", spacing = 0.06.em,
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done), onDone = { if (joining && nameOk && code.length == 6 && !busy) onJoin() },
+                trailing = if (!joining) null else ({
+                    Box(Modifier.size(56.dp).clip(CircleShape).clickable(role = Role.Button) { onCodeChange("") }.testTag("code_clear"), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(Ic.close), "Clear", tint = ink.ink, modifier = Modifier.size(24.dp))
+                    }
+                }),
+            )
+            if (fromLink) InkNote(
+                if (nameOk) "From the link you opened." else "From the link you opened. Enter your name to join.", Modifier.padding(top = 10.dp).testTag("link_note"),
+            )
+            error?.let { InkNote(it, Modifier.padding(top = 10.dp).testTag("join_error"), color = ink.word) }
         }
     }
-}
-
-/** A filled button when [prominent], else a tonal one. */
-@Composable
-private fun ProminentButton(
-    prominent: Boolean,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    modifier: Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    if (prominent) Button(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
-    else FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier, content = content)
 }

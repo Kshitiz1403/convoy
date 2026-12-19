@@ -1,34 +1,24 @@
 package app.convoy
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,21 +96,11 @@ internal fun ColumnScope.RideOdometerCard(
     InkBar("Save", "odo_save", Bar.MAIN, enabled = problem == null && (from != start || to != end), onClick = ::save)
 }
 
-/** On a past ride's page: "Odometer 24,318 → 24,401 km". [onClick] null: not mine to change. */
+/** Among a past ride's numbers: "24,318 to 24,401". [onClick] null: not mine to change. */
 @Composable
 internal fun OdometerRow(range: String?, onClick: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = if (onClick != null) 40.dp else 0.dp).testTag("ride_odometer"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(Ic.odometer), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            range?.let { "Odometer $it" } ?: "Add an odometer reading",
-            style = MaterialTheme.typography.bodyMedium, color = if (range != null) colors.onSurface else colors.primary, modifier = Modifier.weight(1f),
-        )
-        if (onClick != null && range != null) Icon(painterResource(Ic.edit), "Change", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    Box(Modifier.line((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).testTag("ride_odometer"))) {
+        val both = range != null && " to " in range
+        InkLine("Odometer", null, range.takeIf { both }, "odometer_line", note = if (both) null else range ?: "Add", noteColor = if (range == null) ink().ink else ink().muted)
     }
 }

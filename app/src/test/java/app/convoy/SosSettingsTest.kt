@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -57,6 +58,16 @@ class SosSettingsTest {
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("back").performClick()
         assertEquals(listOf("phone +91 98765 00001"), did)
+    }
+
+    @Test fun `also when you go on to another page from there, and only once`() {
+        show(Fake.settings)
+        compose.onNodeWithTag("my_phone").performTextInput("98765 00001")
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("bike_care").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("care_page").assertExists()
+        assertEquals(listOf("phone 98765 00001"), did)
     }
 
     @Test fun `asks for the texting permission when it's missing`() {
@@ -123,7 +134,7 @@ class SosSettingsTest {
 
     @Test fun `looking without changing anything saves nothing`() {
         show(Fake.settings.copy(medical = Medical(blood = "O+", notes = "Penicillin", homePhone = "12345")))
-        compose.onNodeWithText("O+ · Penicillin · 12345").assertExists()
+        compose.onNodeWithText("O+, Penicillin, 12345").assertExists()
         openMedical()
         leaveMedical()
         assertEquals(emptyList<String>(), did)

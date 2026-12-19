@@ -5,34 +5,34 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,14 +41,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -59,9 +53,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import java.util.Date
@@ -120,68 +112,6 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
 
 private fun tag(p: RoutePlace) = if (p.kind == PlaceKind.STOP) "stop${p.number}" else p.kind.key
 
-/** The place's marker, as on the map: the stop's number, or its icon. A tick once you're there. */
-@Composable
-internal fun PlaceBadge(p: RoutePlace, here: Boolean, done: Boolean, size: Dp = 40.dp) {
-    val signals = LocalSignals.current
-    val colors = MaterialTheme.colorScheme
-    val (bg, fg) = when {
-        here -> signals.go to signals.onGo
-        done -> colors.surfaceContainerHighest to colors.onSurfaceVariant
-        p.kind == PlaceKind.REGROUP -> signals.regroup to signals.onRegroup
-        else -> colors.inverseSurface to colors.inverseOnSurface
-    }
-    @DrawableRes val icon = when {
-        here || done -> Ic.check
-        p.kind == PlaceKind.REGROUP -> Ic.regroup
-        p.kind == PlaceKind.DEST -> Ic.flag
-        else -> null
-    }
-    Box(Modifier.size(size).background(bg, CircleShape), contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(painterResource(icon), null, tint = fg, modifier = Modifier.size(size * 0.55f))
-        else Text(
-            "${p.number}", color = fg, fontWeight = FontWeight.Bold,
-            style = if (size > 40.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-        )
-    }
-}
-
-/** On the route page, each stretch by itself: "32 min · 23 km from stop 1". The time you get there is next to it. */
-@Composable
-private fun StretchStatus(l: PlaceLine) {
-    val s = l.stretch
-    val from = "from ${l.from}".replace(' ', ' ') // stays together if there's only room for it on a second line
-    StatusText(
-        bold = l.here,
-        maxLines = 2,
-        tag = if (s != null) "stretch_${tag(l.place)}" else null,
-        text = when {
-            l.here -> listOfNotNull("You're here", l.company).joinToString(" · ")
-            l.done -> l.left?.let { "Left ${clock(it)}" } ?: "Skipped"
-            l.arrival == ArrivalRow.State.There -> "You're there"
-            s != null -> "${EtaText.duration(s.seconds, s.rough)} · ${EtaText.distance(s.meters)} $from"
-            l.arrival == ArrivalRow.State.Working -> "Working it out…"
-            l.arrival is ArrivalRow.State.Unknown -> l.arrival.why
-            l.straightM != null -> "${Geo.shortDistance(l.straightM)} $from in a straight line"
-            else -> l.about
-        },
-    )
-}
-
-/** One line, the same height whatever it says, so the buttons below don't move when a time arrives. */
-@Composable
-private fun StatusText(text: String, bold: Boolean, tag: String?, maxLines: Int = 1) {
-    Text(
-        text,
-        style = (if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall).copy(lineHeight = MaterialTheme.typography.bodyMedium.lineHeight),
-        fontWeight = if (bold) FontWeight.Bold else null,
-        color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
-    )
-}
-
 /** A time as the phone writes times: "9:46 PM" or "21:46". */
 @Composable
 internal fun clock(at: Long): String = DateFormat.getTimeFormat(LocalContext.current).format(Date(at))
@@ -202,20 +132,20 @@ internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The ti
 @Composable
 private fun Arrow(@DrawableRes icon: Int, label: String, tag: String, onClick: (() -> Unit)?) {
     val haptics = LocalHapticFeedback.current
-    IconButton(
-        onClick = {
+    Box(
+        Modifier.size(width = if (LocalInkSizes.current.small) 52.dp else 64.dp, height = 64.dp).clickable(enabled = onClick != null, role = Role.Button) {
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             onClick?.invoke()
-        },
-        enabled = onClick != null,
-        modifier = Modifier.size(width = 56.dp, height = 48.dp).testTag(tag),
-    ) { Icon(painterResource(icon), label, modifier = Modifier.size(32.dp)) }
+        }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), label, tint = ink().ink.copy(alpha = if (onClick != null) 1f else 0.28f), modifier = Modifier.size(30.dp)) }
 }
 
 /** All the group's places in riding order, as a full page over the map: to add stops and put them in another order. */
 @Composable
 internal fun RoutePage(
     route: Route,
+    me: Fix?,
     /** How a place is shown on a route: this one, or with the stops in the order they're being dragged into. */
     line: (RoutePlace, Route) -> PlaceLine,
     onOpen: (RoutePlace) -> Unit,
@@ -227,7 +157,6 @@ internal fun RoutePage(
     onSetDestination: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onBack)
 
@@ -262,58 +191,55 @@ internal fun RoutePage(
         if (new != null) onOrder(new.second) else moved = null
     }
 
-    Surface(Modifier.fillMaxSize().testTag("route_page"), color = colors.surface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            PageHeader("Route", onBack)
-            // All the way, as each line is only about its own stretch.
-            when (val a = lines.lastOrNull()?.arrival) {
-                is ArrivalRow.State.OnTheWay ->
-                    "${EtaText.duration(a.seconds, a.rough)} of riding to go · ${EtaText.distance(a.meters)}".replaceFirstChar { it.uppercase() }
-                ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
-                else -> null
-            }?.let {
-                Text(
-                    it, style = MaterialTheme.typography.labelLarge, color = colors.primary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("route_total"),
+    InkPage("route_page", foot = {
+        if (route.full) InkNote("${Route.MOST_STOPS} stops is the most.", Modifier.padding(bottom = 10.dp))
+        InkBar("Add a stop", "add_stop", Bar.MAIN, enabled = !route.full, onClick = onAddStop)
+    }) {
+        val sizes = LocalInkSizes.current
+        LazyColumn(Modifier.fillMaxSize().testTag("route_list"), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
+            item(key = "top") {
+                Column(Modifier.padding(horizontal = sizes.side)) {
+                    InkBack(onBack)
+                    // All the way, as each line is only about its own stretch.
+                    val last = lines.lastOrNull()
+                    if (last == null) {
+                        InkHeading("Route", "route_heading")
+                        InkNote("Nowhere to go yet", Modifier.padding(top = 12.dp))
+                    } else {
+                        val h = Headline.of(last, null, me)
+                        InkNumber(h.big, h.unit)
+                        InkName("To ${last.place.shortLabel}", "route_to", Modifier.padding(top = sizes.underNumber))
+                        when (val a = last.arrival) {
+                            is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)} of riding, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}"
+                            ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
+                            else -> null
+                        }?.let { InkNote(it, Modifier.padding(top = 5.dp).testTag("route_total")) }
+                    }
+                    Spacer(Modifier.height(sizes.gap + 8.dp))
+                }
+            }
+            itemsIndexed(lines, key = { _, l -> l.place.id }) { _, l ->
+                val id = l.place.id
+                val up = drag.id == id
+                RouteRow(
+                    l, up = up, draggable = dragging,
+                    onOpen = { onOpen(l.place) },
+                    earlier = shown.swapped(id, -1)?.let { new -> { onOrder(new) } },
+                    later = shown.swapped(id, 1)?.let { new -> { onOrder(new) } },
+                    onLift = { lift(id) }, onDrag = { drag.by(it) }, onDrop = { save -> drop(save) },
+                    shift = { drag.shift(id) },
+                    // The others slide out of its way.
+                    modifier = if (up) Modifier.zIndex(1f) else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 )
             }
-            LazyColumn(Modifier.weight(1f).testTag("route_list"), state = list) {
-                itemsIndexed(lines, key = { _, l -> l.place.id }) { i, l ->
-                    val id = l.place.id
-                    val up = drag.id == id
-                    RouteRow(
-                        l, first = i == 0, last = i == lines.lastIndex, up = up, draggable = dragging,
-                        onOpen = { onOpen(l.place) },
-                        earlier = shown.swapped(id, -1)?.let { new -> { onOrder(new) } },
-                        later = shown.swapped(id, 1)?.let { new -> { onOrder(new) } },
-                        onLift = { lift(id) }, onDrag = { drag.by(it) }, onDrop = { save -> drop(save) },
-                        shift = { drag.shift(id) },
-                        // The others slide out of its way.
-                        modifier = if (up) Modifier.zIndex(1f) else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                    )
-                }
-                item {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (route.places.none { it.kind == PlaceKind.DEST }) InkWord("Set a destination", "set_destination", colors.onSurface, InkText.small, onClick = onSetDestination)
-                        val times = lines.mapNotNull { it.arrival as? ArrivalRow.State.OnTheWay }
-                        if (times.isNotEmpty()) TimesNote(times.any { it.rough })
+            item(key = "bottom") {
+                Column(Modifier.padding(horizontal = sizes.side)) {
+                    if (route.places.none { it.kind == PlaceKind.DEST }) InkWord("Set a destination", "set_destination", onClick = onSetDestination)
+                    if (ids.any { route.movable(it, 1) != null }) {
+                        InkWord(if (dragging) "Use arrows instead" else "Drag stops instead", "drag_stops", modifier = Modifier.heightIn(min = 64.dp)) { onDragging(!dragging) }
+                        if (dragging) InkNote("Drag a stop by its handle, or hold its name. Arrows are easier with gloves on.")
                     }
-                }
-                if (ids.any { route.movable(it, 1) != null }) item {
-                    SwitchRow_(
-                        Ic.drag, "Drag and drop",
-                        if (dragging) "Drag a stop by its handle, or hold the row. With gloves on, the arrows are easier: turn this off to get them back."
-                        else "Move stops by dragging them instead. The arrows are easier with gloves on.",
-                        dragging, onDragging,
-                    )
-                }
-            }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (route.full) Text("${Route.MOST_STOPS} stops is the most.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                Button(onClick = onAddStop, enabled = !route.full, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("add_stop")) {
-                    Icon(painterResource(Ic.add), null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add a stop", style = MaterialTheme.typography.titleMedium)
+                    if (lines.any { (it.arrival as? ArrivalRow.State.OnTheWay)?.rough == true }) InkNote("© OpenStreetMap contributors", Modifier.padding(top = 8.dp))
                 }
             }
         }
@@ -323,8 +249,6 @@ internal fun RoutePage(
 @Composable
 private fun RouteRow(
     l: PlaceLine,
-    first: Boolean,
-    last: Boolean,
     /** It's being dragged. */
     up: Boolean,
     /** It has a handle; otherwise arrows. */
@@ -341,94 +265,87 @@ private fun RouteRow(
     shift: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
+    val sizes = LocalInkSizes.current
     val movable = earlier != null || later != null
     // The gestures outlive a change of place, so they must call what's current.
     val lift by rememberUpdatedState(onLift)
     val by by rememberUpdatedState(onDrag)
     val drop by rememberUpdatedState(onDrop)
-    Box(
-        modifier.fillMaxWidth()
-            // The road between the badges.
-            .drawBehind {
-                val x = 36.dp.toPx()
-                drawLine(
-                    colors.outlineVariant, Offset(x, if (first) size.height / 2 else 0f), Offset(x, if (last) size.height / 2 else size.height),
-                    strokeWidth = 3.dp.toPx(),
-                )
-            }
-            .graphicsLayer { translationY = shift() },
+    Row(
+        modifier.fillMaxWidth().graphicsLayer { translationY = shift() }.then(if (up) Modifier.background(ink.tint) else Modifier).padding(horizontal = sizes.side),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().then(
-                if (up) Modifier.padding(horizontal = 6.dp).shadow(8.dp, MaterialTheme.shapes.medium).background(colors.surfaceContainerHigh)
-                else Modifier.padding(horizontal = 6.dp)
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = onOpen).testTag("route_${tag(l.place)}")
-                    .then(
-                        if (!movable) Modifier
-                        else Modifier
-                            .semantics {
-                                customActions = listOfNotNull(
-                                    earlier?.let { CustomAccessibilityAction("Move earlier") { it(); true } },
-                                    later?.let { CustomAccessibilityAction("Move later") { it(); true } },
-                                )
-                            }
-                            .then(
-                                if (!draggable) Modifier
-                                else Modifier.pointerInput(l.place.id) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { lift() }, onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
-                                    ) { change, amount -> change.consume(); by(amount.y) }
-                                }
+        Column(
+            Modifier.weight(1f).line(Modifier.clickable(onClick = onOpen).testTag("route_${tag(l.place)}")
+                .then(
+                    if (!movable) Modifier
+                    else Modifier
+                        .semantics {
+                            customActions = listOfNotNull(
+                                earlier?.let { CustomAccessibilityAction("Move earlier") { it(); true } },
+                                later?.let { CustomAccessibilityAction("Move later") { it(); true } },
                             )
-                    )
-                    .heightIn(min = 72.dp).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlaceBadge(l.place, l.here, l.done)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f).alpha(if (l.done) 0.6f else 1f)) {
-                    Text(l.place.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    StretchStatus(l)
-                }
-                (l.arrival as? ArrivalRow.State.OnTheWay)?.let {
-                    Spacer(Modifier.width(8.dp))
-                    Text(clock(it), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("arrive_${tag(l.place)}"))
-                }
-            }
-            // The times stay in one column, with or without a handle.
-            if (!movable && l.arrival is ArrivalRow.State.OnTheWay) Spacer(Modifier.width(56.dp))
-            if (movable && !draggable) {
-                // One above the other: a stop's down arrow is next to the up arrow of the stop below, and both do the
-                // same, so missing by a little is fine.
-                Column(Modifier.padding(vertical = 3.dp).clip(MaterialTheme.shapes.medium).background(colors.surfaceContainer)) {
-                    Arrow(Ic.up, "Move ${l.place.label} earlier", "earlier_${l.place.number}", earlier)
-                    Arrow(Ic.down, "Move ${l.place.label} later", "later_${l.place.number}", later)
-                }
-            }
-            if (movable && draggable) {
-                Box(
-                    Modifier.size(width = 56.dp, height = 64.dp).testTag("drag_${l.place.id}")
-                        // A handle is only for this, so it comes up at once and not after the first few millimetres.
-                        .pointerInput(l.place.id) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                down.consume()
-                                lift()
-                                val letGo = drag(down.id) { change ->
-                                    by(change.positionChange().y)
-                                    change.consume()
-                                }
-                                drop(letGo)
+                        }
+                        .then(
+                            if (!draggable) Modifier
+                            else Modifier.pointerInput(l.place.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { lift() }, onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
+                                ) { change, amount -> change.consume(); by(amount.y) }
                             }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(painterResource(Ic.drag), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(28.dp)) }
+                        )
+                ))
+                .heightIn(min = if (sizes.small) 70.dp else 76.dp).padding(end = 10.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(l.place.shortLabel, style = InkText.item, color = if (l.done) ink.muted else ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (l.arrival as? ArrivalRow.State.OnTheWay)?.let {
+                    Text(clock(it), style = InkText.small, color = ink.ink, modifier = Modifier.testTag("arrive_${tag(l.place)}"))
+                }
+                StretchStatus(l)
             }
         }
+        if (movable && !draggable) Row(Modifier.clip(InkText.CORNER).background(ink.tint)) {
+            Arrow(Ic.up, "Move ${l.place.label} earlier", "earlier_${l.place.number}", earlier)
+            Arrow(Ic.down, "Move ${l.place.label} later", "later_${l.place.number}", later)
+        }
+        if (movable && draggable) Box(
+            Modifier.size(64.dp).clip(InkText.CORNER).background(ink.tint).testTag("drag_${l.place.id}")
+                // A handle is only for this, so it comes up at once and not after the first few millimetres.
+                .pointerInput(l.place.id) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        lift()
+                        val letGo = drag(down.id) { change ->
+                            by(change.positionChange().y)
+                            change.consume()
+                        }
+                        drop(letGo)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) { Icon(painterResource(Ic.drag), "Move ${l.place.label}", tint = ink.ink, modifier = Modifier.size(28.dp)) }
     }
+}
+
+/** Each stretch by itself: "32 min, 23 km". The time you get there is next to it. */
+@Composable
+private fun StretchStatus(l: PlaceLine) {
+    val s = l.stretch
+    InkNote(
+        when {
+            l.here -> listOfNotNull("You're here", l.company).joinToString(", ")
+            l.done -> l.left?.let { "Left ${clock(it)}" } ?: "Skipped"
+            l.arrival == ArrivalRow.State.There -> "You're there"
+            s != null -> "${EtaText.duration(s.seconds, s.rough)}, ${EtaText.distance(s.meters)}"
+            l.arrival == ArrivalRow.State.Working -> "Working it out…"
+            l.arrival is ArrivalRow.State.Unknown -> l.arrival.why
+            l.straightM != null -> "${Geo.shortDistance(l.straightM)} from\u00a0${l.from.replace(' ', '\u00a0')} in a straight line"
+            else -> l.about
+        },
+        if (s != null) Modifier.testTag("stretch_${tag(l.place)}") else Modifier,
+    )
 }

@@ -86,10 +86,10 @@ class GroupRidesTest {
         val ride = rides(part("ravi", 0.0, 4.0, km = 80.0), part("meera", 0.0, 4.0, km = 90.0)).single()
         assertNull(ride.me)
         assertEquals("Meera", ride.shown.name)
-        assertEquals("Meera and Ravi, without you", RideText.company(ride))
+        assertEquals("Meera and Ravi, without you", RideText.with(ride))
         assertEquals("1 ride", RideText.total(listOf(ride)))
-        assertEquals("2 rides · you rode 42.0 km", RideText.total(listOf(ride) + rides(part("asha", 0.0, 1.0))))
-        assertEquals("30 rides · you rode 1,260 km", RideText.total((1..30).flatMap { rides(part("asha", 0.0, 1.0)) }))
+        assertEquals("2 rides, you rode 42.0 km", RideText.total(listOf(ride) + rides(part("asha", 0.0, 1.0))))
+        assertEquals("30 rides, you rode 1,260 km", RideText.total((1..30).flatMap { rides(part("asha", 0.0, 1.0)) }))
     }
 
     @Test fun `after a reinstall I'm whoever has my name, unless I'm there myself`() {
@@ -103,16 +103,17 @@ class GroupRidesTest {
     @Test fun `friends whose phone hasn't saved the ride are still named`() {
         val ride = rides(part("asha", 0.0, 4.0, with = listOf("Kabir", "Ravi"), halts = 2), part("ravi", 0.0, 4.0, with = listOf("Asha"))).single()
         assertEquals(listOf("Kabir", "Ravi"), ride.others)
-        assertEquals("With Kabir and Ravi · 2 halts", RideText.company(ride))
+        assertEquals("With Kabir and Ravi", RideText.with(ride))
+        assertEquals(2, ride.halts)
         assertTrue(note(ride, emptyList())!!.startsWith("Kabir hasn't saved this ride yet"))
-        assertNull(RideText.company(rides(part("asha", 0.0, 1.0)).single()))
+        assertNull(RideText.with(rides(part("asha", 0.0, 1.0)).single()))
     }
 
     @Test fun `a ride I was on but never saved isn't one without me`() {
         val ride = rides(part("ravi", 0.0, 4.0, with = listOf("Asha"))).single()
         assertNull(ride.me)
         assertEquals(listOf("Ravi"), ride.others)
-        assertEquals("With Ravi", RideText.company(ride))
+        assertEquals("With Ravi", RideText.with(ride))
     }
 
     @Test fun `waiting for signal is about my own part`() {

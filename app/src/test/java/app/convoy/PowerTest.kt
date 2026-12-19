@@ -51,7 +51,7 @@ class PowerTest {
     @Test fun `the switch in Settings`() {
         val did = mutableListOf<Boolean>()
         settings(null, object : NoActions() { override fun setSavePower(on: Boolean) { did += on } })
-        compose.onNodeWithText("Save battery (beta)").performClick()
+        compose.onNodeWithText("Save battery, beta").performClick()
         assertEquals(listOf(true), did)
     }
 

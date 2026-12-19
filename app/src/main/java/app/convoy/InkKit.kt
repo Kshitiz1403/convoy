@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import kotlin.math.min
 
@@ -232,6 +233,13 @@ internal fun InkBar(
 internal fun InkPair(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) =
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { left(Modifier.weight(1f)); right(Modifier.weight(1f)) }
 
+/** A whole line that reacts. What lights up is a little wider than the text, so that its round corners don't cut into it. */
+internal fun Modifier.line(act: Modifier): Modifier = layout { line, room ->
+    val extra = 12.dp.roundToPx()
+    val placed = line.measure(room.offset(horizontal = 2 * extra))
+    layout(placed.width - 2 * extra, placed.height) { placed.place(-extra, 0) }
+}.clip(InkText.CORNER).then(act).padding(horizontal = 12.dp)
+
 /** A button that's only a word. */
 @Composable
 internal fun InkWord(
@@ -319,7 +327,7 @@ internal fun InkLine(title: String, about: String?, value: String?, tag: String,
 internal fun InkExplained(label: String, about: String, tag: String, onClick: () -> Unit) {
     val size = LocalInkSizes.current.word
     Column(
-        Modifier.fillMaxWidth().clip(InkText.CORNER).clickable(role = Role.Button, onClick = onClick).heightIn(min = 96.dp).padding(vertical = 8.dp).testTag(tag),
+        Modifier.fillMaxWidth().line(Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag)).heightIn(min = 96.dp).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(label, style = InkText.word.copy(fontSize = size, lineHeight = size * 1.25f), color = ink().ink)
@@ -332,7 +340,7 @@ internal fun InkExplained(label: String, about: String, tag: String, onClick: ()
 internal fun InkSwitch(title: String, about: String?, on: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val ink = ink()
     Row(
-        modifier.fillMaxWidth().clip(InkText.CORNER).toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 68.dp).testTag(tag),
+        modifier.fillMaxWidth().line(Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange).testTag(tag)).heightIn(min = 68.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -362,12 +370,12 @@ internal fun InkOptions(options: List<Triple<String, String, Boolean>>, modifier
 internal fun InkField(
     value: TextFieldValue, onChange: (TextFieldValue) -> Unit, label: String, tag: String, modifier: Modifier = Modifier.fillMaxWidth(),
     /** Shown while there's nothing typed. */ empty: String = "", unit: String? = null, error: Boolean = false, spacing: TextUnit = (-0.02).em,
-    keyboard: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, trailing: (@Composable () -> Unit)? = null,
+    keyboard: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, trailing: (@Composable () -> Unit)? = null, lines: Int = 1,
 ) {
     val ink = ink()
     val typed = InkText.item.copy(color = if (error) ink.word else ink.ink, letterSpacing = spacing)
     BasicTextField(
-        value, onChange, modifier.testTag(tag).semantics { contentDescription = label }, textStyle = typed, singleLine = true, cursorBrush = SolidColor(ink.ink),
+        value, onChange, modifier.testTag(tag).semantics { contentDescription = label }, textStyle = typed, singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(ink.ink),
         keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = { onDone() }, onSend = { onDone() }),
         decorationBox = { field ->
             Row(
@@ -395,12 +403,12 @@ internal fun InkField(
 @Composable
 internal fun InkField(
     value: String, onChange: (String) -> Unit, label: String, tag: String, modifier: Modifier = Modifier.fillMaxWidth(), empty: String = "", unit: String? = null,
-    error: Boolean = false, spacing: TextUnit = (-0.02).em, keyboard: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, trailing: (@Composable () -> Unit)? = null,
+    error: Boolean = false, spacing: TextUnit = (-0.02).em, keyboard: KeyboardOptions = KeyboardOptions.Default, onDone: () -> Unit = {}, trailing: (@Composable () -> Unit)? = null, lines: Int = 1,
 ) {
     // Where the cursor is stays here; what's typed belongs to whoever asked, and may come back as something else.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
-    InkField(shown, { field = it; if (it.text != value) onChange(it.text) }, label, tag, modifier, empty, unit, error, spacing, keyboard, onDone, trailing)
+    InkField(shown, { field = it; if (it.text != value) onChange(it.text) }, label, tag, modifier, empty, unit, error, spacing, keyboard, onDone, trailing, lines)
 }
 
 /** A short question before something happens: the safe answer is the quiet one, on the left. */

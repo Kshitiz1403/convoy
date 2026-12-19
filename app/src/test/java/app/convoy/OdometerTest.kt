@@ -57,9 +57,9 @@ class OdometerTest {
     }
 
     @Test fun `written the way people read it`() {
-        assertEquals("24,318 → 24,401 km", OdometerText.range(24_318, 24_401))
-        assertEquals("24,318 km at the start", OdometerText.range(24_318, null))
-        assertEquals("24,401 km at the end", OdometerText.range(null, 24_401))
+        assertEquals("24,318 to 24,401", OdometerText.range(24_318, 24_401))
+        assertEquals("24,318 at the start", OdometerText.range(24_318, null))
+        assertEquals("24,401 at the end", OdometerText.range(null, 24_401))
         assertNull(OdometerText.range(null, null))
         assertEquals(24_318, OdometerText.parse("24,318 km"))
         assertNull(OdometerText.parse(" "))
@@ -98,6 +98,8 @@ class OdometerTest {
     }
     private fun settle() = compose.mainClock.advanceTimeBy(900)
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performClick(); settle() }
+    /** The rest of a ride's numbers; [says] is one of them. */
+    private fun more(says: String? = null) { tap("ride_more"); says?.let { compose.onNodeWithText(it).assertExists() } }
     private fun type(tag: String, text: String) { compose.onNodeWithTag(tag).performTextReplacement(text); settle() }
     private fun typed(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
     private fun change(to: () -> Unit) {
@@ -170,17 +172,18 @@ class OdometerTest {
     @Test fun `a ride picked from the list doesn't ask, and neither does one that has it already`() {
         show(withReadings(24_318, null))
         compose.onNodeWithTag("odo_card").assertDoesNotExist()
-        compose.onNodeWithText("Odometer 24,318 km at the start").assertExists()
+        more("24,318 at the start")
         change { state = withReadings(24_318, 24_360).let { it.copy(endedRide = it.openRide) } }
         compose.onNodeWithTag("odo_card").assertDoesNotExist()
-        compose.onNodeWithText("Odometer 24,318 → 24,360 km").assertExists()
+        tap("card_close")
+        more("24,318 to 24,360")
     }
 
     @Test fun `not asked unless the rider wants that, but there's a way in`() {
         settings = Fake.settings
         show(justEnded(null))
         compose.onNodeWithTag("odo_card").assertDoesNotExist()
-        compose.onNodeWithText("Add an odometer reading").assertExists()
+        more("Add")
         tap("ride_odometer")
         assertEquals("an old ride's isn't guessed at", "", typed("odo_end"))
         tap("odo_asking")
@@ -192,6 +195,7 @@ class OdometerTest {
 
     @Test fun `an end below the start can't be saved, a doubtful one can`() {
         show(withReadings(24_318, 24_360))
+        more()
         tap("ride_odometer")
         compose.onNodeWithTag("odo_save").assertIsNotEnabled() // nothing to save yet
         type("odo_end", "2436")
@@ -204,14 +208,16 @@ class OdometerTest {
 
     @Test fun `a friend's is there to see, not to change`() {
         show(withReadings(24_318, 24_360))
+        more()
         tap("trail_Ravi")
-        compose.onNodeWithText("Odometer 7,000 → 7,043 km").assertExists()
+        compose.onNodeWithText("7,000 to 7,043").assertExists()
         tap("ride_odometer")
         compose.onNodeWithTag("odo_card").assertDoesNotExist()
     }
 
     @Test fun `rides from before a reinstall can't be changed`() {
         show(withReadings(null, null).copy(myId = "asha2", myName = "Asha"))
+        more()
         compose.onNodeWithTag("ride_odometer").assertDoesNotExist()
     }
 

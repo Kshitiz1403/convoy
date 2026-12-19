@@ -11,6 +11,13 @@ private const val HOUR = 60 * MIN
 
 /** The group's route: the order of the stops, when a rider gets to one and leaves it, and what everyone hears. */
 class StopsTest {
+    @Test fun `an address gets short, a name stays whole`() {
+        assertEquals("Karla Caves", RoutePlace.short("Karla Caves, Ekvira Devi Road, Karla, Lonavala, Maharashtra, India"))
+        assertEquals("Shell, Somatane Phata", RoutePlace.short("Shell, Somatane Phata"))
+        assertEquals("Lonavala, Pune", RoutePlace.short("Lonavala, Pune, Maharashtra 410401"))
+        assertEquals("its first part, however long", "Mahatma Society Club and Community Hall", RoutePlace.short("Mahatma Society Club and Community Hall, Pune"))
+    }
+
     private val t0 = 1_765_000_000_000L
     private var now = t0
     private val start = t0 - HOUR

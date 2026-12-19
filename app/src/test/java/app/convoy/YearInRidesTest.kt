@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,7 +50,7 @@ class YearInRidesTest {
         val y = YearInRides.of(all, 2026, india)!!
         assertEquals(3, y.rides)
         assertEquals(500_000.0, y.distanceM, 0.1)
-        assertEquals("3 rides · 3 hours riding", YearInRides.line(y))
+        assertEquals("3 rides, 3 hours", YearInRides.line(y))
         assertEquals(300_000.0, y.longest!!.me!!.summary.distanceM, 0.1)
         assertEquals("Mahabaleshwar", y.longest.title)
     }
@@ -89,7 +90,7 @@ class YearInRidesTest {
         assertEquals(0, y.rides)
         assertNull(y.longest)
         assertNull(YearInRides.best(y))
-        assertEquals("0 rides · 0 s riding", YearInRides.line(y))
+        assertEquals("0 rides, 0 s", YearInRides.line(y))
     }
 
     @Test fun `numbers as people write them`() {
@@ -123,7 +124,7 @@ class YearInRidesTest {
         val years = YearInRides.years(Fake.pastRides)
         assertTrue(years.size > 1)
         compose.onNodeWithTag("year_${years[0]}").assertIsSelected()
-        compose.onNodeWithTag("year_${years[1]}").performClick()
+        compose.onNodeWithTag("year_${years[1]}").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("year_${years[1]}").assertIsSelected()
         compose.onNodeWithText("My ${years[1]}").assertExists()

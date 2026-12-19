@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** "Turn up the volume for halts" in Settings. */
+/** "Louder for halts" in Settings. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h1900dp-xxhdpi") // tall: no scrolling
 class LoudHaltsSettingTest {
@@ -41,15 +41,15 @@ class LoudHaltsSettingTest {
 
     @Test fun `turning it off`() {
         show(Fake.settings)
-        compose.onNodeWithText("Your volume comes back afterwards.", substring = true).assertExists()
-        compose.onNodeWithText("Turn up the volume for halts").performClick()
+        compose.onNodeWithText("Your volume comes back afterwards", substring = true).assertExists()
+        compose.onNodeWithText("Louder for halts").performClick()
         assertEquals(listOf("loud false"), did)
     }
 
     @Test fun `when off, says what you could miss`() {
         show(Fake.settings.copy(loudHalts = false))
         compose.onNodeWithText("not even for an SOS", substring = true).assertExists()
-        compose.onNodeWithText("Turn up the volume for halts").performClick()
+        compose.onNodeWithText("Louder for halts").performClick()
         assertEquals(listOf("loud true"), did)
     }
 }

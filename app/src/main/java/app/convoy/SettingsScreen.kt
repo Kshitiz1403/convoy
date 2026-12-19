@@ -2,61 +2,31 @@ package app.convoy
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 /**
- * Settings, as a full page over the map. Name changes are saved when you leave the page.
- *
- * @param namesake who else in the group goes by a name
+ * Settings, as a full page over the map. One short grey line for each; what else there is to know about a setting shows
+ * under it once it's been switched. Name and phone number are saved when you leave.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     code: String,
@@ -82,355 +52,199 @@ fun SettingsScreen(
     var phone by remember { mutableStateOf(settings.phone) }
     var newNumber by remember { mutableStateOf("") }
     var confirmLeave by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    val signals = LocalSignals.current
+    /** The setting that was switched last, which explains itself. */
+    var switched by remember { mutableStateOf<String?>(null) }
+    val ink = ink()
 
+    var kept by remember { mutableStateOf(settings.name to settings.phone) }
+    fun save() {
+        val newName = Names.clean(name).takeIf { it.isNotEmpty() && it != kept.first && !taken }
+        val newPhone = phone.trim().takeIf { it != kept.second }
+        kept = (newName ?: kept.first) to (newPhone ?: kept.second)
+        newName?.let(actions::setName)
+        newPhone?.let(actions::setPhone)
+    }
     fun close() {
-        Names.clean(name).takeIf { it.isNotEmpty() && it != settings.name && !taken }?.let(actions::setName)
-        phone.trim().takeIf { it != settings.phone }?.let(actions::setPhone)
+        save()
         onBack()
     }
+    // Also when going on to another page from here, or when the phone goes dark: that starts the screen over.
+    val saveNow by rememberUpdatedState { save() }
+    DisposableEffect(Unit) { onDispose { saveNow() } }
     BackHandler { close() }
 
-    Surface(Modifier.fillMaxSize().testTag("settings_page"), color = colors.surface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            PageHeader("Settings", onBack = ::close)
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
-            ) {
-                Section("You")
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(20) },
-                    label = { Text("Your name") },
-                    supportingText = {
-                        Text(
-                            if (taken) "There's already a ${other.name} in this group, so your name stays ${settings.name}."
-                            else "Friends see this on the map and in alerts",
-                        )
-                    },
-                    isError = taken,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("my_name"),
-                )
-                if (taken) {
-                    TextButton(onClick = { thatsMe = Names.clean(name) }, modifier = Modifier.padding(horizontal = 16.dp).testTag("name_me")) {
-                        Text("That was me, on another phone")
-                    }
-                }
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it.take(20) },
-                    label = { Text("Your phone number") },
-                    supportingText = { Text("So friends can call you from Convoy and text you an SOS. Anyone with the group code can see it. Leave it empty to not share it.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).testTag("my_phone"),
-                )
-
-                Section("Appearance")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    ThemeMode.entries.forEachIndexed { i, m ->
-                        SegmentedButton(
-                            selected = settings.theme == m,
-                            onClick = { actions.setTheme(m) },
-                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                            modifier = Modifier.testTag("theme_${m.name}"),
-                        ) { Text(m.label) }
-                    }
-                }
-                Text(
-                    if (settings.theme == ThemeMode.SYSTEM) "Follows your phone's light/dark setting"
-                    else "Always ${settings.theme.label.lowercase()}, whatever your phone is set to",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-
-                Section("Map")
-                if (settings.googleAvailable) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        MapProvider.entries.forEachIndexed { i, p ->
-                            SegmentedButton(
-                                selected = settings.preferredMap == p,
-                                onClick = { actions.chooseMap(p) },
-                                shape = SegmentedButtonDefaults.itemShape(i, MapProvider.entries.size),
-                                modifier = Modifier.testTag("map_${p.name}"),
-                            ) { Text(p.label) }
-                        }
-                    }
-                    if (settings.googleFailed && settings.preferredMap == MapProvider.GOOGLE) {
-                        Text(
-                            "Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    }
-                } else {
-                    Row_(Ic.map, "OpenFreeMap", "Google Maps needs an API key in the build (see README)")
-                }
-                SwitchRow_(
-                    Ic.map, "Ride trails",
-                    "Everyone's path on the map, so you can see who took a different road",
-                    settings.showTrails, actions::setShowTrails,
-                )
-                SwitchRow_(
-                    Ic.bike, "Two-wheeler routing",
-                    "Google Maps navigation and arrival times use motorcycle routes where they can",
-                    settings.twoWheeler, actions::setTwoWheeler,
-                )
-                SwitchRow_(
-                    Ic.waiting, "Arrival times",
-                    "When you and your friends reach the destination or regroup point. Google or OpenStreetMap works them out from " +
-                        "your positions, without names.",
-                    settings.arrivalTimes, actions::setArrivalTimes,
-                )
-
-                Section("During a ride")
-                SwitchRow_(
-                    Ic.halt, "Floating HALT button",
-                    "Floats over Google Maps. Press and hold it to call a halt.",
-                    settings.bubble, actions::setBubble,
-                )
-                if (settings.bubble && !settings.canOverlay) {
-                    Row_(
-                        Ic.layers, "Needs permission", "Allow Convoy to display over other apps",
-                        trailing = { FilledTonalButton(onClick = actions::openOverlaySettings) { Text("Allow") } },
-                    )
-                }
-                SwitchRow_(
-                    Ic.talk, "Hold to talk",
-                    if (settings.talk) "Hold Talk and say something. It plays in your friends' helmets, and what they say in yours."
-                    else "Off: there's no button, and you don't hear what friends say. They see that.",
-                    settings.talk, actions::setTalk,
-                )
-                SwitchRow_(
-                    Ic.of(Reason.BREAK), "Break reminder",
-                    if (settings.breakEveryMin > 0) "Says so once you've been on the road this long without stopping for 10 minutes, then every half hour"
-                    else "Reminds you to stop after a long stretch on the road",
-                    settings.breakEveryMin > 0,
-                ) { on -> actions.setBreakEvery(if (on) BreakText.DEFAULT_MIN else 0) }
-                if (settings.breakEveryMin > 0) {
-                    Row(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (min in BreakText.CHOICES) {
-                            FilterChip(
-                                selected = settings.breakEveryMin == min,
-                                onClick = { actions.setBreakEvery(min) },
-                                label = { Text(BreakText.hours(min * 60_000L)) },
-                                modifier = Modifier.testTag("break_$min"),
-                            )
-                        }
-                    }
-                }
-                SwitchRow_(
-                    Ic.of(Reason.SOS), "Crash detection (beta)",
-                    "After a hard jolt at speed and no movement, Convoy counts down 30 seconds out loud, then sends your group an SOS",
-                    settings.crashDetection, actions::setCrashDetection,
-                )
-                if (settings.crashDetection) {
-                    Text(
-                        buildString {
-                            append("A crash here is a jolt of ${"%.1f".format(settings.crashThresholdG)} g or more at 25+ km/h, then 20 seconds without riding on.")
-                            if (settings.strongestJoltG > 0) append(" Strongest jolt on your latest ride: ${"%.1f".format(settings.strongestJoltG)} g.")
-                            if (!settings.canOverlay) append(" Allow Convoy to display over other apps so the countdown shows over Google Maps.")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("crash_detection_info"),
-                    )
-                }
-                SwitchRow_(
-                    Ic.intercom, "Halt from your intercom (beta)",
-                    "Press pause, then play, about a second apart. Convoy pauses your music, counts down 5 seconds out loud, " +
-                        "then calls a halt. Press play to cancel.",
-                    settings.intercomHalt, actions::setIntercomHalt,
-                )
-                if (settings.intercomHalt && settings.mediaAccess) {
-                    Text(
-                        buildString {
-                            append("Works with or without music. With no music app open, pressing once tells you where everyone is ")
-                            append("instead of starting music. Intercoms differ, so try it at home first.")
-                            if (settings.intercomLatest.isNotEmpty()) append(" Latest noticed: ${settings.intercomLatest}.")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("intercom_info"),
-                    )
-                }
-                if (settings.intercomHalt && !settings.mediaAccess) {
-                    Row_(
-                        Ic.layers, "Needs notification access",
-                        "It's how Android lets Convoy see whether your music is playing or paused. Android will warn that it also opens " +
-                            "your notifications. Convoy is set up not to receive any.",
-                        iconTint = colors.error,
-                        trailing = {
-                            FilledTonalButton(onClick = actions::allowMediaAccess, modifier = Modifier.testTag("allow_media")) { Text("Allow") }
-                        },
-                    )
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        Row_(
-                            Ic.settings, "Android doesn't let you?",
-                            "It blocks this at first for apps from outside the Play Store. Once it has said so, tap here, choose " +
-                                "Convoy, then ⋮ at the top, then Allow restricted settings. Then tap Allow above again.",
-                            onClick = actions::openAppsList, tag = "restricted_setting",
-                        )
-                    }
-                }
-                SwitchRow_(
-                    Ic.volume, "Turn up the volume for halts",
-                    if (settings.loudHalts) {
-                        "Also for an SOS, a possible crash or a friend who has stopped. Your volume comes back afterwards."
-                    } else {
-                        "Off: halts play at your phone's volume. With media volume at zero you won't hear the words, not even for an SOS."
-                    },
-                    settings.loudHalts, actions::setLoudHalts,
-                )
-                if (settings.batteryOk) {
-                    Row_(Ic.battery, "Runs in the background", "Battery optimisation is off for Convoy", iconTint = signals.go)
-                } else {
-                    Row_(
-                        Ic.batteryLow, "May be stopped mid-ride", "Battery optimisation is on for Convoy",
-                        iconTint = colors.error,
-                        trailing = { FilledTonalButton(onClick = actions::requestBatteryUnrestricted) { Text("Fix") } },
-                    )
-                }
-                SwitchRow_(
-                    Ic.battery, "Save battery (beta)",
-                    "Uses GPS less while you're parked, and shares your position less often while no friend has Convoy open. " +
-                        "At 15% it also lets the screen turn off.",
-                    settings.savePower, actions::setSavePower,
-                )
-                settings.lastRideBattery?.let { Row_(Ic.battery, "Your latest ride used $it", "The whole phone, with whatever else was running, off the charger") }
-                Row_(
-                    Ic.settings, "Phone maker settings", "Autostart and battery options on Xiaomi, Oppo, Vivo…",
-                    onClick = actions::openAppSettings,
-                )
-
-                Section("Your bike")
-                Row_(
-                    Ic.care, "Bike care", CareText.summary(care),
-                    iconTint = if (care.any { it.level == CareLevel.DUE }) colors.error else colors.onSurfaceVariant,
-                    onClick = onCare, tag = "bike_care",
-                )
-                SwitchRow_(
-                    Ic.of(Reason.FUEL), "Fuel range",
-                    if (settings.fuel) "Say what's in the tank before you set off, or under More during a ride. You hear at 50 and 20 km, and so do friends who have this on."
-                    else "Counts down how far your tank still goes, and warns you when yours or a friend's gets low",
-                    settings.fuel, actions::setFuelOn,
-                )
-                SwitchRow_(
-                    Ic.odometer, "Odometer readings",
-                    "Asks for it at the start and end of each ride and keeps it with your past rides, where your group can see it",
-                    settings.odometer, actions::setOdometer,
-                )
-
-                Section("SOS")
-                Row_(
-                    Ic.medical, "Medical details",
-                    settings.medical.summary().ifEmpty { "Blood group, allergies and who to ring at home, for friends to pass on. Nothing shared yet." },
-                    onClick = { medicalOpen = true }, tag = "medical",
-                )
-                SwitchRow_(
-                    Ic.person, "Text your SOS",
-                    "From your SIM, with the time and your location. People you add below get it every time: 30 seconds after you send it, " +
-                        "so you can still cancel, or at once after a crash. Friends get it if their phone hasn't by then. Normal SMS charges apply.",
-                    settings.sosTexts, actions::setSosTexts,
-                )
-                if (settings.sosTexts) {
-                    if (phone.isBlank()) Row_(Ic.call, "Friends can't text you yet", "Add your phone number at the top of this page")
-                    Row_(
-                        Ic.regroup, "Friends in the group",
-                        if (settings.friendsWithNumbers.isEmpty()) "None have added their number yet"
-                        else "Texted if needed: ${settings.friendsWithNumbers.joinToString(", ")}",
-                    )
-                    for (c in settings.sosContacts) {
-                        Row_(
-                            Ic.person, c.name.ifBlank { c.number }, if (c.name.isBlank()) "Always texted" else "${c.number} · always texted",
-                            trailing = {
-                                IconButton(onClick = { actions.removeSosContact(c) }, modifier = Modifier.testTag("sos_remove")) {
-                                    Icon(painterResource(Ic.close), "Remove")
-                                }
-                            },
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = newNumber,
-                            onValueChange = { newNumber = it.take(20) },
-                            label = { Text("Always text (family, anyone)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            modifier = Modifier.weight(1f).testTag("sos_new_number"),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                actions.addSosContact(SosContact("", newNumber.trim()))
-                                newNumber = ""
-                            },
-                            enabled = newNumber.count { it.isDigit() } >= 3,
-                            modifier = Modifier.testTag("sos_add"),
-                        ) { Text("Add") }
-                    }
-                    TextButton(onClick = actions::pickSosContact, modifier = Modifier.padding(start = 8.dp).testTag("sos_pick")) {
-                        Icon(painterResource(Ic.person), null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Pick from contacts")
-                    }
-                    if (!settings.canSendSms) {
-                        Row_(
-                            Ic.layers, "Needs permission", "Allow Convoy to send texts",
-                            iconTint = colors.error,
-                            trailing = { FilledTonalButton(onClick = actions::allowSms, modifier = Modifier.testTag("allow_sms")) { Text("Allow") } },
-                        )
-                    }
-                }
-
-                Section("Group")
-                Row_(
-                    Ic.share, "Group code $code", "Share it so friends can join",
-                    onClick = actions::shareCode,
-                )
-                Row_(
-                    Ic.leave, "Leave group", "You can rejoin later with the code",
-                    iconTint = colors.error, titleColor = colors.error,
-                    onClick = { confirmLeave = true },
-                    tag = "leave_group",
-                )
-
-                Section("Rides")
-                Row_(
-                    Ic.history, "Past rides",
-                    if (pastRides.isNullOrEmpty()) "Rides you end are saved for the group, with everyone's trail" else RideText.total(pastRides),
-                    onClick = onPastRides, tag = "settings_past_rides",
-                )
-
-                Section("About")
-                VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
-            }
-        }
+    /** [more]: what else there is to know, right after switching it. */
+    @Composable fun Switch(title: String, about: String, on: Boolean, more: String? = null, onChange: (Boolean) -> Unit) {
+        InkSwitch(title, about, on, "switch_$title") { switched = title; onChange(it) }
+        if (more != null && switched == title) InkNote(more, Modifier.padding(bottom = 10.dp).testTag("more_about"))
     }
+    val red = ink.word
 
-    if (medicalOpen) MedicalPage(settings.medical, onSave = actions::setMedical, onPickHome = actions::pickHomeContact, onBack = { medicalOpen = false })
+    Box {
+        InkColumnPage("settings_page", onBack = ::close) {
+            InkHeading("Settings", "settings_title")
+            Spacer(Modifier.height(26.dp))
+            InkField(
+                name, { name = it.take(Names.MAX) }, "Your name", "my_name", error = taken, empty = "As friends see it",
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            )
+            if (taken) {
+                InkNote("There's already a ${other.name} in this group, so your name stays ${settings.name}.", Modifier.padding(top = 8.dp), color = red)
+                InkWord("That was me, on another phone", "name_me") { thatsMe = Names.clean(name) }
+            }
+            Spacer(Modifier.height(10.dp))
+            InkField(phone, { phone = it.take(20) }, "Your phone number", "my_phone", empty = "Add it", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            InkNote("Friends can call you, and text you an SOS. Anyone with the group code can see it.", Modifier.padding(top = 10.dp))
 
-    if (confirmLeave) {
-        AlertDialog(
-            modifier = DialogTags,
-            onDismissRequest = { confirmLeave = false },
-            icon = { Icon(painterResource(Ic.leave), null) },
-            title = { Text("Leave group $code?") },
-            text = { Text("You'll stop seeing your friends. Rejoin any time with the code $code.") },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmLeave = false; onBack(); actions.leaveGroup() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                    modifier = Modifier.testTag("confirm_leave"),
-                ) { Text("Leave") }
-            },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
-        )
+            InkSection("Colours")
+            InkOptions(ThemeMode.entries.map { Triple(if (it == ThemeMode.SYSTEM) "Phone's own" else it.label, "theme_${it.name}", settings.theme == it) }) { actions.setTheme(ThemeMode.entries[it]) }
+
+            InkSection("Map")
+            if (settings.googleAvailable) {
+                InkOptions(MapProvider.entries.map { Triple(it.label, "map_${it.name}", settings.preferredMap == it) }) { actions.chooseMap(MapProvider.entries[it]) }
+                if (settings.googleFailed && settings.preferredMap == MapProvider.GOOGLE) {
+                    InkNote("Google Maps didn't load, so OpenFreeMap is showing. Tap Google Maps to try again.", Modifier.padding(bottom = 8.dp), color = red)
+                }
+            } else InkRow("OpenFreeMap", "Google Maps needs an API key in the build (see README)")
+            Switch("Ride trails", "Who took a different road", settings.showTrails, onChange = actions::setShowTrails)
+            Switch(
+                "Two-wheeler routing", "Motorcycle roads where there are any", settings.twoWheeler,
+                "For directions in Google Maps, and for arrival times.", actions::setTwoWheeler,
+            )
+            Switch(
+                "Arrival times", "When each of you gets there. Google gets your positions, without names.", settings.arrivalTimes,
+                if (settings.arrivalTimes) "If Google can't say, OpenStreetMap's server works them out." else "Nothing is sent now.", actions::setArrivalTimes,
+            )
+
+            InkSection("During a ride")
+            Switch("Floating Halt", "Over Google Maps, press and hold", settings.bubble, onChange = actions::setBubble)
+            if (settings.bubble && !settings.canOverlay) {
+                InkRow("Needs permission", "To show over other apps", "Allow", "allow_overlay", red, onClick = actions::openOverlaySettings)
+            }
+            Switch(
+                "Hold to talk", if (settings.talk) "Plays in your friends' helmets" else "You don't hear what friends say either", settings.talk,
+                if (settings.talk) "Hold Talk and say something. What they say plays in your helmet." else "There's no Talk button now. Friends see that you don't hear them.", actions::setTalk,
+            )
+            Switch(
+                "Break reminder", "After this long without a stop", settings.breakEveryMin > 0,
+                if (settings.breakEveryMin > 0) "A stop is 10 minutes or more. It reminds you again every half hour." else null,
+            ) { on -> actions.setBreakEvery(if (on) BreakText.DEFAULT_MIN else 0) }
+            if (settings.breakEveryMin > 0) {
+                InkOptions(BreakText.CHOICES.map { Triple(BreakText.hours(it * 60_000L), "break_$it", settings.breakEveryMin == it) }) { actions.setBreakEvery(BreakText.CHOICES[it]) }
+            }
+            Switch("Crash detection, beta", "Counts down 30 s, then sends an SOS", settings.crashDetection, onChange = actions::setCrashDetection)
+            if (settings.crashDetection) {
+                InkNote(
+                    buildString {
+                        append("A crash here is a jolt of ${"%.1f".format(settings.crashThresholdG)} g or more at 25+ km/h, then 20 seconds without riding on.")
+                        if (settings.strongestJoltG > 0) append(" Strongest jolt on your latest ride: ${"%.1f".format(settings.strongestJoltG)} g.")
+                        if (!settings.canOverlay) append(" Allow Convoy to show over other apps, so the countdown is there over Google Maps too.")
+                    },
+                    Modifier.padding(bottom = 10.dp).testTag("crash_detection_info"),
+                )
+            }
+            Switch(
+                "Halt from your intercom, beta", "Pause, then play a second later", settings.intercomHalt,
+                if (settings.intercomHalt) "Convoy pauses your music, counts down 5 seconds out loud, then calls a halt. Press play to cancel." else null, actions::setIntercomHalt,
+            )
+            if (settings.intercomHalt && settings.mediaAccess) {
+                InkNote(
+                    buildString {
+                        append("With no music app open, pressing once tells you where everyone is instead of starting music. Intercoms differ, so try it at home first.")
+                        if (settings.intercomLatest.isNotEmpty()) append(" Latest noticed: ${settings.intercomLatest}.")
+                    },
+                    Modifier.padding(bottom = 10.dp).testTag("intercom_info"),
+                )
+            }
+            if (settings.intercomHalt && !settings.mediaAccess) {
+                InkRow(
+                    "Needs notification access",
+                    "That's how Convoy sees whether your music is playing or paused. Android will warn that it also opens your notifications: Convoy is set up not to receive any.",
+                    "Allow", "allow_media", red, onClick = actions::allowMediaAccess,
+                )
+                if (Build.VERSION.SDK_INT >= 33) {
+                    InkRow(
+                        "Android doesn't let you?",
+                        "It blocks this at first for apps from outside the Play Store. Open this, choose Convoy, then ⋮ at the top, then Allow restricted settings. Then tap Allow above again.",
+                        "Open", "restricted_setting", onClick = actions::openAppsList,
+                    )
+                }
+            }
+            Switch(
+                "Louder for halts", if (settings.loudHalts) "Your volume comes back afterwards" else "At zero volume you won't hear the words, not even for an SOS", settings.loudHalts,
+                if (settings.loudHalts) "Also for an SOS, a possible crash or a friend who has stopped." else null, actions::setLoudHalts,
+            )
+            if (settings.batteryOk) InkRow("Runs in the background", "Battery optimisation is off")
+            else InkRow("May be stopped mid-ride", "Battery optimisation is on", "Fix", "battery_fix", red, red, onClick = actions::requestBatteryUnrestricted)
+            Switch(
+                "Save battery, beta", "Less GPS while you're parked", settings.savePower,
+                if (settings.savePower) "It also shares your position less often while no friend has Convoy open, and at 15% lets the screen turn off." else null, actions::setSavePower,
+            )
+            settings.lastRideBattery?.let { InkRow("Your latest ride used $it", "The whole phone, with whatever else was running, off the charger") }
+            InkRow("Phone maker settings", "Xiaomi, Oppo, Vivo and others", "Open", "maker_settings", onClick = actions::openAppSettings)
+
+            InkSection("Your bike")
+            InkRow(
+                "Bike care", if (care.isEmpty()) "Chain, service, insurance, PUC" else CareText.summary(care), "Open", "bike_care",
+                aboutColor = if (care.any { it.level == CareLevel.DUE }) red else ink.muted, onClick = onCare,
+            )
+            Switch(
+                "Fuel range", "How far your tank still goes", settings.fuel,
+                if (settings.fuel) "Say what's in the tank at the top of the map, or under More during a ride. You hear at 50 and 20 km, and so do friends who have this on." else null, actions::setFuelOn,
+            )
+            Switch(
+                "Odometer readings", "Asked at the start and end of a ride", settings.odometer,
+                if (settings.odometer) "Kept with your past rides, where your group can see them." else null, actions::setOdometer,
+            )
+
+            InkSection("SOS")
+            InkRow("Medical details", settings.medical.summary().ifEmpty { "For friends to pass on. Nothing shared yet." }, "Open", "medical") { medicalOpen = true }
+            Switch(
+                "Text your SOS", "By SMS, 30 s after you send it. Normal charges apply.", settings.sosTexts,
+                if (settings.sosTexts) "With the time and your location, and at once after a crash. Whoever you add below always gets it; friends get it if their phone hasn't by then." else null,
+                actions::setSosTexts,
+            )
+            if (settings.sosTexts) {
+                if (phone.isBlank()) InkRow("Friends can't text you yet", "Add your phone number at the top of this page", aboutColor = red)
+                InkRow(
+                    "Friends in the group",
+                    if (settings.friendsWithNumbers.isEmpty()) "None have added their number yet" else "Texted if needed: ${settings.friendsWithNumbers.joinToString(", ")}",
+                )
+                for (c in settings.sosContacts) {
+                    InkRow(c.name.ifBlank { c.number }, if (c.name.isBlank()) "Always texted" else "${c.number}, always texted", "Remove", "sos_remove") { actions.removeSosContact(c) }
+                }
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InkField(newNumber, { newNumber = it.take(20) }, "Always text", "sos_new_number", Modifier.weight(1f), empty = "A number", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    InkBar("Add", "sos_add", modifier = Modifier.width(96.dp), height = 76.dp, enabled = newNumber.count { it.isDigit() } >= 3) {
+                        actions.addSosContact(SosContact("", newNumber.trim()))
+                        newNumber = ""
+                    }
+                }
+                InkWord("Pick from contacts", "sos_pick", onClick = actions::pickSosContact)
+                if (!settings.canSendSms) InkRow("Needs permission", "To send texts", "Allow", "allow_sms", red, onClick = actions::allowSms)
+            }
+
+            InkSection("Group")
+            InkRow("Group $code", "Send it so friends can join", "Share", "share_code", onClick = actions::shareCode)
+            InkRow("Leave group", "You can rejoin with the code", "Leave", "leave_group") { confirmLeave = true }
+            InkNote("Your location is shared only during a ride.", Modifier.padding(top = 8.dp))
+
+            InkSection("Rides")
+            InkRow(
+                "Past rides", if (pastRides.isNullOrEmpty()) "Saved for the group, with everyone's trail" else RideText.total(pastRides), "Open", "settings_past_rides", onClick = onPastRides,
+            )
+
+            InkSection("About")
+            VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
+        }
+        if (medicalOpen) MedicalPage(settings.medical, onSave = actions::setMedical, onPickHome = actions::pickHomeContact, onBack = { medicalOpen = false })
+        BottomCard(code.takeIf { confirmLeave }, name = { "Leave the group?" }, onDismiss = { confirmLeave = false }, onHeight = {}) { group ->
+            CardHeader(
+                "Leave group $group?", "leave_card", "You'll stop seeing your friends. Rejoin any time with the code $group.", onClose = { confirmLeave = false }, long = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            InkAnswers("Stay", "stay", { confirmLeave = false }, "Leave", "confirm_leave") { confirmLeave = false; onBack(); actions.leaveGroup() }
+        }
     }
 }
 
@@ -438,104 +252,18 @@ fun SettingsScreen(
 @Composable
 private fun VersionRow(update: UpdateState, rideActive: Boolean, onCheck: () -> Unit, onUpdate: () -> Unit) {
     val title = "Convoy ${BuildConfig.VERSION_NAME}"
-    val newer = MaterialTheme.colorScheme.primary
-    fun action(label: String): @Composable () -> Unit = {
-        FilledTonalButton(onClick = onUpdate, enabled = !rideActive, modifier = Modifier.testTag("settings_update")) { Text(label) }
-    }
-    val afterRide = "Update after the ride: updating restarts Convoy"
-    when (update) {
-        UpdateState.Unknown -> Row_(Ic.update, title, "Tap to check for updates", onClick = onCheck, tag = "check_updates")
-        UpdateState.Checking -> Row_(
-            Ic.update, title, "Checking for updates…",
-            trailing = { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
-        )
-        UpdateState.UpToDate -> Row_(Ic.update, title, "Up to date", onClick = onCheck, tag = "check_updates")
-        UpdateState.CheckFailed -> Row_(
-            Ic.update, title, "Couldn't check for updates. Tap to try again.", onClick = onCheck, tag = "check_updates",
-        )
-        is UpdateState.Available -> Row_(
-            Ic.update, title, if (rideActive) afterRide else "Convoy ${update.release.version} is out",
-            iconTint = newer, trailing = action("Update"),
-        )
-        is UpdateState.Downloading -> Row_(
-            Ic.update, title, "Downloading Convoy ${update.release.version}… ${percent(update.progress)}%", iconTint = newer,
-        )
-        is UpdateState.Ready -> Row_(
-            Ic.update, title, if (rideActive) afterRide else "Convoy ${update.release.version} is downloaded",
-            iconTint = newer, trailing = action("Install"),
-        )
-        is UpdateState.Failed -> Row_(Ic.update, title, update.message, iconTint = MaterialTheme.colorScheme.error, trailing = action("Retry"))
-    }
-}
-
-/** Back arrow + title, used by the full-screen pages. */
-@Composable
-fun PageHeader(title: String, onBack: () -> Unit, content: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
-            Icon(painterResource(Ic.back), "Back")
-        }
-        Spacer(Modifier.width(4.dp))
-        if (content != null) content() else Text(title, style = MaterialTheme.typography.titleLarge)
-    }
-}
-
-@Composable
-private fun Section(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+    @Composable fun Check(about: String) = InkRow(title, about, "Check", "check_updates", onClick = onCheck)
+    @Composable fun Newer(about: String, word: String, aboutColor: androidx.compose.ui.graphics.Color = ink().muted) = InkRow(
+        title, if (rideActive) "Update after the ride: updating restarts Convoy" else about, word, "settings_update", enabled = !rideActive, aboutColor = aboutColor, onClick = onUpdate,
     )
-}
-
-@Composable
-private fun Row_(
-    @DrawableRes icon: Int,
-    title: String,
-    subtitle: String,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: (() -> Unit)? = null,
-    tag: String? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val modifier = if (tag != null) Modifier.testTag(tag) else Modifier
-    val leading: @Composable () -> Unit = { Icon(painterResource(icon), null, tint = iconTint, modifier = Modifier.size(24.dp)) }
-    val supporting: @Composable () -> Unit = { Text(subtitle) }
-    val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-    if (onClick != null) {
-        ListItem(
-            onClick = onClick, modifier = modifier, leadingContent = leading, trailingContent = trailing,
-            supportingContent = supporting, colors = colors,
-        ) { Text(title, color = titleColor) }
-    } else {
-        ListItem(
-            modifier = modifier, leadingContent = leading, trailingContent = trailing,
-            supportingContent = supporting, colors = colors,
-        ) { Text(title, color = titleColor) }
+    when (update) {
+        UpdateState.Unknown -> Check("Tap to look for a newer one")
+        UpdateState.Checking -> InkRow(title, "Looking for a newer one…")
+        UpdateState.UpToDate -> Check("Up to date")
+        UpdateState.CheckFailed -> Check("Couldn't check for updates")
+        is UpdateState.Available -> Newer("Convoy ${update.release.version} is out", "Update")
+        is UpdateState.Downloading -> InkRow(title, "Downloading Convoy ${update.release.version}, ${percent(update.progress)}%")
+        is UpdateState.Ready -> Newer("Convoy ${update.release.version} is downloaded", "Install")
+        is UpdateState.Failed -> Newer(update.message, "Retry", ink().word)
     }
-}
-
-/** A row that toggles as a whole; the switch just shows the state. */
-@Composable
-internal fun SwitchRow_(@DrawableRes icon: Int, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        checked = checked,
-        onCheckedChange = onChange,
-        leadingContent = {
-            Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-        },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        supportingContent = { Text(subtitle) },
-        colors = ListItemDefaults.colors(
-            containerColor = Color.Transparent,
-            // "On" rows look like "off" rows; the switch alone shows the state.
-            selectedContainerColor = Color.Transparent,
-            selectedContentColor = MaterialTheme.colorScheme.onSurface,
-            selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) { Text(title) }
 }

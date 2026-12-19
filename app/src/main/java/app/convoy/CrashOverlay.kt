@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.toColorInt
 
 /**
@@ -28,13 +29,14 @@ class CrashOverlay(private val ctx: Context, private val onOk: () -> Unit, priva
     private var root: LinearLayout? = null
     private var countdown: TextView? = null
 
-    private val red = "#B71C1C".toColorInt()
+    private val geist = runCatching { ResourcesCompat.getFont(ctx, R.font.geist) }.getOrNull()?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
+    private val red = "#D3221A".toColorInt()
 
     private fun dp(v: Int) = (v * density).toInt()
 
     fun show(secondsLeft: Int) {
         if (root == null && !add()) return
-        countdown?.text = "Sending an SOS to your group in $secondsLeft s"
+        countdown?.text = "$secondsLeft seconds to an SOS to your group"
     }
 
     fun hide() {
@@ -59,7 +61,7 @@ class CrashOverlay(private val ctx: Context, private val onOk: () -> Unit, priva
             text = "Crash detected"
             setTextColor(Color.WHITE)
             textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = geist
             gravity = Gravity.CENTER
         })
         val left = TextView(ctx).apply {
@@ -70,13 +72,14 @@ class CrashOverlay(private val ctx: Context, private val onOk: () -> Unit, priva
         }
         panel.addView(left)
         panel.addView(Button(ctx).apply {
-            text = "I'M OK"
+            text = "I'm OK"
+            isAllCaps = false
             textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = geist
             setTextColor(red)
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = 40 * density
+                cornerRadius = 22 * density
             }
             setOnClickListener { onOk() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)))

@@ -36,7 +36,7 @@ class IntercomSettingsTest {
         show()
         compose.onNodeWithTag("intercom_info").assertDoesNotExist()
         compose.onNodeWithTag("allow_media").assertDoesNotExist()
-        compose.onNodeWithText("Halt from your intercom (beta)").performClick()
+        compose.onNodeWithText("Halt from your intercom, beta").performClick()
         assertEquals(listOf("intercom true"), did)
     }
 
