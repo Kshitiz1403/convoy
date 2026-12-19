@@ -30,6 +30,9 @@ data class RoutePlace(
 ) {
     val id: String get() = if (kind == PlaceKind.STOP) place.id else kind.key
     val label: String get() = place.label
+
+    /** "Karla Caves" for "Karla Caves, Ekvira Devi Road, Karla, Lonavala": where there's little room. The card has all of it. */
+    val shortLabel: String get() = short(place.label)
     val spot: Spot get() = Spot(place.lat, place.lng)
 
     /** Still on this rider's way. The destination always is, except while they're there. */
@@ -41,6 +44,16 @@ data class RoutePlace(
     fun isHere(uid: String): Boolean = visits[uid]?.here == true && !over
 
     fun distanceTo(lat: Double, lng: Double): Double = Geo.distanceM(place.lat, place.lng, lat, lng)
+
+    companion object {
+        private const val SHORT = 26
+
+        /** As much of an address as is short, and at least its first part: "Shell, Somatane Phata" stays as it is. */
+        fun short(label: String): String {
+            val parts = label.split(", ")
+            return parts.indices.reversed().map { parts.take(it + 1).joinToString(", ") }.firstOrNull { it.length <= SHORT } ?: parts.first()
+        }
+    }
 }
 
 /** The group's places in riding order. */

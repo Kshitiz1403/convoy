@@ -1164,7 +1164,7 @@ fun RideContent(
             if (p.over) continue // the group has been and gone
             val behind = !p.aheadOf(myId) && !p.isHere(myId)
             val open = (dialog as? RideDialog.PlaceMenu)?.id == p.id
-            add(MapPoint(p.id, p.place.lat, p.place.lng, p.label, place = true, faded = behind, chosen = open, labelLeft = left(p.place.lng)))
+            add(MapPoint(p.id, p.place.lat, p.place.lng, p.shortLabel, place = true, faded = behind, chosen = open, labelLeft = left(p.place.lng)))
         }
         for (h in activeHalts) {
             if (h.lat != null && h.lng != null) add(MapPoint("halt-${h.id}", h.lat, h.lng, "", dot = true))
@@ -1313,7 +1313,7 @@ fun RideContent(
                     riding = state.rideActive, before = before, headline = Headline.of(if (before == null) next else last, at, me),
                     above = when {
                         !state.connected -> if (state.rideActive) "No signal. Halts go out later." else "No signal"
-                        at != null && next != null -> listOfNotNull("You're at ${at.place.label}", at.company).joinToString(", ")
+                        at != null && next != null -> listOfNotNull("You're at ${at.place.shortLabel}", at.company).joinToString(", ")
                         at?.company != null -> at.company.replaceFirstChar { it.uppercase() }
                         // Not on the map, so nothing else would tell.
                         else -> friends.filter { it.riding && (it.lat == null || it.lng == null) }.map { it.name }.ifEmpty { null }
@@ -1526,7 +1526,7 @@ fun RideContent(
                     val way = last?.let { placeLine(it, route, state, settings.arrivalTimes).arrival as? ArrivalRow.State.OnTheWay }
                     FuelCard(
                         left = state.fuelLeftKm,
-                        reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.label.orEmpty()),
+                        reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.shortLabel.orEmpty()),
                         friends = FuelText.friends(state.riders.values, myId, now).map { (r, km) -> FuelLine(r.uid, r.name, km) },
                         byRange = state.fuelByRange, kmPerLitre = state.kmPerLitre, tankLitres = state.tankLitres,
                         onSave = { range, perLitre, tank -> dialog = null; actions.setFuel(range, perLitre, tank) },

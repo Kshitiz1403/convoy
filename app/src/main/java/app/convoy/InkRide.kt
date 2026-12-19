@@ -74,8 +74,8 @@ internal data class Headline(
 ) {
     companion object {
         fun of(next: PlaceLine?, at: PlaceLine?, me: Fix?): Headline {
-            if (next == null) return if (at != null) Headline("Here", place = at.place.label) else Headline("Where to?")
-            val label = next.place.label
+            if (next == null) return if (at != null) Headline("Here", place = at.place.shortLabel) else Headline("Where to?")
+            val label = next.place.shortLabel
             fun of(big: String, unit: String?) = Headline(big, unit, label, next.place)
             return when (val a = next.arrival) {
                 is ArrivalRow.State.OnTheWay -> time(a.seconds, a.rough).let { (big, unit) -> of(big, unit) }

@@ -208,7 +208,7 @@ internal fun RoutePage(
                     } else {
                         val h = Headline.of(last, null, me)
                         InkNumber(h.big, h.unit)
-                        InkName("To ${last.place.label}", "route_to", Modifier.padding(top = sizes.underNumber))
+                        InkName("To ${last.place.shortLabel}", "route_to", Modifier.padding(top = sizes.underNumber))
                         when (val a = last.arrival) {
                             is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)} of riding, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}"
                             ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
@@ -299,7 +299,7 @@ private fun RouteRow(
                 .heightIn(min = if (sizes.small) 70.dp else 76.dp).padding(end = 10.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(l.place.label, style = InkText.item, color = if (l.done) ink.muted else ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(l.place.shortLabel, style = InkText.item, color = if (l.done) ink.muted else ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (l.arrival as? ArrivalRow.State.OnTheWay)?.let {
                     Text(clock(it), style = InkText.small, color = ink.ink, modifier = Modifier.testTag("arrive_${tag(l.place)}"))

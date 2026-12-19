@@ -201,7 +201,9 @@ fun PastRideScreen(
                     MapHandle(MapStart.around(everyone.flatMap { it.trail.flatten() }, maxWidth.value - 2 * edge, height - 2 * edge))
                 }
                 SideEffect { handle.onTouched = { moved = true } }
-                val padding = with(density) { PaddingValues(top = topPx.toDp(), bottom = maxOf(bottomPx, cardPx).toDp()) }
+                val padding = with(density) {
+                    if (cardPx > 0) PaddingValues(top = 40.dp, bottom = cardPx.toDp()) else PaddingValues(top = topPx.toDp(), bottom = bottomPx.toDp())
+                }
                 map(handle, emptyList(), ends(s.route), lines(everyone, picked, hex(ink.ink)), padding, { _, _ -> }, { })
 
                 fun whole() {
@@ -210,7 +212,10 @@ fun PastRideScreen(
                 }
                 var first by remember { mutableStateOf(true) }
                 LaunchedEffect(cardPx > 0) {
-                    if (!first) whole()
+                    if (!first) {
+                        repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
+                        whole()
+                    }
                     first = false
                 }
                 if (open == null && moved) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 8.dp)) {
@@ -354,9 +359,11 @@ private fun ends(route: List<TrailPoint>): List<MapPoint> {
     val end = route.last()
     val across = Geo.distanceM(route.minOf { it.lat }, route.minOf { it.lng }, route.maxOf { it.lat }, route.maxOf { it.lng })
     if (Geo.distanceM(start.lat, start.lng, end.lat, end.lng) < across / 12) return listOf(MapPoint("start", start.lat, start.lng, "", place = true))
+    // Their names point inwards, or they'd be off the edge.
+    val west = start.lng < end.lng
     return listOf(
-        MapPoint("start", start.lat, start.lng, "Start", place = true),
-        MapPoint("end", end.lat, end.lng, "End", place = true),
+        MapPoint("start", start.lat, start.lng, "Start", place = true, labelLeft = !west),
+        MapPoint("end", end.lat, end.lng, "End", place = true, labelLeft = west),
     )
 }
 

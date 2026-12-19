@@ -198,13 +198,13 @@ internal fun ColumnScope.PickedPlaceCard(
     Spacer(Modifier.height(sizes.gap))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         fun set(kind: PlaceKind) = onSet(kind, place.copy(label = label))
-        InkChoice("Destination", if (dest == null) "Where you're all heading" else "Instead of ${dest.label}", "pin_dest") { set(PlaceKind.DEST) }
+        InkChoice("Destination", if (dest == null) "Where you're all heading" else "Instead of ${RoutePlace.short(dest.label)}", "pin_dest") { set(PlaceKind.DEST) }
         InkChoice(
             "Stop",
             when {
                 stopsFull -> "${Route.MOST_STOPS} stops is the most"
                 dest == null -> "Somewhere on the way"
-                else -> "On the way to ${dest.label}"
+                else -> "On the way to ${RoutePlace.short(dest.label)}"
             },
             "pin_stop", enabled = !stopsFull,
         ) { set(PlaceKind.STOP) }
