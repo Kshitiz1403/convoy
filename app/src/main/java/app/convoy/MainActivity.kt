@@ -233,7 +233,7 @@ private fun JoinScreen() {
     )
     BottomCard(sameName, name = { "Is that you?" }, onDismiss = { sameName = null }, onHeight = {}) { same ->
         SameNameCard(
-            same.other, parse(same.color), typed = name, now = Ride.now(),
+            same.other, typed = name, now = Ride.now(),
             onMe = { sameName = null; run { Ride.joinGroup(code, thatsMe = true) } },
             onPicked = { new -> sameName = null; name = new; run { Ride.joinGroup(code) } },
             onClose = { sameName = null },

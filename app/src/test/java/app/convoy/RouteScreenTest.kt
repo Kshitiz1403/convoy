@@ -60,31 +60,33 @@ class RouteScreenTest {
     private fun exists(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).assertExists()
     private fun none(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
 
-    @Test fun `on the way - Go to the next stop, and when I'm at the destination by way of all of them`() {
+    @Test fun `before a ride - when I'm at the destination by way of all the stops, which are under Route`() {
         show(Fake.onTheWay.copy(rideActive = false))
-        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("12")
-        compose.onNodeWithText("Cafe Goodluck").assertExists()
         // 12 + 32 + 21 + 15 minutes
-        says("then", "Lonavala at ${clock(80)}, 3 stops")
-        tap("arrival")
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("1:20")
+        says("under", "Lonavala, ${clock(80)}")
+        tap("route")
+        tap("route_stop1")
+        tap("place_navigate")
         assertEquals(listOf("go s1"), did)
-        tap("then")
-        exists("route_list")
     }
 
-    @Test fun `at a stop - Go for the next one`() {
+    @Test fun `before setting off from a stop`() {
         show(Fake.atBreakfast.copy(rideActive = false))
         compose.onNodeWithText("You're at Cafe Goodluck").assertExists()
-        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("32")
-        tap("arrival")
+        // 32 + 21 + 15 minutes
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("1:08")
+        tap("route")
+        tap("route_stop2")
+        tap("place_navigate")
         assertEquals(listOf("go s2"), did)
     }
 
     @Test fun `the last stop done, it's the destination's turn`() {
         val done = Visit(Fake.NOW - 60_000, Fake.NOW - 30_000)
         show(Fake.onTheWay.copy(rideActive = false, visits = Fake.stops.associate { it.id to mapOf("asha" to done) }))
-        none("then") // nothing after it
         tap("arrival")
+        tap("place_navigate")
         assertEquals(listOf("go dest"), did)
     }
 
@@ -380,8 +382,8 @@ class RouteScreenTest {
         show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("s2"))
         tap("place_remove")
         assertEquals("asks first", emptyList<String>(), did)
-        compose.onNodeWithText("Tap again").assertExists()
-        tap("place_remove")
+        none("place_remove") // a second tap on the same spot doesn't do it
+        tap("place_remove_yes")
         assertEquals(listOf("remove s2"), did)
         none("card")
     }
@@ -389,8 +391,11 @@ class RouteScreenTest {
     @Test fun `thinking twice about removing one`() {
         show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("s2"))
         tap("place_remove")
-        compose.mainClock.advanceTimeBy(5_000)
+        tap("place_keep")
         tap("place_remove")
+        compose.mainClock.advanceTimeBy(5_000)
+        none("place_remove_yes")
+        exists("place_remove")
         assertEquals(emptyList<String>(), did)
     }
 }

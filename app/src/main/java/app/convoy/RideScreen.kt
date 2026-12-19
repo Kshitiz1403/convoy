@@ -392,12 +392,6 @@ sealed interface RideDialog {
 /** Where the map should go. [zoom] null: as it is. */
 private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 
-/** Shown as a card at the bottom ([BottomCard]), not as a popup. */
-private val RideDialog?.isCard: Boolean
-    get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
-        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial || this is RideDialog.Helping ||
-        this is RideDialog.Share
-
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
 
@@ -968,9 +962,8 @@ fun RideContent(
     var aim by remember { mutableStateOf<Aim?>(null) }
     /** How often the map has been moved since it was last put back. During a ride it puts itself back after a while. */
     var touched by remember { mutableIntStateOf(0) }
-    // The map centres on what these two are about, so keep that clear of their card. Looking up one of the
-    // group's places leaves the map alone.
-    val cardOnMap = if (dialog is RideDialog.Pin || dialog is RideDialog.Rider) cardPx else 0
+    // The map centres on what these are about, so keep that clear of their card.
+    val cardOnMap = if (dialog is RideDialog.Pin || dialog is RideDialog.Rider || dialog is RideDialog.PlaceMenu) cardPx else 0
     var page by remember { mutableStateOf(initialPage) }
     /** Past rides open from the map and from Settings; Back goes where you came from. */
     var pastRidesFrom by remember { mutableStateOf(RidePage.MAP) }
@@ -1002,6 +995,7 @@ fun RideContent(
         forRoute = false
     }
 
+    val context = LocalContext.current
     BackHandler(enabled = page != RidePage.MAP) { page = RidePage.MAP }
 
     // A location shared from another app: find it, then offer it like a dropped pin. Only a name: search
@@ -1106,7 +1100,7 @@ fun RideContent(
         aim = null
     }
     // Where the place on the card is, until it's decided what it's for.
-    val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, icon = Ic.place) }
+    val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, place = true, chosen = true) }
 
     val cards = activeHalts.filter { it.id !in dismissed && it.id !in state.sosSeen }
         .distinctBy { if (it.reason == Reason.SOS) it.uid else it.id }
@@ -1146,13 +1140,15 @@ fun RideContent(
         touched = 0
     }
     val clearTop = if (inkScreen || topPanelPx == 0) maxOf(topPanelPx, with(density) { 64.dp.roundToPx() }) else topPanelPx // not under the clock
-    val view = if (!state.rideActive || screen == IntSize.Zero) null else with(density) {
+    /** Me and [others], in the part of the map that's free. */
+    fun around(others: List<Rider>): MapStart? = if (screen == IntSize.Zero) null else with(density) {
         KeepInView.of(
-            me, friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS }.map { Spot(it.lat!!, it.lng!!) },
+            me, others.map { Spot(it.lat!!, it.lng!!) },
             calling = alarm?.halt?.let { h -> if (h.lat != null && h.lng != null) Spot(h.lat, h.lng) else null },
             widthDp = screen.width.toDp().value - 2 * 76.0, heightDp = (screen.height - clearTop - bottomPanelPx).toDp().value - 2 * 36.0,
         )
     }
+    val view = if (!state.rideActive) null else around(friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS })
     val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
     val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
     LaunchedEffect(view, mapIsFree, mapPadding) {
@@ -1170,17 +1166,8 @@ fun RideContent(
         for (p in route.places) {
             if (p.over) continue // the group has been and gone
             val behind = !p.aheadOf(myId) && !p.isHere(myId)
-            val icon = when (p.kind) {
-                PlaceKind.DEST -> Ic.flag
-                PlaceKind.REGROUP -> Ic.regroup
-                PlaceKind.STOP -> null
-            }
-            add(
-                MapPoint(
-                    p.id, p.place.lat, p.place.lng, p.label, icon = icon, number = p.number.takeIf { p.kind == PlaceKind.STOP },
-                    faded = behind, labelLeft = left(p.place.lng),
-                )
-            )
+            val open = (dialog as? RideDialog.PlaceMenu)?.id == p.id
+            add(MapPoint(p.id, p.place.lat, p.place.lng, p.label, place = true, faded = behind, chosen = open, labelLeft = left(p.place.lng)))
         }
         for (h in activeHalts) {
             if (h.lat != null && h.lng != null) add(MapPoint("halt-${h.id}", h.lat, h.lng, "", dot = true))
@@ -1193,11 +1180,11 @@ fun RideContent(
             add(
                 MapPoint(
                     f.uid, f.lat, f.lng, f.name, note = mapNote(f, me, now, route), faded = !f.riding || now - f.ts > Thresholds.STALE_MS,
-                    lowBattery = f.riding && (f.battery ?: 100) < LOW_BATTERY, calling = f.uid == alarm?.halt?.uid, labelLeft = left(f.lng),
+                    lowBattery = f.riding && (f.battery ?: 100) < LOW_BATTERY, calling = f.uid == alarm?.halt?.uid, chosen = (dialog as? RideDialog.Rider)?.uid == f.uid, labelLeft = left(f.lng),
                 )
             )
         }
-        me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", isMe = true, icon = Ic.navigate, rotation = it.bearing ?: 0f)) }
+        me?.let { add(MapPoint(state.myId ?: "me", it.lat, it.lng, "You", isMe = true, rotation = it.bearing ?: 0f)) }
     }
     // Everyone's recent path, mine the darkest and on top: shows who took a different road.
     val trailLines = if (!settings.showTrails) emptyList() else state.trails.entries.sortedBy { it.key == state.myId }.mapNotNull { (uid, segments) ->
@@ -1210,6 +1197,13 @@ fun RideContent(
     val said = if (!state.rideActive || alarm != null) emptyList()
     else state.heard.filter { it.id !in dismissed && now - it.sentAt < TalkRules.VISIBLE_MS }.take(2)
 
+    /** One of the group's places, from the map or the number: centred above its card. */
+    fun openPlace(p: RoutePlace) {
+        dialog = RideDialog.PlaceMenu(p.id)
+        aim = Aim(p.place.lat, p.place.lng, null)
+    }
+    val panelAlpha by animateFloatAsState(if (dialog != null) 0f else 1f, label = "panel")
+
     Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
             CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) { map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
@@ -1217,10 +1211,10 @@ fun RideContent(
                 aim = Aim(lat, lng, null)
             }) { id ->
                 // A friend, or one of the group's places: the same as tapping them in the panels.
-                if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
-                else friends.firstOrNull { it.uid == id }?.let {
+                // Centred above the card, or that would be over them.
+                route.find(id)?.let { openPlace(it) } ?: friends.firstOrNull { it.uid == id }?.let {
                     dialog = RideDialog.Rider(it.uid)
-                    if (inkScreen && it.lat != null && it.lng != null) aim = Aim(it.lat, it.lng, null) // or the card would be over them
+                    if (it.lat != null && it.lng != null) aim = Aim(it.lat, it.lng, null)
                 }
             } }
         }
@@ -1228,35 +1222,47 @@ fun RideContent(
         // --- top: group bar, notices, friends, my halt. Not over a friend's halt, or what's under More. ---
         if (alarm == null && !more) Column(
             // Before a ride, under Past rides and Settings.
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(top = if (state.rideActive) 0.dp else 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(top = if (state.rideActive) 8.dp else 60.dp, start = 12.dp, end = 12.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Halt cards come and go below this block; only the fixed part counts as covering the map.
             Column(
-                Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() },
+                Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() }.graphicsLayer { alpha = panelAlpha },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                state.authError?.let { InkNotice("Something's wrong", it, "auth_error") }
-                if (opening) InkNotice("Finding the place you shared…", null, "opening_shared")
-                sharedProblem?.let { InkNotice("That didn't work", it, "shared_problem", onClose = { sharedProblem = null }, closeTag = "shared_problem_hide") }
-                if (state.googleFailed && !fallbackNoticeHidden) InkNotice(
-                    "Google Maps didn't load", "You're seeing OpenFreeMap instead. Check the Maps key and billing.", "google_failed",
-                    onClose = { fallbackNoticeHidden = true }, closeTag = "google_failed_hide",
-                )
-                // Not during a ride: installing restarts Convoy.
-                if (!state.rideActive && !updateHidden) {
-                    UpdateBanner(
+                val care = if (state.rideActive) emptyList() else Care.toMention(state.care, state.careLater, now)
+                when {
+                    state.authError != null -> InkNotice("Something's wrong", state.authError, "auth_error")
+                    opening -> InkNotice("Finding the place you shared…", null, "opening_shared")
+                    sharedProblem != null -> InkNotice("That didn't work", sharedProblem, "shared_problem", close = "shared_problem_hide" to { sharedProblem = null })
+                    state.googleFailed && !fallbackNoticeHidden -> InkNotice(
+                        "Google Maps didn't load", "You're seeing OpenFreeMap instead. Check the Maps key and billing.", "google_failed",
+                        close = "google_failed_hide" to { fallbackNoticeHidden = true },
+                    )
+                    // Not during a ride: installing restarts Convoy.
+                    !state.rideActive && !updateHidden && state.update.worthSaying -> UpdateBanner(
                         state.update, onClick = { if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update() }, onLater = { updateHidden = true },
                     )
+                    // Before a ride, not during: nobody oils a chain at 80.
+                    care.isNotEmpty() -> CareBanner(
+                        care.first(), more = care.size - 1, onOpen = ::showCare, onDone = { actions.care.done(care.first().item) },
+                        onLater = { care.forEach { actions.care.later(it.item) } },
+                    )
                 }
-                // Before a ride, not during: nobody oils a chain at 80.
-                if (!state.rideActive) {
-                    val mention = Care.toMention(state.care, state.careLater, now)
-                    mention.firstOrNull()?.let { s ->
-                        CareBanner(
-                            s, more = mention.size - 1, onOpen = ::showCare, onDone = { actions.care.done(s.item) },
-                            onLater = { mention.forEach { actions.care.later(it.item) } },
-                        )
+                if (!inkScreen && (settings.fuel || touched > 0 || me == null)) Row(Modifier.padding(horizontal = 12.dp)) {
+                    if (settings.fuel) InkWord(fuelWords(state.fuelLeftKm), "fuel") { dialog = RideDialog.Fuel }
+                    Spacer(Modifier.weight(1f))
+                    // Only once the map has been moved, or there's still to find out where I am.
+                    if (touched > 0 || me == null) InkWord(if (me == null) "Find me" else "Recentre", "center_me") {
+                        touched = 0
+                        val everyone = around(friends.filter { it.lat != null && it.lng != null })
+                        when {
+                            me == null -> {
+                                centreWhenFound = true
+                                actions.locateMe()
+                            }
+                            everyone == null || !mapHandle.show(everyone) -> mapHandle.focus(me.lat, me.lng)
+                        }
                     }
                 }
             }
@@ -1287,34 +1293,30 @@ fun RideContent(
         }
 
         // --- bottom. Out of the way while a card is there: this can be taller. ---
-        val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
         run {
             val next = route.ahead(myId).firstOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
             val at = route.at(myId)?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            // Before a ride it's about the whole way, not the next stop.
+            val last = route.ahead(myId).lastOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
             val before = if (inkScreen) null else Before(
-                code = state.code, friends = friends, followed = state.followed, then = thenWhere(route, myId) { placeLine(it, route, state, settings.arrivalTimes) },
-                start = { start() }, pastRides = ::showPastRides, invite = actions::shareCode,
-                // Centres on them behind their card, so closing it leaves them in view.
-                friend = { r ->
-                    dialog = RideDialog.Rider(r.uid)
-                    if (r.lat != null && r.lng != null) aim = Aim(r.lat, r.lng, 15.0)
-                },
+                arrival = (last?.arrival as? ArrivalRow.State.OnTheWay)?.let { (if (it.rough) "about " else "") + clock(it) },
+                hasRoute = route.places.any { !it.over }, alone = friends.isEmpty(),
+                start = { start() }, pastRides = ::showPastRides, open = ::openPlace,
             )
             CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) {
                 InkRide(
-                    riding = state.rideActive, before = before, headline = Headline.of(next, at, me),
+                    riding = state.rideActive, before = before, headline = Headline.of(if (before == null) next else last, at, me),
                     above = when {
                         !state.connected -> if (state.rideActive) "No signal. Halts go out later." else "No signal"
                         at != null && next != null -> listOfNotNull("You're at ${at.place.label}", at.company).joinToString(", ")
                         at?.company != null -> at.company.replaceFirstChar { it.uppercase() }
-                        before != null -> null
                         // Not on the map, so nothing else would tell.
                         else -> friends.filter { it.riding && (it.lat == null || it.lng == null) }.map { it.name }.ifEmpty { null }
                             ?.let { "No location from ${StopText.names(it)} yet" }
                     },
                     alarm = alarm, followed = state.followed, haltReady = haltReady,
-                    fuelLeft = if (!settings.fuel) null else state.fuelLeftKm?.let { "Fuel for ${FuelText.about(it)} km" } ?: "Set fuel",
+                    fuelLeft = if (settings.fuel) fuelWords(state.fuelLeftKm) else null,
                     open = more, onOpen = { more = it }, onHeight = { bottomPanelPx = it }, onTop = { if (alarm != null) topPanelPx = it },
                     modifier = Modifier.zIndex(if (mine.isEmpty() && said.isEmpty()) 0f else -1f).graphicsLayer { alpha = panelAlpha },
                     credit = if (state.mapProvider == MapProvider.OPENFREEMAP) ({ MapCredit() }) else null,
@@ -1322,20 +1324,7 @@ fun RideContent(
                         halt = actions::halt, call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
                         route = { page = RidePage.ROUTE }, share = { dialog = RideDialog.Share }, settings = { page = RidePage.SETTINGS },
                         end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
-                        everyone = when {
-                            touched == 0 -> null
-                            state.rideActive -> ({ touched = 0 })
-                            riderPoints.size + placePoints.size > 1 -> ({ touched = 0; mapHandle.fit(riderPoints + placePoints) })
-                            else -> null
-                        },
-                        findMe = if (before == null || touched == 0 && me != null) null else ({
-                            touched = 0
-                            if (me != null) mapHandle.focus(me.lat, me.lng)
-                            else {
-                                centreWhenFound = true
-                                actions.locateMe()
-                            }
-                        }),
+                        everyone = if (touched > 0 && state.rideActive) ({ touched = 0 }) else null,
                         talk = if (!settings.talk || friends.isEmpty()) null else { m ->
                             TalkButton(
                                 talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
@@ -1421,8 +1410,9 @@ fun RideContent(
             RideDialog.Fuel -> d
             RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
             is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
-            RideDialog.Share -> d
-            else -> null
+            RideDialog.Share, RideDialog.EndRide -> d
+            RideDialog.Update -> d.takeIf { state.update is UpdateState.Available }
+            null -> null
         }
         BottomCard(
             card,
@@ -1437,7 +1427,8 @@ fun RideContent(
                     RideDialog.SpeedDial -> "Call a friend"
                     is RideDialog.Helping -> "Help for a friend"
                     RideDialog.Share -> "Share"
-                    else -> null
+                    RideDialog.EndRide -> "End the ride?"
+                    RideDialog.Update -> "Update"
                 }.orEmpty()
             },
             onDismiss = {
@@ -1445,6 +1436,7 @@ fun RideContent(
                 if (it is RideDialog.Odometer) actions.noteOdometer(null)
             },
             onHeight = { cardPx = it },
+            whole = { it is RideDialog.Helping },
         ) { d ->
             when (d) {
                 is RideDialog.Pin -> PickedPlaceCard(
@@ -1464,7 +1456,6 @@ fun RideContent(
                         rows = if (!settings.arrivalTimes) emptyList()
                         else EtaText.rows(myId, me?.spot(), friends, p, route, state.times, now),
                         byWay = p.aheadOf(myId) && route.before(myId, p) != null,
-                        rowColor = { uid -> parse(riderColor(uid, ids)) },
                         watch = { on -> actions.watchArrivals(p.id.takeIf { on && settings.arrivalTimes }) },
                         onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },
                         onShow = { dialog = null; page = RidePage.MAP; mapHandle.focus(p.place.lat, p.place.lng, 14.0) },
@@ -1477,7 +1468,6 @@ fun RideContent(
                 is RideDialog.Rider -> state.riders[d.uid]?.let { r ->
                     FriendCard(
                         r = r,
-                        color = parse(riderColor(r.uid, ids)),
                         me = me,
                         now = now,
                         route = route,
@@ -1487,16 +1477,17 @@ fun RideContent(
                         onPickNumber = { actions.pickNumber(r.uid) },
                         onNavigate = {
                             dialog = null
-                            if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
+                            if (r.lat != null && r.lng != null) {
+                                wontFollow(r, now)?.let { toast(context, it) } // over Google Maps, where it matters
+                                actions.navigate(r.lat, r.lng)
+                            }
                         },
                         onHelp = { dialog = RideDialog.Helping(r.uid) },
                         onClose = { dialog = null },
                     )
                 }
                 RideDialog.Share -> ShareCard(
-                    code = state.code, me = Face(state.riders[myId]?.name ?: state.myName, parse(riderColor(myId, ids))),
-                    friends = friends.map { Face(it.name, parse(riderColor(it.uid, ids))) },
-                    rideLink = state.familyOn, groupLink = state.groupLink, mine = state.groupLink?.by == myId, riding = state.rideActive,
+                    code = state.code, rideLink = state.familyOn, groupLink = state.groupLink, mine = state.groupLink?.by == myId, riding = state.rideActive,
                     onInvite = { dialog = null; actions.shareCode() },
                     onRide = actions::shareFamilyLink, onStopRide = actions::stopFamilyLink,
                     onGroup = actions::shareGroupLink, onStopGroup = actions::stopGroupLink,
@@ -1517,7 +1508,6 @@ fun RideContent(
                 RideDialog.SpeedDial -> SpeedDialCard(
                     friends = friends,
                     numbers = state.numbers,
-                    color = { uid -> parse(riderColor(uid, ids)) },
                     status = { friendStatus(it, me, now, route) },
                     myNumberShared = settings.phone.isNotBlank(),
                     onCall = { dialog = null; actions.phone(it.uid) },
@@ -1532,8 +1522,7 @@ fun RideContent(
                     FuelCard(
                         left = state.fuelLeftKm,
                         reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.label.orEmpty()),
-                        me = Face(state.riders[myId]?.name ?: state.myName, parse(riderColor(myId, ids))),
-                        friends = FuelText.friends(state.riders.values, myId, now).map { (r, km) -> FuelLine(r.uid, r.name, parse(riderColor(r.uid, ids)), km) },
+                        friends = FuelText.friends(state.riders.values, myId, now).map { (r, km) -> FuelLine(r.uid, r.name, km) },
                         byRange = state.fuelByRange, kmPerLitre = state.kmPerLitre, tankLitres = state.tankLitres,
                         onSave = { range, perLitre, tank -> dialog = null; actions.setFuel(range, perLitre, tank) },
                         onFindPump = actions::findPetrolPump,
@@ -1548,7 +1537,6 @@ fun RideContent(
                 RideDialog.Versions -> versions?.let { v ->
                     VersionCard(
                         check = v,
-                        color = { uid -> parse(riderColor(uid, ids)) },
                         onUpdate = when (state.update) {
                             is UpdateState.Available -> { -> dialog = RideDialog.Update }
                             is UpdateState.Ready, is UpdateState.Failed -> { -> dialog = null; actions.update() }
@@ -1559,7 +1547,13 @@ fun RideContent(
                         onClose = { dialog = null },
                     )
                 }
-                else -> Unit
+                RideDialog.EndRide -> EndRideCard(state.followed, onEnd = { dialog = null; actions.endRide() }, onClose = { dialog = null })
+                RideDialog.Update -> (state.update as? UpdateState.Available)?.let {
+                    UpdateCard(
+                        it.release, state.installAllowed, onUpdate = { dialog = null; actions.update() }, onLater = { dialog = null; updateHidden = true },
+                        onClose = { dialog = null },
+                    )
+                }
             }
         }
 
@@ -1585,65 +1579,27 @@ fun RideContent(
         state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
     }
 
-    when (dialog) {
-        RideDialog.EndRide -> AlertDialog(
-            modifier = DialogTags,
-            onDismissRequest = { dialog = null },
-            icon = { Icon(painterResource(Ic.stop), null) },
-            title = { Text("End the ride?") },
-            text = {
-                Text(
-                    "You'll stop sharing your location, and halt calls won't reach you." +
-                        if (state.followed) " Your family sees that the ride is over." else "",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { dialog = null; actions.endRide() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_end"),
-                ) { Text("End ride") }
-            },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Keep riding") } },
-        )
-        RideDialog.Update -> (state.update as? UpdateState.Available)?.let {
-            UpdateDialog(
-                release = it.release,
-                installAllowed = state.installAllowed,
-                onUpdate = { dialog = null; actions.update() },
-                onLater = { dialog = null; updateHidden = true },
-                onDismiss = { dialog = null },
-            )
-        }
-        else -> Unit // the cards, above
-    }
-
     // Opened a group link while in a group: the same group needs nothing; another one, ask first.
     val linked = state.linkedCode
     LaunchedEffect(linked) { if (linked == state.code) actions.dismissLink() }
-    if (linked != null && linked != state.code) {
-        SwitchGroupDialog(current = state.code, next = linked, riding = state.rideActive, onSwitch = actions::leaveGroup, onStay = actions::dismissLink)
+    BottomCard(linked?.takeIf { it != state.code }, name = { "Switch group?" }, onDismiss = { actions.dismissLink() }, onHeight = {}) { next ->
+        SwitchGroupCard(current = state.code, next = next, riding = state.rideActive, onSwitch = actions::leaveGroup, onStay = actions::dismissLink)
     }
 }
 
 /** Leaving one group to join another, from a link. The join screen then has the new code filled in. */
 @Composable
-private fun SwitchGroupDialog(current: String, next: String, riding: Boolean, onSwitch: () -> Unit, onStay: () -> Unit) {
-    AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = onStay,
-        icon = { Icon(painterResource(Ic.join), null) },
-        title = { Text("Switch to group $next?") },
-        text = {
-            Text(
-                "You're in group $current. Joining $next leaves it" +
-                    (if (riding) " and ends your ride." else ".") + " You can rejoin $current later with its code.",
-            )
-        },
-        confirmButton = { TextButton(onClick = onSwitch, modifier = Modifier.testTag("switch_group")) { Text("Switch to $next") } },
-        dismissButton = { TextButton(onClick = onStay, modifier = Modifier.testTag("stay_in_group")) { Text("Stay in $current") } },
+private fun ColumnScope.SwitchGroupCard(current: String, next: String, riding: Boolean, onSwitch: () -> Unit, onStay: () -> Unit) {
+    CardHeader(
+        "Switch to group $next?", "switch_card", onClose = onStay, long = true,
+        about = "You're in group $current. Joining $next leaves it" + (if (riding) " and ends your ride." else ".") + " You can rejoin $current later with its code.",
     )
+    Spacer(Modifier.height(8.dp))
+    InkAnswers("Stay", "stay_in_group", onStay, "Switch", "switch_group", onSwitch)
 }
+
+/** "Fuel for 180 km", or an invitation to fill it in. */
+private fun fuelWords(leftKm: Double?) = leftKm?.let { "Fuel for ${FuelText.about(it)} km" } ?: "Set fuel"
 
 /** A picture of a ride to the share sheet, through the app's file provider. */
 private fun shareImage(context: Context, image: ImageBitmap, title: String = "Share your ride") {
@@ -1717,12 +1673,12 @@ internal fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendSt
     if (!r.riding) return FriendStatus("Not riding", faded = true)
     if (r.ts == 0L) return FriendStatus("Waiting for GPS", faded = true)
     val age = now - r.ts
-    if (age > Thresholds.STALE_MS) return FriendStatus("No signal · ${Geo.ago(age)}", faded = true)
+    if (age > Thresholds.STALE_MS) return FriendStatus("No signal, ${Geo.ago(age)}", faded = true)
     val stillFor = r.stillSince?.let { now - it } ?: 0L
     if (stillFor > 60_000) {
         // Stopped where the group stops is nothing to worry about.
-        StopText.whereabouts(r, route)?.let { return FriendStatus("$it · ${Geo.ago(stillFor)}") }
-        val where = if (me != null && r.lat != null && r.lng != null) " · ${Geo.shortDistance(Geo.distanceM(me.lat, me.lng, r.lat, r.lng))}" else ""
+        StopText.whereabouts(r, route)?.let { return FriendStatus("$it, ${Geo.ago(stillFor)}") }
+        val where = if (me != null && r.lat != null && r.lng != null) ", ${Geo.shortDistance(Geo.distanceM(me.lat, me.lng, r.lat, r.lng))}" else ""
         return FriendStatus("Stopped ${Geo.ago(stillFor)}$where", alarming = stillFor >= Thresholds.STOPPED_ALERT_MS)
     }
     return FriendStatus(Geo.describe(me, r.lat, r.lng) ?: "${(r.speed * 3.6).roundToInt()} km/h")

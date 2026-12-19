@@ -146,7 +146,7 @@ object CareText {
 
     /** For the banner: "Your chain is due", "Your PUC ran out 3 days ago". */
     fun headline(s: CareState): String = when (s.item) {
-        CareItem.CHAIN -> "Your chain needs cleaning and oil"
+        CareItem.CHAIN -> "Clean and oil the chain"
         CareItem.SERVICE -> if (s.level == CareLevel.DUE) "Your bike is due for a service" else "Your bike's service is coming up"
         else -> "Your ${if (s.item == CareItem.PUC) "PUC" else "insurance"} ${status(s).replaceFirstChar { it.lowercase() }}"
     }

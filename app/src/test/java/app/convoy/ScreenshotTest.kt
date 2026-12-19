@@ -62,7 +62,7 @@ class ScreenshotTest {
     private val rahul = Rider("r1", "Rahul", null, null, 0.0, null, Fake.NOW - 12 * 86_400_000L, null, riding = false)
     private fun sameName(name: String, dark: Boolean = false, other: Rider = rahul, then: () -> Unit = {}) = shoot(name, dark, then) {
         JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
-        BottomCard(other, { "" }, {}, {}) { SameNameCard(it, parse(PALETTE[1]), "Rahul", Fake.NOW, {}, {}, {}) }
+        BottomCard(other, { "" }, {}, {}) { SameNameCard(it, "Rahul", Fake.NOW, {}, {}, {}) }
     }
     private val pickName = {
         compose.onNodeWithTag("same_not_me").performClick()

@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.util.Date
 
@@ -117,16 +116,6 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
         straightM = start?.let { p.distanceTo(it.lat, it.lng) },
         stopsBefore = route.wayTo(id, p).count { it.kind == PlaceKind.STOP && it.id != p.id },
     )
-}
-
-/** Before a ride, after the next place: where it all ends, when, and what's on the way. Null if the next place is the end. */
-@Composable
-internal fun thenWhere(route: Route, myId: String, line: (RoutePlace) -> PlaceLine): String? {
-    val ahead = route.ahead(myId)
-    if (ahead.size < 2) return null
-    val l = line(ahead.last())
-    val at = (l.arrival as? ArrivalRow.State.OnTheWay)?.let { " at ${if (it.rough) "about " else ""}${clock(it)}" }.orEmpty()
-    return "${l.place.label}$at" + if (l.stopsBefore > 0) ", ${StopText.stops(l.stopsBefore)}" else ""
 }
 
 private fun tag(p: RoutePlace) = if (p.kind == PlaceKind.STOP) "stop${p.number}" else p.kind.key
@@ -203,16 +192,11 @@ internal fun clock(s: ArrivalRow.State.OnTheWay): String = clock(EtaText.arrival
 
 /** Where the times come from, and what they leave out. */
 @Composable
-internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The times go by way of other places. */ byWay: Boolean = false) {
-    val way = if (byWay) "Times go by way of the stops before it. " else ""
-    Text(
-        way + if (rough) "“About” is a rough time, without traffic. Time at stops isn't counted. Data © OpenStreetMap contributors."
-        else "Times from Google Maps, with traffic. Time at stops isn't counted.",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    )
-}
+internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The times go by way of other places. */ byWay: Boolean = false) = InkNote(
+    (if (rough) "About, without traffic or time at stops" else "With traffic, without time at stops") + (if (byWay) ", by way of the stops before it" else "") +
+        if (rough) ". © OpenStreetMap contributors" else "",
+    modifier,
+)
 
 /** Big enough for a glove. [onClick] null: it can't go that way. */
 @Composable

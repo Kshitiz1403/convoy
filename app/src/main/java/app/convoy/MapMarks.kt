@@ -36,12 +36,13 @@ import kotlin.math.roundToInt
 
 /*
  * What's drawn on the map: friends as black circles with their initial, and beside them who and how far; me as an arrow;
- * places as outlined circles, so they can't be taken for a friend.
+ * places as small rings, so they can't be taken for a friend. What the open card is about is larger.
  */
 
-private val CIRCLE = 34.dp
-private val PLACE = 30.dp
-private val CALLING = 60.dp
+private val CIRCLE = 36.dp
+private val PLACE = 16.dp
+private val CHOSEN_PLACE = 26.dp
+private val LARGE = 60.dp
 private val RING = 3.dp
 private val GLOW = 18.dp
 private val GAP = 8.dp
@@ -61,12 +62,14 @@ internal class MarkShape(val round: Dp, val label: Dp, val left: Boolean) {
 internal fun markShape(p: MapPoint): MarkShape {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(p.label, p.note, p.lowBattery, p.labelLeft, p.calling, p.isMe, p.dot, density) {
+    return remember(p.label, p.note, p.lowBattery, p.labelLeft, p.calling, p.chosen, p.isMe, p.dot, density) {
         val round = when {
             p.isMe -> 52.dp
-            p.calling -> CALLING + GLOW * 2
+            p.place && p.chosen -> CHOSEN_PLACE + 12.dp
+            p.calling || p.chosen -> LARGE + GLOW * 2
             p.dot -> 20.dp
-            p.isPlace -> PLACE + RING * 2
+            // Larger to tap than to see.
+            p.place -> 36.dp
             else -> CIRCLE + RING * 2
         }
         val label = if (!p.hasLabel) 0.dp else with(density) {
@@ -91,20 +94,15 @@ internal fun MapMark(p: MapPoint, shape: MarkShape, ink: Ink, headingStep: Int =
                 p.dot -> Box(Modifier.size(20.dp).background(ink.land, CircleShape), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(14.dp).background(ink.halt, CircleShape))
                 }
-                p.calling -> {
-                    Box(Modifier.size(shape.round).background(Color.White.copy(alpha = 0.2f), CircleShape))
-                    Initial(p, CALLING, ink, 26.sp)
+                p.place && p.chosen -> Box(
+                    Modifier.size(CHOSEN_PLACE + 11.dp).background(ink.land, CircleShape).border(1.5.dp, ink.ink, CircleShape), contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size(CHOSEN_PLACE).background(ink.ink, CircleShape)) }
+                p.place -> Box(Modifier.size(PLACE + RING * 2).background(ink.land, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(PLACE).border(4.dp, if (p.faded) ink.muted else ink.ink, CircleShape))
                 }
-                p.isPlace -> {
-                    Box(
-                        Modifier.size(PLACE + RING * 2).background(ink.land, CircleShape).border(RING, ink.land, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(PLACE).border(2.5.dp, ink.ink, CircleShape), contentAlignment = Alignment.Center) {
-                            if (p.number != null) Text("${p.number}", style = NAME, color = ink.ink)
-                            else p.icon?.let { Icon(painterResource(it), null, tint = ink.ink, modifier = Modifier.size(17.dp)) }
-                        }
-                    }
+                p.calling || p.chosen -> {
+                    Box(Modifier.size(shape.round).background(ink.ink.copy(alpha = if (p.calling) 0.2f else 0.1f), CircleShape))
+                    Initial(p, LARGE, ink, 26.sp)
                 }
                 else -> Box(Modifier.size(CIRCLE + RING * 2).background(ink.land, CircleShape), contentAlignment = Alignment.Center) { Initial(p, CIRCLE, ink, 17.sp) }
             }

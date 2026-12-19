@@ -92,7 +92,7 @@ class CareTest {
     }
 
     @Test fun `what the reminder says`() {
-        assertEquals("Your chain needs cleaning and oil", CareText.headline(of(CareItem.CHAIN, chain, ridden = 2_540 * km)))
+        assertEquals("Clean and oil the chain", CareText.headline(of(CareItem.CHAIN, chain, ridden = 2_540 * km)))
         assertEquals("Your PUC ran out 3 days ago", CareText.headline(paper(CareItem.PUC, -3)))
         assertEquals("Your insurance runs out in 20 days", CareText.headline(paper(CareItem.INSURANCE, 20)))
         assertEquals("Reminds you of the chain, the service, insurance and PUC in time", CareText.summary(emptyList()))
@@ -160,8 +160,8 @@ class CareTest {
 
     @Test fun `the reminder is there before a ride, with Done and not now`() {
         show(Fake.notRiding.copy(care = listOf(overdue, paper(CareItem.PUC, 9))))
-        compose.onNodeWithText("Your chain needs cleaning and oil").assertExists()
-        compose.onNodeWithText("40 km overdue, and 1 more").assertExists()
+        compose.onNodeWithText("Clean and oil the chain").assertExists()
+        compose.onNodeWithText("40 km overdue, 1 more").assertExists()
         tap("care_banner_done")
         tap("care_banner_later")
         assertEquals(listOf("done chain", "later chain", "later puc"), did)

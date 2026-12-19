@@ -7,34 +7,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
@@ -115,12 +101,11 @@ object PhoneCalls {
     }
 }
 
-/** Speed dial: everyone in the group, one big row each. */
+/** Speed dial: everyone in the group, one big name each. */
 @Composable
 internal fun ColumnScope.SpeedDialCard(
     friends: List<Rider>,
     numbers: Map<String, FriendNumber>,
-    color: (String) -> Color,
     status: (Rider) -> FriendStatus,
     /** Friends have my number too. */
     myNumberShared: Boolean,
@@ -130,47 +115,20 @@ internal fun ColumnScope.SpeedDialCard(
     onAddMine: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val signals = LocalSignals.current
-    CardHeader(title = "Call a friend", titleTag = "call_friends", about = null, onClose = onClose) { Badge(Ic.call, signals.go, signals.onGo) }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val ink = ink()
+    val small = LocalInkSizes.current.small
+    CardHeader(title = "Call", titleTag = "call_friends", about = null, onClose = onClose)
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        val name = InkText.word.copy(fontWeight = FontWeight(450), fontSize = if (small) 36.sp else 44.sp, letterSpacing = (-0.05).em)
         for (r in friends) {
             val known = r.uid in numbers
             val s = status(r)
-            Surface(
-                onClick = { if (known) onCall(r) else onPick(r) },
-                shape = MaterialTheme.shapes.medium,
-                color = colors.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("phone_${r.name}"),
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(r.name, color(r.uid), 44.dp, faded = s.faded)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (known) s.text else "Tap to pick their number from your contacts",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (known && s.alarming) colors.error else colors.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        Modifier.size(52.dp).background(if (known) signals.go else colors.surfaceContainerHighest, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(if (known) Ic.call else Ic.add), if (known) "Call" else "Add number",
-                            tint = if (known) signals.onGo else colors.onSurface, modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-            }
-        }
-        if (!myNumberShared) {
-            TextButton(onClick = onAddMine, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("phone_mine")) {
-                Text("Add your number so they can call you")
-            }
+            InkChoice(
+                r.name, if (known) s.text else "Add number", "phone_${r.name}", name, if (small) 72.dp else 86.dp,
+                noteStyle = if (known) InkText.plain else InkText.small, noteColor = if (!known) ink.ink else if (s.alarming) ink.word else ink.muted,
+            ) { if (known) onCall(r) else onPick(r) }
         }
     }
+    if (myNumberShared) Spacer(Modifier.height(8.dp))
+    else InkWord("Add your number so they can call you", "phone_mine", modifier = Modifier.padding(top = 8.dp).heightIn(min = 60.dp), onClick = onAddMine)
 }

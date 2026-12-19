@@ -95,6 +95,7 @@ class VersionCheckTest {
     }
     private fun settle() = compose.mainClock.advanceTimeBy(700)
     private fun tap(tag: String) { compose.onNodeWithTag(tag).performClick(); settle() }
+    private fun open(uid: String) { compose.onNodeWithTag("mark_${state.riders.getValue(uid).name}", useUnmergedTree = true).performClick(); settle() }
     private fun change(to: (RideUiState) -> RideUiState) {
         compose.runOnUiThread { state = to(state); Snapshot.sendApplyNotifications() }
         settle()
@@ -165,10 +166,10 @@ class VersionCheckTest {
 
     @Test fun `a friend's card says if their Convoy is another one`() {
         show(Fake.mixedVersions)
-        tap("rider_Ravi")
+        open("ravi")
         compose.onNodeWithText("Convoy 0.21.4", substring = true).assertExists()
         tap("card_close")
-        tap("rider_Meera")
-        compose.onNodeWithText("an older Convoy", substring = true).assertExists()
+        open("meera")
+        compose.onNodeWithText("An older Convoy", substring = true).assertExists()
     }
 }

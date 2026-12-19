@@ -457,11 +457,11 @@ private fun ends(route: List<TrailPoint>): List<MapPoint> {
     val end = route.last()
     val across = Geo.distanceM(route.minOf { it.lat }, route.minOf { it.lng }, route.maxOf { it.lat }, route.maxOf { it.lng })
     if (Geo.distanceM(start.lat, start.lng, end.lat, end.lng) < across / 12) {
-        return listOf(MapPoint("start", start.lat, start.lng, "Start and end", icon = Ic.flag))
+        return listOf(MapPoint("start", start.lat, start.lng, "Start and end", place = true))
     }
     return listOf(
-        MapPoint("start", start.lat, start.lng, "Start", icon = Ic.start),
-        MapPoint("end", end.lat, end.lng, "End", icon = Ic.flag),
+        MapPoint("start", start.lat, start.lng, "Start", place = true),
+        MapPoint("end", end.lat, end.lng, "End", place = true),
     )
 }
 

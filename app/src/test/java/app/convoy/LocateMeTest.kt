@@ -33,7 +33,7 @@ class LocateMeTest {
         DisposableEffect(handle) {
             touch = { handle.onTouched() }
             val owner = Any()
-            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null }, show = {})
+            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null }, show = { focused += it.lat to it.lng })
             onDispose { handle.detach(owner) }
         }
     }
@@ -85,7 +85,8 @@ class LocateMeTest {
         settle()
         tapCentre()
         assertEquals(0, locateCalls)
-        assertEquals(listOf(Fake.me.lat to Fake.me.lng), focused)
+        assertEquals(1, focused.size)
+        compose.onNodeWithTag("center_me").assertDoesNotExist() // it's back
     }
 
     @Test fun `a fix that arrives without a tap doesn't move the map`() {

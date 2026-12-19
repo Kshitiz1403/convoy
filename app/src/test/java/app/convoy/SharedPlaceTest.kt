@@ -110,10 +110,11 @@ class SharedPlaceTest {
         compose.onNodeWithTag("result_g1").assertExists()
     }
 
-    @Test fun `a problem is shown until tapped`() {
+    @Test fun `a problem is shown until it's put away`() {
         show()
         answer(Located.Problem("There's no location in what you shared."))
-        compose.onNodeWithText("There's no location", substring = true).performClick()
+        compose.onNodeWithText("There's no location", substring = true).assertExists()
+        compose.onNodeWithTag("shared_problem_hide").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("There's no location", substring = true).assertDoesNotExist()
     }

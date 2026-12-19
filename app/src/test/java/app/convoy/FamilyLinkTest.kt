@@ -156,8 +156,10 @@ class FamilyLinkTest {
         tap("more")
         compose.onNodeWithTag("followed").assertExists()
         tap("share_ride")
-        compose.onNodeWithTag("share_family_on", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("share_every_on", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("On now.", substring = true).assertExists()
+        tap("share_every")
+        compose.onNodeWithText("On now.", substring = true).assertDoesNotExist()
+        tap("share_family")
         tap("share_send")
         tap("share_stop")
         assertEquals(listOf("family", "stop"), did)
@@ -185,8 +187,7 @@ class FamilyLinkTest {
 
     @Test fun `links can be made before setting off`() {
         show(Fake.notRiding.copy(familyOn = true))
-        tap("more")
-        compose.onNodeWithTag("followed").assertExists()
+        compose.onNodeWithText("Sharing").assertExists()
         tap("group_code")
         compose.onNodeWithText("Next ride").assertExists()
     }

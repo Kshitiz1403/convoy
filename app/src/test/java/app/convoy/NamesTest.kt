@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -73,7 +72,7 @@ class NamesTest {
         compose.setContent {
             ConvoyTheme {
                 BottomCard(same, { "Is that you?" }, { did += "closed" }, {}) {
-                    SameNameCard(it, Color.Red, typed, now, { did += "me" }, { name -> did += "join $name" }, { did += "closed" })
+                    SameNameCard(it, typed, now, { did += "me" }, { name -> did += "join $name" }, { did += "closed" })
                 }
             }
         }
@@ -84,8 +83,7 @@ class NamesTest {
 
     @Test fun `that's me - joins right away`() {
         ask(rider("r1", "Rahul", ts = now - 12 * 86_400_000L))
-        compose.onNodeWithText("There's already a Rahul in this group").assertExists()
-        compose.onNodeWithText("Last here 12 days ago").assertExists()
+        compose.onNodeWithText("There's already a Rahul in this group, last here 12 days ago.").assertExists()
         tap("same_me")
         assertEquals(listOf("me"), did)
     }
@@ -125,7 +123,7 @@ class NamesTest {
         tap("same_not_me")
         compose.runOnUiThread { same = rider("r2", "Rahul K"); Snapshot.sendApplyNotifications() }
         settle()
-        compose.onNodeWithText("There's already a Rahul K in this group").assertExists()
+        compose.onNodeWithText("There's already a Rahul K in this group.").assertExists()
     }
 
     @Test fun `close - nothing happens`() {

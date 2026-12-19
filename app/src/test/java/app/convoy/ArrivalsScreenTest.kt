@@ -39,24 +39,23 @@ class ArrivalsScreenTest {
     private val before = Fake.riding.copy(rideActive = false)
     private val beforeWithTimes = before.copy(times = Fake.times)
 
-    @Test fun `how long to the next place, and when I'm at the last`() {
+    @Test fun `how long it is to the destination, by way of the regroup point`() {
         show(beforeWithTimes)
-        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextContains("9")
-        compose.onNodeWithText("Shell petrol pump").assertExists()
-        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala at ", substring = true)
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextContains("1:17")
+        compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala, ", substring = true)
         assertTrue("nobody else's times are asked for", did.isEmpty())
     }
 
     @Test fun `until it's known, how far it is`() {
         show(before)
         compose.onNodeWithText("km").assertExists()
-        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala")
+        compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala")
     }
 
     @Test fun `the destination's card lists everyone, and asks for their times only while it's open`() {
         show(beforeWithTimes, dialog = RideDialog.PlaceMenu("dest"))
-        for (text in listOf("1 h 17 min · 58 km", "1 h 22 min · 60 km", "1 h 13 min · 57 km")) compose.onNodeWithText(text).assertExists()
-        compose.onNodeWithText("with traffic", substring = true).assertExists()
+        for (text in listOf("1 h 17 min, 58 km", "1 h 22 min, 60 km", "1 h 13 min, 57 km")) compose.onNodeWithText(text).assertExists()
+        compose.onNodeWithText("With traffic", substring = true).assertExists()
         assertEquals(listOf("watch dest"), did)
         compose.onNodeWithTag("place_show").performClick()
         compose.mainClock.advanceTimeBy(500)
@@ -66,14 +65,13 @@ class ArrivalsScreenTest {
     @Test fun `rough times say so and credit OpenStreetMap`() {
         val rough = Fake.times.to.mapValues { (_, a) -> a.copy(etas = a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }
         show(before.copy(times = Fake.times.copy(to = rough)), dialog = RideDialog.PlaceMenu("dest"))
-        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextContains("~10")
-        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("at about", substring = true)
+        compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala, about", substring = true)
         compose.onNodeWithText("© OpenStreetMap", substring = true).assertExists()
     }
 
     @Test fun `switched off, nothing is shown or asked`() {
         show(beforeWithTimes, Fake.settings.copy(arrivalTimes = false), dialog = RideDialog.PlaceMenu("dest"))
-        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala")
+        compose.onNodeWithTag("under", useUnmergedTree = true).assertTextContains("Lonavala")
         compose.onNodeWithTag("arrivals").assertDoesNotExist()
         assertFalse("watch dest" in did)
     }
