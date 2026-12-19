@@ -198,7 +198,7 @@ fun PastRideScreen(
                 val edge = 36.0 // room for the marks
                 val handle = remember {
                     val height = maxHeight.value - with(density) { (topPx + bottomPx).toDp().value }
-                    MapHandle(MapStart.around(everyone.flatMap { it.trail.flatten() }, maxWidth.value - 2 * edge, height - 2 * edge))
+                    MapHandle(MapStart.around(whole(everyone, s.route), maxWidth.value - 2 * edge, height - 2 * edge))
                 }
                 SideEffect { handle.onTouched = { moved = true } }
                 val padding = with(density) {
@@ -206,20 +206,20 @@ fun PastRideScreen(
                 }
                 map(handle, emptyList(), ends(s.route), lines(everyone, picked, hex(ink.ink)), padding, { _, _ -> }, { })
 
-                fun whole() {
+                fun recentre() {
                     moved = false
-                    handle.fit(corners(everyone))
+                    handle.fit(corners(whole(everyone, s.route)))
                 }
                 var first by remember { mutableStateOf(true) }
                 LaunchedEffect(cardPx > 0) {
                     if (!first) {
                         repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
-                        whole()
+                        recentre()
                     }
                     first = false
                 }
                 if (open == null && moved) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 8.dp)) {
-                    InkWord("Recentre", "ride_fit", modifier = Modifier.padding(horizontal = 16.dp), onMap = true) { whole() }
+                    InkWord("Recentre", "ride_fit", modifier = Modifier.padding(horizontal = 16.dp), onMap = true) { recentre() }
                 }
             }
 
@@ -369,9 +369,11 @@ private fun ends(route: List<TrailPoint>): List<MapPoint> {
 
 internal fun hex(c: Color) = String.format(Locale.US, "#%06X", c.toArgb() and 0xFFFFFF)
 
-/** The south-west and north-east corners around these trails, to fit the map to. */
-private fun corners(riders: List<RiderTrail>): List<MapPoint> {
-    val points = riders.flatMap { it.trail.flatten() }
+/** Everything the map should show. The route too: trails can be patchy, and where it began and ended belongs to it. */
+private fun whole(riders: List<RiderTrail>, route: List<TrailPoint>): List<TrailPoint> = riders.flatMap { it.trail.flatten() } + route
+
+/** The south-west and north-east corners around these, to fit the map to. */
+private fun corners(points: List<TrailPoint>): List<MapPoint> {
     if (points.isEmpty()) return emptyList()
     return listOf(
         MapPoint("sw", points.minOf { it.lat }, points.minOf { it.lng }, ""),

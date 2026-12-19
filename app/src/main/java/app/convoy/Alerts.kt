@@ -245,6 +245,7 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setOnlyAlertOnce(true)
+            .setSilent(AppVisibility.foreground.value) // the same: on screen, the riding screen has it
             // Android bundles an app's notifications, which would hide Go; before Android 16 not the ongoing ones.
             // Swiping still removes it.
             .setOngoing(true)
