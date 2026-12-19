@@ -81,7 +81,7 @@ import kotlin.math.roundToInt
 
 /** The group's rides, newest first, as a full page over the map. [rides] is null until they've been read. */
 @Composable
-fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (String) -> Unit, onYear: () -> Unit, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     BackHandler(onBack = onBack)
     Surface(Modifier.fillMaxSize().testTag("rides_page"), color = colors.surface) {
@@ -103,8 +103,29 @@ fun PastRidesPage(rides: List<PastRide>?, now: Long, onOpen: (String) -> Unit, o
                             )
                         }
                     }
+                    item { YearRow(rides, onYear) }
                     items(rides, key = { it.id }) { RideRow(it, now, onClick = { onOpen(it.id) }) }
                 }
+            }
+        }
+    }
+}
+
+/** The way to [YearPage]: the latest year with rides in it. */
+@Composable
+private fun YearRow(rides: List<PastRide>, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val y = remember(rides) { YearInRides.years(rides).firstOrNull()?.let { YearInRides.of(rides, it) } } ?: return
+    Surface(
+        onClick = onClick, shape = MaterialTheme.shapes.medium, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("year_open"),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(Ic.trophy), null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Your ${y.year} in rides", style = MaterialTheme.typography.titleMedium)
+                Text("${YearInRides.km(y.distanceM)} · to look at and share", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

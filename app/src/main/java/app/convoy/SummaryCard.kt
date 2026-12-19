@@ -89,8 +89,7 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 
 /** The route's shape, fitted to the box: green start, red end. No map, so it needs no tiles. [scale] shrinks the lines for a thumbnail. */
 @Composable
-internal fun RouteShape(route: List<TrailPoint>, modifier: Modifier, scale: Float = 1f) {
-    val line = MaterialTheme.colorScheme.primary
+internal fun RouteShape(route: List<TrailPoint>, modifier: Modifier, scale: Float = 1f, line: Color = MaterialTheme.colorScheme.primary) {
     val start = LocalSignals.current.go
     val end = LocalSignals.current.halt
     if (route.size < 2) return

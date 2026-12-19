@@ -369,6 +369,16 @@ class ScreenshotTest {
         CarePage(careAll, 2_540_000.0, null, careDay, NoActions().care, onBack = {}, initial = item)
     }
 
+    @Test fun yearRow() = ride("33_year_in_past_rides", withRides, page = RidePage.PAST_RIDES)
+    @Config(qualifiers = "w411dp-h1300dp-xxhdpi")
+    @Test fun yearPage() = ride("33b_year_page", yearRides, page = RidePage.YEAR)
+    @Config(qualifiers = "w411dp-h1300dp-xxhdpi")
+    @Test fun yearPageDark() = ride("33b_year_page_dark", yearRides, page = RidePage.YEAR, dark = true)
+    @Test fun yearFew() = ride("33c_year_few_rides", withRides.copy(pastRides = Fake.pastRides.take(1)), page = RidePage.YEAR)
+    @Config(qualifiers = "w360dp-h1300dp-xhdpi")
+    @Test fun yearSmall() = ride("33d_year_small_phone", yearRides, page = RidePage.YEAR)
+    private val yearRides by lazy { withRides.copy(pastRides = Fake.yearOfRides) }
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),
