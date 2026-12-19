@@ -1107,7 +1107,15 @@ fun RideContent(
     }
     val view = if (!state.rideActive) null else around(friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS })
     val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
-    val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
+    val mapPadding = with(density) {
+        if (cardOnMap > 0) PaddingValues(top = clearTop.toDp(), bottom = cardOnMap.toDp())
+        else {
+            // Google's logo stays above the fade. As much room at the top, so the map's middle, where the crosshair puts me, is the
+            // middle of what can be seen. Less on a phone held sideways.
+            val room = FADE_OVER_MAP.coerceAtMost((screen.height - clearTop - bottomPanelPx).coerceAtLeast(0).toDp() / 4)
+            PaddingValues(top = clearTop.toDp() + room, bottom = bottomPanelPx.toDp() + room)
+        }
+    }
     LaunchedEffect(view, mapIsFree, mapPadding) {
         // During a ride: wherever it goes now, it won't be what we last set. Before one, only a touch changes that.
         if (!mapIsFree) { if (view != null) shown = null }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -74,19 +75,21 @@ class CrosshairTest {
         noWords()
     }
 
-    /** The map's middle, where the crosshair puts me, is the middle of what can be seen: down to the panel's words, as the fade above them still shows the map. */
-    private fun coversOnlyThePanel(state: RideUiState) {
-        show(state)
+    /** The map's middle, where the crosshair puts me, is the middle of what can be seen: from [top] down to the panel's words. Google's logo stays out of the fade above those. */
+    private fun middleOfWhatShows(top: Dp) {
         val screen = compose.onRoot().getUnclippedBoundsInRoot()
         val panel = compose.onNodeWithTag("ride_panel", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals((screen.bottom - panel.top).value, covered.calculateBottomPadding().value, 1f)
+        val mapBottom = screen.bottom - covered.calculateBottomPadding()
+        assertEquals(((top + panel.top) / 2).value, ((covered.calculateTopPadding() + mapBottom) / 2).value, 3f)
+        assertTrue("the logo, above $mapBottom, is clear of the fade", mapBottom <= panel.top - FADE_OVER_MAP + 1.dp)
     }
 
-    @Test fun `before a ride, the map's middle is the middle of what can be seen`() = coversOnlyThePanel(Fake.notRiding)
+    @Test fun `during a ride, the map's middle is the middle of what can be seen`() {
+        show(Fake.riding)
+        middleOfWhatShows(top = 64.dp) // under the clock
+    }
 
-    @Test fun `during a ride too`() = coversOnlyThePanel(Fake.riding)
-
-    @Test fun `before a ride, the map starts under the clock and the words below it`() {
+    @Test fun `before a ride too, under the clock and the words below it`() {
         show(Fake.notRiding)
         // A clock as tall as on a phone with a hole for the camera: 52 dp. There's none in tests by itself.
         compose.runOnUiThread {
@@ -97,8 +100,7 @@ class CrosshairTest {
         compose.mainClock.advanceTimeBy(900)
         val words = compose.onNodeWithTag("settings", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("the clock is there: $words", words.top >= 52.dp)
-        val top = covered.calculateTopPadding()
-        assertTrue("$top covers the words, down to ${words.bottom}, and hardly more", top >= words.bottom && top <= words.bottom + 8.dp)
+        middleOfWhatShows(top = words.bottom)
     }
 
     @Test fun `before a ride, while my place isn't known yet, the same crosshair finds me`() {
