@@ -40,15 +40,16 @@ import org.maplibre.geojson.Point
 
 /** Free OpenStreetMap vector tiles, no API key: https://openfreemap.org */
 /**
- * The same quiet map as Google's: land, water, three sizes of road and place names, in the colours of [ink]. Their data
+ * The same quiet map as Google's: land, water, three sizes of road, and place names, in the colours of [ink]; street
+ * names once zoomed in close. Roads widen as you zoom in, so streets are still there from close by. Their data
  * (OpenMapTiles' layers), our style.
  */
 private fun inkStyle(ink: Ink, alarm: Boolean, dark: Boolean): String {
     fun pick(light: String, night: String, red: String, redNight: String) = if (alarm) { if (dark) redNight else red } else { if (dark) night else light }
     val land = hex(ink.land)
     val water = pick("#F1F1F2", "#141415", "#C91D16", "#96130D")
-    val lane = pick("#E4E4E4", "#242424", "#DE4A43", "#AE352F")
-    val main = pick("#C4C4C4", "#3C3C3C", "#E8807B", "#C87570")
+    val lane = pick("#D8D8D8", "#303030", "#DE4A43", "#AE352F")
+    val main = pick("#BDBDBD", "#484848", "#E8807B", "#C87570")
     val highway = pick("#ABABAB", "#545454", "#F0A5A1", "#DB9D99")
     val label = pick("#767676", "#8F8F8F", "#FFFFFF", "#FFFFFF")
     fun road(id: String, classes: String, color: String, width: String, from: Int) =
@@ -58,13 +59,17 @@ private fun inkStyle(ink: Ink, alarm: Boolean, dark: Boolean): String {
         """{"id":"$id","type":"symbol","source":"osm","source-layer":"place","minzoom":$from,"filter":["in","class",$classes],""" +
             """"layout":{"text-field":["coalesce",["get","name:en"],["get","name:latin"],["get","name"]],"text-font":["Noto Sans Regular"],"text-size":$size,"text-max-width":8},""" +
             """"paint":{"text-color":"$label","text-halo-color":"$land","text-halo-width":1.5}}"""
+    val streets = """{"id":"streets","type":"symbol","source":"osm","source-layer":"transportation_name","minzoom":15,""" +
+        """"layout":{"symbol-placement":"line","text-field":["coalesce",["get","name:en"],["get","name:latin"],["get","name"]],"text-font":["Noto Sans Regular"],"text-size":12},""" +
+        """"paint":{"text-color":"$label","text-halo-color":"$land","text-halo-width":1.5}}"""
     return """{"version":8,"glyphs":"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",""" +
         """"sources":{"osm":{"type":"vector","url":"https://tiles.openfreemap.org/planet"}},"layers":[""" + listOf(
             """{"id":"land","type":"background","paint":{"background-color":"$land"}}""",
             """{"id":"water","type":"fill","source":"osm","source-layer":"water","paint":{"fill-color":"$water"}}""",
-            road("lanes", """"minor","service","track","tertiary"""", lane, "12,0.6,16,2.4", 12),
-            road("main", """"primary","secondary"""", main, "8,0.8,12,1.6,16,4", 8),
-            road("highways", """"motorway","trunk"""", highway, "5,0.8,12,2.6,16,6", 5),
+            road("lanes", """"minor","service","track","tertiary"""", lane, "12,0.6,16,2.4,17,5,18,9,19,16,20,28", 12),
+            road("main", """"primary","secondary"""", main, "8,0.8,12,1.6,16,4,17,8,18,14,19,24,20,40", 8),
+            road("highways", """"motorway","trunk"""", highway, "5,0.8,12,2.6,16,6,17,11,18,18,19,30,20,48", 5),
+            streets,
             names("suburbs", """"suburb","village","hamlet"""", 12, 12), names("towns", """"city","town"""", 14, 6),
         ).joinToString(",") + "]}"
 }
@@ -98,12 +103,14 @@ fun LibreRideMap(
     val tap by rememberUpdatedState(onTap)
     val currentPadding by rememberUpdatedState(padding)
 
-    // Centred in the part of the map the panels leave visible, as Google Maps does with its content padding.
+    // Centred in the part of the map the panels leave visible, as Google Maps does with its content padding. North up:
+    // whenever the app moves the map, as on Google's.
     fun centred(lat: Double, lng: Double, zoom: Double): CameraPosition {
         val px = { dp: Dp -> with(density) { dp.toPx().toDouble() } }
         return CameraPosition.Builder()
             .target(LatLng(lat, lng))
             .zoom(zoom)
+            .bearing(0.0)
             .padding(0.0, px(currentPadding.calculateTopPadding()), 0.0, px(currentPadding.calculateBottomPadding()))
             .build()
     }
@@ -130,7 +137,9 @@ fun LibreRideMap(
 
     LaunchedEffect(mapView) {
         mapView.getMapAsync { m ->
-            m.uiSettings.isRotateGesturesEnabled = false
+            // Turned with two fingers, as on Google's. No compass: Recentre or Everyone puts north up again.
+            m.uiSettings.isRotateGesturesEnabled = true
+            m.uiSettings.isCompassEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
             // Attribution is shown in the Compose UI instead, where the panels don't cover it.
             m.uiSettings.isAttributionEnabled = false
@@ -159,6 +168,8 @@ fun LibreRideMap(
                     m.animateCamera(
                         CameraUpdateFactory.newLatLngBounds(
                             bounds,
+                            0.0, // north up
+                            0.0,
                             edge,
                             px(currentPadding.calculateTopPadding()) + edge,
                             edge,

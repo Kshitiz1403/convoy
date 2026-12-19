@@ -317,7 +317,7 @@ function show() {
 
 const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 
-/** The app's own style for OpenFreeMap's tiles: land, water, roads and names, and nothing else (LibreRideMap.kt). */
+/** The app's own style for OpenFreeMap's tiles: land, water, roads and names, and nothing else (LibreRideMap.kt). Roads widen as you zoom in. */
 function style(night, red) {
   const pick = (a, b, c, d) => (red ? (night ? d : c) : night ? b : a);
   const land = pick("#FFFFFF", "#000000", "#D3221A", "#A01710"), label = pick("#767676", "#8F8F8F", "#FFFFFF", "#FFFFFF");
@@ -335,9 +335,14 @@ function style(night, red) {
     layers: [
       { id: "land", type: "background", paint: { "background-color": land } },
       { id: "water", type: "fill", source: "osm", "source-layer": "water", paint: { "fill-color": pick("#F1F1F2", "#141415", "#C91D16", "#96130D") } },
-      road("lanes", ["minor", "service", "track", "tertiary"], pick("#E4E4E4", "#242424", "#DE4A43", "#AE352F"), [12, 0.6, 16, 2.4], 12),
-      road("main", ["primary", "secondary"], pick("#C4C4C4", "#3C3C3C", "#E8807B", "#C87570"), [8, 0.8, 12, 1.6, 16, 4], 8),
-      road("highways", ["motorway", "trunk"], pick("#ABABAB", "#545454", "#F0A5A1", "#DB9D99"), [5, 0.8, 12, 2.6, 16, 6], 5),
+      road("lanes", ["minor", "service", "track", "tertiary"], pick("#D8D8D8", "#303030", "#DE4A43", "#AE352F"), [12, 0.6, 16, 2.4, 17, 5, 18, 9, 19, 16, 20, 28], 12),
+      road("main", ["primary", "secondary"], pick("#BDBDBD", "#484848", "#E8807B", "#C87570"), [8, 0.8, 12, 1.6, 16, 4, 17, 8, 18, 14, 19, 24, 20, 40], 8),
+      road("highways", ["motorway", "trunk"], pick("#ABABAB", "#545454", "#F0A5A1", "#DB9D99"), [5, 0.8, 12, 2.6, 16, 6, 17, 11, 18, 18, 19, 30, 20, 48], 5),
+      {
+        id: "streets", type: "symbol", source: "osm", "source-layer": "transportation_name", minzoom: 15,
+        layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 12 },
+        paint: { "text-color": label, "text-halo-color": land, "text-halo-width": 1.5 },
+      },
       place("suburbs", ["suburb", "village", "hamlet"], 12, 12), place("towns", ["city", "town"], 14, 6),
     ],
   };
