@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -188,8 +186,7 @@ private fun JoinScreen() {
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var namesake by remember { mutableStateOf<Rider?>(null) }
-    var takenName by rememberSaveable { mutableStateOf<String?>(null) }
+    var sameName by remember { mutableStateOf<SameName?>(null) }
     val authError by Ride.authError.collectAsStateWithLifecycle()
 
     // Opened from a group link: fill in its code.
@@ -211,7 +208,7 @@ private fun JoinScreen() {
             try {
                 action()
             } catch (e: SameName) {
-                namesake = e.other
+                sameName = e
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {
@@ -225,7 +222,7 @@ private fun JoinScreen() {
         code = code,
         busy = busy,
         error = error ?: authError,
-        onNameChange = { name = it.take(20) },
+        onNameChange = { name = it.take(Names.MAX) },
         onCodeChange = { v ->
             code = v.uppercase().filter { it.isLetterOrDigit() }.take(6)
             fromLink = false
@@ -233,22 +230,18 @@ private fun JoinScreen() {
         onCreate = { run { Ride.createGroup() } },
         onJoin = { run { Ride.joinGroup(code) } },
         fromLink = fromLink,
-        takenName = takenName,
     )
-    namesake?.let { other ->
-        SameNameDialog(
-            other, now = Ride.now(),
-            onMe = { namesake = null; run { Ride.joinGroup(code, thatsMe = true) } },
-            onNotMe = { namesake = null; takenName = Names.clean(name) },
-            onClose = { namesake = null },
+    BottomCard(sameName, name = { "Is that you?" }, onDismiss = { sameName = null }, onHeight = {}) { same ->
+        SameNameCard(
+            same.other, parse(same.color), typed = name, now = Ride.now(),
+            onMe = { sameName = null; run { Ride.joinGroup(code, thatsMe = true) } },
+            onPicked = { new -> sameName = null; name = new; run { Ride.joinGroup(code) } },
+            onClose = { sameName = null },
         )
     }
 }
 
-/**
- * The join screen as a pure function of its inputs. [fromLink]: [code] came from a group link. [takenName]: a friend in the
- * group has this one, so I'm picking another.
- */
+/** The join screen as a pure function of its inputs. [fromLink]: [code] came from a group link. */
 @Composable
 fun JoinContent(
     name: String,
@@ -260,13 +253,9 @@ fun JoinContent(
     onCreate: () -> Unit,
     onJoin: () -> Unit,
     fromLink: Boolean = false,
-    takenName: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val taken = takenName != null && Names.clean(name).equals(takenName, ignoreCase = true)
     val nameOk = name.isNotBlank()
-    val nameField = remember { BringIntoViewRequester() }
-    LaunchedEffect(taken) { if (taken) nameField.bringIntoView() } // from the button at the bottom back up to it
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
@@ -297,13 +286,10 @@ fun JoinContent(
             value = name,
             onValueChange = onNameChange,
             label = { Text("Your name") },
-            supportingText = {
-                Text(if (taken) "A friend in this group has this name. Add a letter, or use a nickname." else "Friends see this on the map and in alerts")
-            },
-            isError = taken,
+            supportingText = { Text("Friends see this on the map and in alerts") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(nameField).testTag("name_input"),
+            modifier = Modifier.fillMaxWidth().testTag("name_input"),
         )
         Spacer(Modifier.height(16.dp))
         // From a link, joining is the point: Join group is the bold button, not Start a new group.

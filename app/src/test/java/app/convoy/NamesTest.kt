@@ -4,7 +4,11 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -50,40 +54,84 @@ class NamesTest {
     @Test fun `when they were here, to tell whether that was me`() {
         val hour = 3_600_000L
         fun said(ago: Long, riding: Boolean = false) = Names.lastHere(rider("r1", "Rahul", ts = now - ago, riding = riding), now)
-        assertEquals("They're riding right now.", said(5_000, riding = true))
-        assertEquals("Last here less than an hour ago.", said(5_000))
-        assertEquals("Last here 1 hour ago.", said(hour))
-        assertEquals("Last here 23 hours ago.", said(23 * hour))
-        assertEquals("Last here 1 day ago.", said(47 * hour))
-        assertEquals("a ride that was never ended", "Last here 12 days ago.", said(12 * 24 * hour, riding = true))
+        assertEquals("Riding right now", said(5_000, riding = true))
+        assertEquals("Last here less than an hour ago", said(5_000))
+        assertEquals("Last here 1 hour ago", said(hour))
+        assertEquals("Last here 23 hours ago", said(23 * hour))
+        assertEquals("Last here 1 day ago", said(47 * hour))
+        assertEquals("a ride that was never ended", "Last here 12 days ago", said(12 * 24 * hour, riding = true))
         assertNull(Names.lastHere(rider("r1", "Rahul"), now))
     }
 
     private val did = mutableListOf<String>()
     private fun settle() = compose.mainClock.advanceTimeBy(900)
 
-    @Test fun `the question, and its answers`() {
+    private var same by mutableStateOf<Rider?>(null)
+    private fun ask(other: Rider, typed: String = "rahul") {
+        same = other
         compose.mainClock.autoAdvance = false
-        compose.setContent { ConvoyTheme { SameNameDialog(rider("r1", "Rahul", ts = now - 12 * 86_400_000L), now, { did += "me" }, { did += "not me" }, { did += "closed" }) } }
+        compose.setContent {
+            ConvoyTheme {
+                BottomCard(same, { "Is that you?" }, { did += "closed" }, {}) {
+                    SameNameCard(it, Color.Red, typed, now, { did += "me" }, { name -> did += "join $name" }, { did += "closed" })
+                }
+            }
+        }
         settle()
-        compose.onNodeWithText("There's already a Rahul in this group. Last here 12 days ago.", substring = true).assertExists()
-        compose.onNodeWithTag("same_me").performClick()
-        compose.onNodeWithTag("same_not_me").performClick()
-        assertEquals(listOf("me", "not me"), did)
+    }
+    private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performClick(); settle() }
+    private fun type(text: String) { compose.onNodeWithTag("new_name").performTextReplacement(text); settle() }
+
+    @Test fun `that's me - joins right away`() {
+        ask(rider("r1", "Rahul", ts = now - 12 * 86_400_000L))
+        compose.onNodeWithText("There's already a Rahul in this group").assertExists()
+        compose.onNodeWithText("Last here 12 days ago").assertExists()
+        tap("same_me")
+        assertEquals(listOf("me"), did)
     }
 
-    @Test fun `picking another name - it says why, until there is one`() {
-        var name by mutableStateOf("rahul")
-        compose.mainClock.autoAdvance = false
-        compose.setContent { ConvoyTheme { JoinContent(name, "K7QX2M", false, null, { name = it }, {}, {}, { did += "join $name" }, takenName = "Rahul") } }
-        settle()
-        val why = compose.onNodeWithText("A friend in this group has this name. Add a letter, or use a nickname.")
-        why.assertExists()
-        compose.onNodeWithTag("name_input").performTextReplacement("Rahul K")
-        settle()
-        why.assertDoesNotExist()
-        compose.onNodeWithTag("join_group").assertIsEnabled().performClick()
+    @Test fun `someone else - another name, and what friends will hear`() {
+        ask(rider("r1", "Rahul"))
+        tap("same_not_me")
+        assertEquals("goes on from what was typed", "rahul ", compose.onNodeWithTag("new_name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.onNodeWithTag("name_join").assertIsNotEnabled()
+        type("Rahul K")
+        compose.onNodeWithTag("name_note").assertTextContains("Halt! Rahul K needs fuel.", substring = true)
+        tap("name_join")
         assertEquals(listOf("join Rahul K"), did)
+    }
+
+    @Test fun `the same name again, or none, won't do`() {
+        ask(rider("r1", "Rahul"))
+        tap("same_not_me")
+        for (no in listOf("Rahul", " RAHUL ", "", "  ")) {
+            type(no)
+            compose.onNodeWithTag("name_join").assertIsNotEnabled()
+        }
+        type("a name that's far too long for this")
+        assertEquals("not more than fits", "  ", compose.onNodeWithTag("new_name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
+
+    @Test fun `back to the question`() {
+        ask(rider("r1", "Rahul"))
+        tap("same_not_me")
+        tap("name_back")
+        tap("same_me")
+        assertEquals(listOf("me"), did)
+    }
+
+    @Test fun `the next name is taken too - it asks about that one`() {
+        ask(rider("r1", "Rahul"))
+        tap("same_not_me")
+        compose.runOnUiThread { same = rider("r2", "Rahul K"); Snapshot.sendApplyNotifications() }
+        settle()
+        compose.onNodeWithText("There's already a Rahul K in this group").assertExists()
+    }
+
+    @Test fun `close - nothing happens`() {
+        ask(rider("r1", "Rahul"))
+        tap("card_close")
+        assertEquals(listOf("closed"), did)
     }
 
     private val actions = object : NoActions() { override fun setName(name: String) { did += "name $name" } }

@@ -60,17 +60,25 @@ class ScreenshotTest {
         JoinContent("Ravi", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
     }
     private val rahul = Rider("r1", "Rahul", null, null, 0.0, null, Fake.NOW - 12 * 86_400_000L, null, riding = false)
-    @Test fun joinSameName() = shoot("01c_join_same_name") {
+    private fun sameName(name: String, dark: Boolean = false, other: Rider = rahul, then: () -> Unit = {}) = shoot(name, dark, then) {
         JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, fromLink = true)
-        SameNameDialog(rahul, Fake.NOW, {}, {}, {})
+        BottomCard(other, { "" }, {}, {}) { SameNameCard(it, parse(PALETTE[1]), "Rahul", Fake.NOW, {}, {}, {}) }
     }
-    @Test fun joinSameNameDark() = shoot("01c_join_same_name_dark", dark = true) {
-        JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {})
-        SameNameDialog(rahul.copy(riding = true, ts = Fake.NOW), Fake.NOW, {}, {}, {})
+    private val pickName = {
+        compose.onNodeWithTag("same_not_me").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
     }
-    @Test fun joinOtherName() = shoot("01d_join_pick_another_name") {
-        JoinContent("Rahul", "K7QX2M", busy = false, error = null, {}, {}, {}, {}, takenName = "Rahul")
+    @Test fun joinSameName() = sameName("01c_join_same_name")
+    @Test fun joinSameNameRiding() = sameName("01c_join_same_name_riding", other = rahul.copy(riding = true, ts = Fake.NOW))
+    @Test fun joinSameNameDark() = sameName("01c_join_same_name_dark", dark = true)
+    @Test fun joinPickName() = sameName("01d_join_pick_name", then = pickName)
+    @Test fun joinPickedName() = sameName("01e_join_picked_name") {
+        pickName()
+        compose.onNodeWithTag("new_name").performTextReplacement("Rahul K")
+        compose.mainClock.advanceTimeBy(1_000)
     }
+    @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun joinSameNameSmall() = sameName("01f_join_same_name_small_phone_large_text")
     @Test fun settingsSameName() = ride(
         "08h_settings_same_name", page = RidePage.SETTINGS,
         then = { compose.onNodeWithTag("my_name").performTextReplacement("Ravi"); compose.mainClock.advanceTimeBy(1_000) },
