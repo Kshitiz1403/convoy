@@ -45,18 +45,20 @@ import androidx.compose.ui.unit.dp
 
 /** Hold, talk, let go. Sliding the finger well away from it first means never mind. */
 @Composable
-internal fun TalkButton(talking: Boolean, onPress: () -> Unit, onAway: (Boolean) -> Unit, onRelease: (send: Boolean) -> Unit) {
+internal fun TalkButton(
+    talking: Boolean, onPress: () -> Unit, onAway: (Boolean) -> Unit, onRelease: (send: Boolean) -> Unit, modifier: Modifier = Modifier,
+) {
     val press by rememberUpdatedState(onPress)
     val away by rememberUpdatedState(onAway)
     val release by rememberUpdatedState(onRelease)
     val haptics = LocalHapticFeedback.current
     val signals = LocalSignals.current
     Surface(
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.large,
         color = if (talking) signals.halt else MaterialTheme.colorScheme.primary,
         contentColor = if (talking) signals.onHalt else MaterialTheme.colorScheme.onPrimary,
-        shadowElevation = 4.dp,
-        modifier = Modifier.size(64.dp).testTag("talk").pointerInput(Unit) {
+        shadowElevation = 2.dp,
+        modifier = modifier.testTag("talk").pointerInput(Unit) {
             val far = 96.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -84,7 +86,10 @@ internal fun TalkButton(talking: Boolean, onPress: () -> Unit, onAway: (Boolean)
             }
         },
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(Ic.talk), "Hold to talk", modifier = Modifier.size(30.dp)) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(painterResource(Ic.talk), "Hold to talk", modifier = Modifier.size(32.dp))
+            Text("Hold", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
     }
 }
 
@@ -117,7 +122,8 @@ internal fun TalkPanel(
     ) {
         Column(
             Modifier.heightIn(min = minHeight).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            // At the top: the finger is on the button, further down.
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 when {

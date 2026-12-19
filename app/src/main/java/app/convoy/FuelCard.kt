@@ -65,20 +65,27 @@ internal fun FuelChip(leftKm: Double?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val level = leftKm?.let(FuelLevel::of)
     val urgent = level != null && level >= FuelLevel.VERY_LOW
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
+    PanelChip(
+        Ic.of(Reason.FUEL), "Fuel", leftKm?.let { "${FuelText.about(it)} km" } ?: "Set fuel", "fuel",
         color = if (urgent) colors.errorContainer else colors.surfaceContainerHigh,
         contentColor = if (urgent) colors.onErrorContainer else colors.onSurface,
-        modifier = Modifier.testTag("fuel"),
-    ) {
+        tint = if (urgent) colors.onErrorContainer else level?.let { levelColor(it) } ?: colors.primary,
+        onClick = onClick,
+    )
+}
+
+/** A small button in the last row of the panel. */
+@Composable
+internal fun PanelChip(
+    @DrawableRes icon: Int, about: String, label: String, tag: String,
+    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit,
+) {
+    Surface(onClick = onClick, shape = CircleShape, color = color, contentColor = contentColor, modifier = Modifier.testTag(tag)) {
         Row(Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painterResource(Ic.of(Reason.FUEL)), "Fuel", modifier = Modifier.size(20.dp),
-                tint = if (urgent) colors.onErrorContainer else level?.let { levelColor(it) } ?: colors.primary,
-            )
+            Icon(painterResource(icon), about, modifier = Modifier.size(20.dp), tint = tint)
             Spacer(Modifier.width(8.dp))
-            Text(leftKm?.let { "${FuelText.about(it)} km" } ?: "Set fuel", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
         }
     }
 }

@@ -230,6 +230,8 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     rough time without traffic, marked "*about*". On 14 test trips most of those were within 25%, but some were well off.
   - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Turn it off in
     ⚙️ → Map → **Arrival times** and nothing is sent.
+- **More of the map**: during a ride, tap the arrow at the top of the panel, or pull the stops down. What's left is your next stop, HALT,
+  SOS and hold to talk. Tap the arrow or pull up for the rest. It stays the way you left it, also on the next ride.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
   **Cancel call** undoes it.
 - **Halt from your intercom (beta, opt-in: ⚙️ → During a ride)**: press pause, then play, about a second apart, on
@@ -250,7 +252,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Everyone hears a chime and "*Ravi: police. 800 meters ahead of you.*", and sees it for a minute. No alarm,
   and nobody has to stop or answer. A call that only gets through minutes later (from a dead zone) isn't
   announced.
-- **Hold to talk**: hold the blue microphone button on the map, wait for the beep, talk, and let go. It plays in the helmet of
+- **Hold to talk**: hold the blue microphone button next to **HALT**, wait for the beep, talk, and let go. It plays in the helmet of
   everyone who's riding, after your name, however far away they are. Slide your finger away before you let go to cancel. 20 seconds
   is the most.
   - It records through your helmet's microphone if that's connected by Bluetooth, else the phone's. The helmet's takes a second or two
@@ -288,7 +290,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
   with her location. A pothole (jolt, then riding on) or a phone knocked over at a standstill doesn't count.
   The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
-- **Calling a friend**: tap the phone button above the panel, then their name. There's also a **Call** button on a friend's
+- **Calling a friend**: tap **Call** at the bottom of the panel, then their name. There's also a **Call** button on a friend's
   card and on their halt or SOS. With directions in front, tap the floating HALT button to get back to Convoy.
   - Each rider adds their own number once, in ⚙️ → You → **Your phone number**. It's shared with the group, so **anyone with
     the group code can see it**; emptying the field takes it back.

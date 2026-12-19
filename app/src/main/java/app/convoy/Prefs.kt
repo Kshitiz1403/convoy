@@ -46,6 +46,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("arrivalTimes", true)
         set(v) = sp.edit().putBoolean("arrivalTimes", v).apply()
 
+    /** The panel during a ride, folded down to what's needed while moving: the way the rider last left it. */
+    var panelFolded: Boolean
+        get() = sp.getBoolean("panelFolded", false)
+        set(v) = sp.edit().putBoolean("panelFolded", v).apply()
+
     /** Drag stops into order on the route page: off unless the rider turns it on, as arrows are easier with gloves. */
     var dragStops: Boolean
         get() = sp.getBoolean("dragStops", false)
