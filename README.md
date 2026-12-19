@@ -163,7 +163,7 @@ The APK ends up at `Convoy.apk` in this folder.
 2. Allow **Install unknown apps** for the app you opened it from. If Play Protect warns about an
    unknown developer, choose **Install anyway**. This is expected for an app that isn't from the Play Store.
 3. Open Convoy and enter your name. One person taps **Create a new group** and shares the group link
-   (the share button at the top). Everyone else taps the link and then **Join group**, or types the
+   (**Share**, then **Invite a friend**). Everyone else taps the link and then **Join group**, or types the
    6-letter code. If a friend there has the same name, Convoy asks whether that was you, and else to pick another one.
 4. Tap **Start ride** and allow location (**Precise**, *While using the app*) and notifications.
 5. When asked, let Convoy run **unrestricted** in the background. Some phone makers also need:
@@ -192,12 +192,15 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   as phones only understand what their version knows. **Ask them to update** sends a message with the link. You can start
   anyway; it isn't brought up again for 12 hours unless someone's version changes. Friends who haven't opened Convoy for
   two weeks don't count. Versions before 0.23.0 don't say which one they are, so they show as "*an older one*".
-- **Before you leave**: long-press the map (or tap 🔍) to set the **Destination**. Everyone taps **Go**.
-- **Stops on the way**: pick a place the same way and tap **Add as a stop** (up to 9). Convoy puts it where it adds the
+- **Before you leave**: tap **Where to?** to search, or hold the map, and pick **Destination**. From then on the large number is how long
+  the whole way takes, with all its stops, and under it when you'd get there. Tap it for directions, to add a stop or to take it off.
+  - A black circle on the map is riding, an outline isn't. Once you've moved the map, **Recentre** brings back you and your friends.
+- **Stops on the way**: pick a place the same way and tap **Stop** (up to 9). Convoy puts it where it adds the
   least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the
   order, for everyone, and **Add a stop** adds more. To drag stops instead, turn on **Drag and drop** on that page; the
   arrows are easier with gloves on.
-  - **Go** always leads to your next stop. Further on, tap a place and then **Navigate**.
+  - During a ride, tapping the time leads to your next stop. For any other, tap the place and then **Navigate**.
+  - **Remove for all** asks first, and the answer is at the other end of the line: a double tap keeps the place.
   - **When you get there** (within 150 m and slow, or parked within 300 m for a minute), Convoy says "*You've reached
     Cafe Goodluck. Waiting for Ravi. 4.0 kilometers away.*" and friends hear "*Asha reached Cafe Goodluck.*". The last
     one in makes it "*Everyone's here.*"
@@ -271,11 +274,11 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
 - **Break reminder**: after 2 hours on the road, Convoy says so, and names the next stop if there is one. Then every half
   hour until you've stopped somewhere for 10 minutes; a fuel stop or a red light doesn't count. Pick 1, 1½, 2 or 3 hours,
   or turn it off, in ⚙️ → During a ride.
-- **Fuel range** (off until you turn it on in ⚙️ → Your bike → **Fuel range**): tap the petrol pump before you set off, or **Set fuel** under **More**, and say what's
+- **Fuel range** (off until you turn it on in ⚙️ → Your bike → **Fuel range**): tap **Set fuel** at the top before you set off, or under **More**, and say what's
   in the tank, as litres and mileage or as the range your bike shows. Convoy counts it down as you ride and tells you at about 50 and
   20 km. Friends who have it on hear it too ("*Ravi has fuel for about 50 kilometers.*"), and everyone sees your range on your card.
-  - The card shows everyone's tank side by side, with a flag where the destination is: whose bar ends before the flag needs fuel on the
-    way. **Find a pump** looks for petrol pumps in Google Maps.
+  - The card says whether it's enough for the destination, and how far your friends' tanks go. **Find a pump** looks for petrol pumps
+    in Google Maps.
   - Say once that it's a full tank, and from then on **Full tank** is one tap. **Added some** adds litres to what was left. When you
     stop for fuel, Convoy reminds you to tell it.
   - It's an estimate: your mileage varies, and kilometres ridden without Convoy only count if you enter odometer readings.
@@ -298,7 +301,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   card and on their halt or SOS. With directions in front, tap the floating HALT button to get back to Convoy.
   - Each rider adds their own number once, in ⚙️ → You → **Your phone number**. It's shared with the group, so **anyone with
     the group code can see it**; emptying the field takes it back.
-  - For a friend who hasn't, tap **+** and pick them from your contacts. That number stays on your phone, and Convoy sees
+  - For a friend who hasn't, tap **Add number** and pick them from your contacts. That number stays on your phone, and Convoy sees
     only the contact you pick. Once they add their own, that one is used.
   - Android asks once whether Convoy may make calls. If not, the phone app opens with the number filled in, one tap more.
   - It's an ordinary call from your SIM, so it needs mobile network and goes to your helmet like any other.
@@ -307,7 +310,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   whoever is riding.) You hear "*Ravi's phone got it.*"
   - Their SOS stays on your screen until they cancel it or you dismiss it. **112 and medical details** on it opens a card with
     everything that helps: 112, their number, who to ring at home, directions, where they are to read out, and what a doctor
-    would ask. The same card is behind **Emergency** on any friend's card, in case their phone couldn't send an SOS.
+    would ask. It's also on any friend's card, in case their phone couldn't send an SOS.
   - **Call 112** opens the phone app with the number filled in: Android doesn't let apps place an emergency call themselves.
   - **Medical details** (⚙️ → SOS): blood group, allergies and who to ring at home. Fill in only what you want to share:
     **anyone with the group code can see it**. Emptying a field takes it back.
@@ -328,17 +331,17 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     show up from 0.30.0.
   - **Whoever has a link can open it**, so send it to people you trust. It never shows the group code, phone numbers or medical
     details, and can't be guessed. With no news for a few minutes the page says so, and that it's usually a stretch without network.
-- **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
+- **Regrouping**: hold the map at a spot, then **Regroup**. Everyone gets an alert with the distance.
 - **Ride trails**: everyone's path from the last 3 hours is drawn, yours in black and friends' in grey, so you can see who took a
   different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
   extra is stored and friends on older versions show up too. A trail starts when your Convoy started
   receiving, and is gone if Convoy is closed. After the ride, the whole ride's trails are in **Past rides**.
-- **Getting to a friend** (say they've broken down): tap their name at the top, or their dot on the map,
+- **Getting to a friend** (say they've broken down): tap them on the map,
   then **Navigate**. Google Maps takes you to where they are at that moment; it doesn't follow them if they move.
 - **End ride** when you're done. Location is only shared during a ride.
 - **Past rides**: after **End ride**, Convoy shows everyone's trail on the map, with your distance, riding and
   stopped time, top and average speed, who rode with you and how many halts there were. **Share** sends it as
-  an image. The group's rides are all under **Past rides** (next to **Start ride**, or ⚙️ → Rides), also the
+  an image. The group's rides are all under **Past rides** (at the top before a ride, or ⚙️ → Rides), also the
   ones you weren't on:
   - On the same road, the trails lie side by side as a ribbon. Tap a name to pick out one rider and see their
     numbers.
@@ -392,7 +395,7 @@ friends turn it on, and you can switch it during a ride:
   Convoy looks at most hourly, when it comes to the front; ⚙️ → **About** checks on demand.
 - **Publishing an update**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, and
   create a GitHub release tagged `v<versionName>` with the APK attached. The headlines of the
-  `- **Headline.** details` points under a `## What's new` heading show in the app's update dialog, for
+  `- **Headline.** details` points under a `## What's new` heading show in the app's update card, for
   every version since the one installed (so someone skipping a release still sees what it added; from
   0.12.0, older versions only show the newest release's). Drafts and pre-releases are never offered. Every phone is offered a release as soon as it's published.
 - **Keep the signing key**: builds are signed with this computer's debug key
@@ -460,8 +463,11 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `SosPush.kt`, `SosAlarm.kt` | A friend's SOS on a phone that isn't riding: who it's for, and the siren (its sound is made by `tools/siren.js`) |
 | `HelpCard.kt`, `Medical.kt` | The card with 112, where a friend is and their medical details; filling in your own |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
+| `InkRide.kt`, `InkBefore.kt` | What's on the map during a ride and before one |
+| `InkKit.kt`, `Cards.kt` | What the screens are made of (numbers, words, bars, fields), and the cards about a place or a friend |
+| `MapMarks.kt`, `KeepInView.kt` | What friends and places look like on the map; keeping everyone in view |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
-| `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |
+| `Theme.kt` | The look, "Ink": black, white and one red, Geist for everything, and the icons that are left |
 | `RideMap.kt` | Which map to show (Google or OpenFreeMap fallback), shared camera controls |
 | `Trails.kt` | Ride trails: each rider's recent path, built from the positions this phone receives (pure logic, unit-tested) |
 | `RideSummary.kt`, `SummaryCard.kt` | What a ride comes to: adding it up from this phone's GPS (pure logic, unit-tested), and the shareable card |
@@ -469,7 +475,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `YearInRides.kt` | A year of rides added up (pure logic, unit-tested), and the picture of it |
 | `GroupRides.kt` | One rider's part in a ride, making rides out of everyone's parts, names, trails as short text (pure logic, unit-tested) |
 | `RideServer.kt` | Past rides in the Firebase database |
-| `GoogleRideMap.kt` | Google Maps with avatar/icon markers, night style; detects a map that never loads |
+| `GoogleRideMap.kt` | Google Maps in our own styles (`res/raw/map_ink*.json`); detects a map that never loads |
 | `LibreRideMap.kt` | MapLibre + OpenFreeMap fallback map |
 | `MainActivity.kt` | App entry, join/create group and setup screens |
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
@@ -477,7 +483,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `SearchHistory.kt` | Recent places picked from search, kept on the phone (Google ones for 30 days) |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
-| `UpdateUi.kt` | The "new version" banner and dialog (the Settings row is in `SettingsScreen.kt`) |
+| `UpdateUi.kt` | The "new version" notice and card (the Settings row is in `SettingsScreen.kt`) |
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, HTTP, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `Usage.kt` | Counts how often each rider uses what, and gets that to the server in the background (unit-tested) |
