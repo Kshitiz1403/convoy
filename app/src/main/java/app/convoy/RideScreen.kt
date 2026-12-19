@@ -21,18 +21,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.SideEffect
@@ -42,13 +36,10 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -61,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -976,6 +966,8 @@ fun RideContent(
     var updateHidden by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(initialDialog) }
     var aim by remember { mutableStateOf<Aim?>(null) }
+    /** How often the map has been moved since it was last put back. During a ride it puts itself back after a while. */
+    var touched by remember { mutableIntStateOf(0) }
     // The map centres on what these two are about, so keep that clear of their card. Looking up one of the
     // group's places leaves the map alone.
     val cardOnMap = if (dialog is RideDialog.Pin || dialog is RideDialog.Rider) cardPx else 0
@@ -1110,6 +1102,7 @@ fun RideContent(
         if (a == null || cardOnMap == 0) return@LaunchedEffect
         repeat(2) { withFrameNanos {} } // the map hears about the card a frame later
         mapHandle.focus(a.lat, a.lng, a.zoom)
+        if (!state.rideActive) touched++ // away from me, so there should be a way back
         aim = null
     }
     // Where the place on the card is, until it's decided what it's for.
@@ -1131,7 +1124,7 @@ fun RideContent(
     val ink = Ink.of(LocalDarkTheme.current, alarm != null)
     LightStatusBar(!LocalDarkTheme.current && alarm == null)
     var more by remember { mutableStateOf(false) }
-    LaunchedEffect(alarm?.halt?.id, state.rideActive) { if (alarm != null || !state.rideActive) more = false }
+    LaunchedEffect(alarm?.halt?.id, state.rideActive) { more = false }
     // Halt comes up right where Start ride was. Only then: opening Convoy in the middle of a ride, it works at once.
     var haltReady by remember { mutableStateOf(state.rideActive) }
     LaunchedEffect(state.rideActive) {
@@ -1143,17 +1136,16 @@ fun RideContent(
     }
 
     // During a ride the map keeps everyone in view by itself, until it's touched.
-    var touched by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(IntSize.Zero) }
     var shown by remember { mutableStateOf<MapStart?>(null) }
     var shownIn by remember { mutableStateOf<PaddingValues?>(null) }
     SideEffect { mapHandle.onTouched = { touched++ } }
-    LaunchedEffect(touched) {
-        if (touched == 0) return@LaunchedEffect
+    LaunchedEffect(touched, state.rideActive) {
+        if (touched == 0 || !state.rideActive) return@LaunchedEffect // before a ride, nothing moves it back by itself
         delay(KeepInView.HANDS_OFF_MS)
         touched = 0
     }
-    val clearTop = if (inkScreen) maxOf(topPanelPx, with(density) { 64.dp.roundToPx() }) else topPanelPx // not under the clock
+    val clearTop = if (inkScreen || topPanelPx == 0) maxOf(topPanelPx, with(density) { 64.dp.roundToPx() }) else topPanelPx // not under the clock
     val view = if (!state.rideActive || screen == IntSize.Zero) null else with(density) {
         KeepInView.of(
             me, friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS }.map { Spot(it.lat!!, it.lng!!) },
@@ -1235,7 +1227,8 @@ fun RideContent(
 
         // --- top: group bar, notices, friends, my halt. Not over a friend's halt, or what's under More. ---
         if (alarm == null && !more) Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            // Before a ride, under Past rides and Settings.
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(top = if (state.rideActive) 0.dp else 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Halt cards come and go below this block; only the fixed part counts as covering the map.
@@ -1243,30 +1236,18 @@ fun RideContent(
                 Modifier.onGloballyPositioned { topPanelPx = it.boundsInRoot().bottom.roundToInt() },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!state.rideActive) TopBar(
-                    code = state.code,
-                    connected = state.connected,
-                    rideActive = state.rideActive,
-                    followed = state.followed,
-                    onShare = { dialog = RideDialog.Share },
-                    onSearch = { search() },
-                    onSettings = { page = RidePage.SETTINGS },
+                state.authError?.let { InkNotice("Something's wrong", it, "auth_error") }
+                if (opening) InkNotice("Finding the place you shared…", null, "opening_shared")
+                sharedProblem?.let { InkNotice("That didn't work", it, "shared_problem", onClose = { sharedProblem = null }, closeTag = "shared_problem_hide") }
+                if (state.googleFailed && !fallbackNoticeHidden) InkNotice(
+                    "Google Maps didn't load", "You're seeing OpenFreeMap instead. Check the Maps key and billing.", "google_failed",
+                    onClose = { fallbackNoticeHidden = true }, closeTag = "google_failed_hide",
                 )
-                state.authError?.let { Notice(it, Ic.offline) }
-                if (opening) Opening()
-                sharedProblem?.let { Notice("$it Tap to hide.", Ic.pin, onClick = { sharedProblem = null }) }
-                if (state.googleFailed && !fallbackNoticeHidden) {
-                    Notice(
-                        "Google Maps didn't load, so you're seeing OpenFreeMap. Check the Maps key and billing. Tap to hide.",
-                        Ic.map,
-                        onClick = { fallbackNoticeHidden = true },
-                    )
-                }
                 // Not during a ride: installing restarts Convoy.
                 if (!state.rideActive && !updateHidden) {
-                    UpdateBanner(state.update) {
-                        if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update()
-                    }
+                    UpdateBanner(
+                        state.update, onClick = { if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update() }, onLater = { updateHidden = true },
+                    )
                 }
                 // Before a ride, not during: nobody oils a chain at 80.
                 if (!state.rideActive) {
@@ -1277,11 +1258,6 @@ fun RideContent(
                             onLater = { mention.forEach { actions.care.later(it.item) } },
                         )
                     }
-                }
-                // Centres on them behind their card, so closing it leaves them in view.
-                if (!state.rideActive) FriendStrip(friends, me, now, ids, route, onShare = actions::shareCode) { r ->
-                    dialog = RideDialog.Rider(r.uid)
-                    if (r.lat != null && r.lng != null) aim = Aim(r.lat, r.lng, 15.0)
                 }
             }
             state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
@@ -1313,16 +1289,26 @@ fun RideContent(
         // --- bottom. Out of the way while a card is there: this can be taller. ---
         val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
-        if (inkScreen) {
+        run {
             val next = route.ahead(myId).firstOrNull()?.let { placeLine(it, route, state, settings.arrivalTimes) }
             val at = route.at(myId)?.let { placeLine(it, route, state, settings.arrivalTimes) }
+            val before = if (inkScreen) null else Before(
+                code = state.code, friends = friends, followed = state.followed, then = thenWhere(route, myId) { placeLine(it, route, state, settings.arrivalTimes) },
+                start = { start() }, pastRides = ::showPastRides, invite = actions::shareCode,
+                // Centres on them behind their card, so closing it leaves them in view.
+                friend = { r ->
+                    dialog = RideDialog.Rider(r.uid)
+                    if (r.lat != null && r.lng != null) aim = Aim(r.lat, r.lng, 15.0)
+                },
+            )
             CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) {
                 InkRide(
-                    riding = state.rideActive, headline = Headline.of(next, at, me),
+                    riding = state.rideActive, before = before, headline = Headline.of(next, at, me),
                     above = when {
-                        !state.connected -> "No signal. Halts go out later."
+                        !state.connected -> if (state.rideActive) "No signal. Halts go out later." else "No signal"
                         at != null && next != null -> listOfNotNull("You're at ${at.place.label}", at.company).joinToString(", ")
                         at?.company != null -> at.company.replaceFirstChar { it.uppercase() }
+                        before != null -> null
                         // Not on the map, so nothing else would tell.
                         else -> friends.filter { it.riding && (it.lat == null || it.lng == null) }.map { it.name }.ifEmpty { null }
                             ?.let { "No location from ${StopText.names(it)} yet" }
@@ -1336,7 +1322,20 @@ fun RideContent(
                         halt = actions::halt, call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
                         route = { page = RidePage.ROUTE }, share = { dialog = RideDialog.Share }, settings = { page = RidePage.SETTINGS },
                         end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
-                        everyone = if (touched > 0 && state.rideActive) ({ touched = 0 }) else null,
+                        everyone = when {
+                            touched == 0 -> null
+                            state.rideActive -> ({ touched = 0 })
+                            riderPoints.size + placePoints.size > 1 -> ({ touched = 0; mapHandle.fit(riderPoints + placePoints) })
+                            else -> null
+                        },
+                        findMe = if (before == null || touched == 0 && me != null) null else ({
+                            touched = 0
+                            if (me != null) mapHandle.focus(me.lat, me.lng)
+                            else {
+                                centreWhenFound = true
+                                actions.locateMe()
+                            }
+                        }),
                         talk = if (!settings.talk || friends.isEmpty()) null else { m ->
                             TalkButton(
                                 talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
@@ -1348,43 +1347,6 @@ fun RideContent(
                         callThem = alarm?.halt?.uid?.takeIf { it in state.numbers }?.let { uid -> { actions.phone(uid) } },
                         help = alarm?.halt?.takeIf { it.reason == Reason.SOS }?.let { h -> { dialog = RideDialog.Helping(h.uid) } },
                     ),
-                )
-            }
-        } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = panelAlpha }) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
-                    if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
-                    RoundButton(Ic.myLocation, "Centre on me", "center_me") {
-                        if (me != null) mapHandle.focus(me.lat, me.lng)
-                        else {
-                            centreWhenFound = true
-                            actions.locateMe()
-                        }
-                    }
-                }
-            }
-            // Only the panel counts as covering the map: the round buttons above it are small and on the
-            // right, and counting them pushed the Google logo halfway up the screen.
-            BottomPanel(Modifier.onSizeChanged { bottomPanelPx = it.height }) {
-                PlacesSection(
-                    route = route,
-                    myId = myId,
-                    line = { placeLine(it, route, state, settings.arrivalTimes) },
-                    onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
-                    onNavigate = { actions.navigate(it.lat, it.lng) },
-                    onRoute = { page = RidePage.ROUTE },
-                    onSetDestination = { search() },
-                )
-                StartRide(
-                    onStart = { start() }, onPastRides = ::showPastRides, onPhone = phone,
-                    fuel = if (settings.fuel) { -> FuelChip(state.fuelLeftKm) { dialog = RideDialog.Fuel } } else null,
                 )
             }
         }
@@ -1722,58 +1684,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 // --- top ---
 
-@Composable
-private fun TopBar(
-    code: String,
-    connected: Boolean,
-    rideActive: Boolean,
-    followed: Boolean,
-    onShare: () -> Unit,
-    onSearch: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    val signals = LocalSignals.current
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            onClick = onShare,
-            shape = CircleShape,
-            color = colors.surface,
-            shadowElevation = 4.dp,
-            modifier = Modifier.weight(1f).height(56.dp).testTag("group_code"),
-        ) {
-            Row(Modifier.padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                val (bg, fg, icon) = when {
-                    !connected -> Triple(colors.errorContainer, colors.onErrorContainer, Ic.offline)
-                    rideActive -> Triple(signals.go, signals.onGo, Ic.bike)
-                    else -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, Ic.bike)
-                }
-                Box(Modifier.size(40.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(icon), null, tint = fg, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(code, style = MaterialTheme.typography.titleMedium, letterSpacing = 2.sp)
-                    Text(
-                        when {
-                            !connected -> "Offline · will sync"
-                            rideActive && followed -> "Riding · family can follow"
-                            rideActive -> "Riding · sharing location"
-                            followed -> "Not riding · family link"
-                            else -> "Not riding"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (!connected) colors.error else colors.onSurfaceVariant,
-                    )
-                }
-                Icon(painterResource(Ic.share), "Share", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-        }
-        RoundButton(Ic.search, "Find a place", "search", size = 56.dp, onClick = onSearch)
-        RoundButton(Ic.settings, "Settings", "settings", size = 56.dp, onClick = onSettings)
-    }
-}
-
 /** OpenFreeMap asks to be credited; Google Maps draws its own logo. */
 @Composable
 internal fun MapCredit() {
@@ -1798,94 +1708,6 @@ internal fun RoundButton(@DrawableRes icon: Int, label: String, tag: String, siz
         modifier = Modifier.size(size).testTag(tag),
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), label, modifier = Modifier.size(24.dp)) }
-    }
-}
-
-@Composable
-private fun Notice(text: String, @DrawableRes icon: Int, onClick: (() -> Unit)? = null) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shadowElevation = 2.dp,
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
-    ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-/** Looking up a location shared from another app. */
-@Composable
-private fun Opening() {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp, modifier = Modifier.testTag("opening_shared")) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("Finding the place you shared…", style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FriendStrip(
-    friends: List<Rider>,
-    me: Fix?,
-    now: Long,
-    ids: List<String>,
-    route: Route,
-    onShare: () -> Unit,
-    onClick: (Rider) -> Unit,
-) {
-    if (friends.isEmpty()) {
-        Surface(
-            onClick = onShare,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 3.dp,
-        ) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(Ic.share), null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(8.dp))
-                Text("No friends here yet. Tap to share the code.", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        return
-    }
-    // Wraps onto a second line rather than pushing anyone off screen.
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (r in friends) {
-            val status = friendStatus(r, me, now, route)
-            Surface(
-                onClick = { onClick(r) },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 3.dp,
-                modifier = Modifier.testTag("rider_${r.name}"),
-            ) {
-                Row(Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(r.name, parse(riderColor(r.uid, ids)), 36.dp, faded = status.faded)
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text(r.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        Text(
-                            status.text,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (status.alarming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    if ((r.battery ?: 100) < LOW_BATTERY && r.riding) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(painterResource(Ic.batteryLow), "Low battery", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -2065,46 +1887,6 @@ internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable Col
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
-    }
-}
-
-@Composable
-private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, onPhone: (() -> Unit)?, fuel: (@Composable () -> Unit)?) {
-    val signals = LocalSignals.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onStart,
-                modifier = Modifier.weight(1f).height(64.dp).testTag("start_ride"),
-                shape = MaterialTheme.shapes.large,
-                colors = ButtonDefaults.buttonColors(containerColor = signals.go, contentColor = signals.onGo),
-            ) {
-                Icon(painterResource(Ic.start), null, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Start ride", style = MaterialTheme.typography.titleLarge)
-            }
-            FilledTonalButton(
-                onClick = onPastRides,
-                modifier = Modifier.height(64.dp).testTag("past_rides"),
-                shape = MaterialTheme.shapes.large,
-                contentPadding = PaddingValues(horizontal = 14.dp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(painterResource(Ic.history), null, modifier = Modifier.size(24.dp))
-                    Text("Past rides", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Your location is shared only during a ride.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = if (fuel != null || onPhone != null) Modifier.weight(1f) else Modifier,
-            )
-            onPhone?.let { PanelChip(Ic.call, "Call a friend", "Call", "speed_dial", onClick = it) }
-            fuel?.invoke()
-        }
     }
 }
 

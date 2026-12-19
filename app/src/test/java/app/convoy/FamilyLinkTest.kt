@@ -185,7 +185,8 @@ class FamilyLinkTest {
 
     @Test fun `links can be made before setting off`() {
         show(Fake.notRiding.copy(familyOn = true))
-        compose.onNodeWithText("Not riding · family link").assertExists()
+        tap("more")
+        compose.onNodeWithTag("followed").assertExists()
         tap("group_code")
         compose.onNodeWithText("Next ride").assertExists()
     }

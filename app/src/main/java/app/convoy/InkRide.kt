@@ -114,6 +114,8 @@ internal class InkActions(
     val go: (RoutePlace) -> Unit, val search: () -> Unit, val route: () -> Unit, val share: () -> Unit,
     val settings: () -> Unit, val end: () -> Unit,
     val phone: (() -> Unit)?, val fuel: (() -> Unit)?, val everyone: (() -> Unit)?,
+    /** Before a ride: the map back to me. */
+    val findMe: (() -> Unit)?,
     val talk: (@Composable (Modifier) -> Unit)?,
     val dismiss: () -> Unit, val navigate: (() -> Unit)?, val callThem: (() -> Unit)?, val help: (() -> Unit)?,
 )
@@ -139,16 +141,18 @@ internal val HALT_HEIGHT = 76.dp
 internal const val HALT_WAITS_MS = 1_500L
 
 /**
- * @param riding false: only a friend's SOS, with nothing of a ride to show around it
+ * @param before there's no ride yet: what's shown instead of Talk and Halt. Null and not [riding]: only a friend's SOS, with
+ * nothing of a ride to show around it
  * @param above a line over the number: no signal, or who we're waiting for
  * @param onHeight how much of the map's bottom this covers, and [onTop] a friend's halt of its top
  */
 @Composable
 internal fun InkRide(
-    riding: Boolean, headline: Headline, above: String?, alarm: Alarm?, followed: Boolean, fuelLeft: String?, haltReady: Boolean,
+    riding: Boolean, before: Before?, headline: Headline, above: String?, alarm: Alarm?, followed: Boolean, fuelLeft: String?, haltReady: Boolean,
     open: Boolean, onOpen: (Boolean) -> Unit, actions: InkActions, onHeight: (Int) -> Unit, onTop: (Int) -> Unit, modifier: Modifier = Modifier, credit: (@Composable () -> Unit)? = null,
 ) {
     val ink = ink()
+    val whole = riding || before != null
     BackHandler(enabled = open) { onOpen(false) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val sizes = remember(maxWidth, maxHeight) { InkSizes(small = maxHeight < 740.dp || maxWidth < 380.dp) }
@@ -156,12 +160,13 @@ internal fun InkRide(
         if (alarm == null) Box(Modifier.fillMaxWidth().height(64.dp).background(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0.85f), ink.land.copy(alpha = 0f)))))
         else if (!open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height) })
 
-        if (open) Row(
+        if (open || before != null) Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))
                 .statusBarsPadding().padding(horizontal = 8.dp).padding(bottom = 16.dp),
         ) {
             @Composable fun Small(label: String, tag: String, then: () -> Unit) = InkWord(label, tag, ink.ink, InkText.small, Modifier.padding(horizontal = 16.dp)) { onOpen(false); then() }
-            FlowRow(Modifier.weight(1f)) {
+            if (before != null) Box(Modifier.weight(1f)) { Small("Past rides", "past_rides", before.pastRides) }
+            else FlowRow(Modifier.weight(1f)) {
                 Small("Route", "route", actions.route)
                 Small("Share", "share_ride", actions.share)
                 if (fuelLeft != null) Small(fuelLeft, "fuel") { actions.fuel?.invoke() }
@@ -173,11 +178,12 @@ internal fun InkRide(
             if (!open) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp), verticalAlignment = Alignment.Bottom) {
                 credit?.invoke()
                 Spacer(Modifier.weight(1f))
-                actions.everyone?.let { back ->
-                    Surface(onClick = back, shape = CircleShape, color = ink.tint, contentColor = ink.ink, shadowElevation = 2.dp, modifier = Modifier.testTag("everyone")) {
-                        Text("Everyone", style = InkText.small, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 13.dp))
+                @Composable fun Look(label: String, tag: String, then: () -> Unit) =
+                    Surface(onClick = then, shape = CircleShape, color = ink.tint, contentColor = ink.ink, shadowElevation = 2.dp, modifier = Modifier.padding(start = 8.dp).testTag(tag)) {
+                        Text(label, style = InkText.small, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 13.dp))
                     }
-                }
+                actions.findMe?.let { Look("Me", "center_me", it) }
+                actions.everyone?.let { Look("Everyone", "everyone", it) }
             }
             val fade = 56.dp
             val density = LocalDensity.current
@@ -189,8 +195,9 @@ internal fun InkRide(
                     drawRect(ink.land, topLeft = Offset(0f, h - 1), size = Size(size.width, size.height - h + 1))
                 }.padding(top = fade - 12.dp).navigationBarsPadding().padding(horizontal = sizes.side).padding(bottom = sizes.below),
             ) {
-                AnimatedVisibility(open && riding, enter = fadeIn(tween(160)) + expandVertically(tween(200)), exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
-                    More(sizes, ink, followed, alarm, actions, onPick = { onOpen(false) })
+                AnimatedVisibility(open && whole, enter = fadeIn(tween(160)) + expandVertically(tween(200)), exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
+                    if (before != null) BeforeMore(before, sizes, ink, fuelLeft, actions, onPick = { onOpen(false) })
+                    else More(sizes, ink, followed, alarm, actions, onPick = { onOpen(false) })
                 }
                 // The map is told about this part only: what's under More covers it for a moment, and shouldn't move it.
                 Column(Modifier.onSizeChanged { if (!open) onHeight(it.height + below) }) {
@@ -198,30 +205,27 @@ internal fun InkRide(
                         InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
                         Spacer(Modifier.height(10.dp))
                     }
-                    Row(Modifier.fillMaxWidth().pulls(open, enabled = riding, onOpen), verticalAlignment = Alignment.Bottom) {
+                    if (before != null && (!open || sizes.numberStays)) WhoIsHere(before, ink)
+                    Row(Modifier.fillMaxWidth().pulls(open, enabled = whole, onOpen), verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.weight(1f)) {
                             when {
                                 alarm != null && !open -> actions.navigate?.let {
                                     InkPill("Navigate", "halt_navigate", sizes.round, ink.tint, ink.ink, Modifier.fillMaxWidth().padding(end = if (riding) 10.dp else 0.dp), it)
                                 }
                                 open && !sizes.numberStays -> Unit // a small phone needs the room
-                                else -> Arrival(headline, above, sizes, ink, actions)
+                                else -> Arrival(headline, above, before, sizes, ink, actions)
                             }
                         }
-                        if (riding) {
-                            actions.talk?.let { it(Modifier.size(sizes.round)); Spacer(Modifier.width(10.dp)) }
+                        if (whole) {
+                            if (riding) actions.talk?.let { it(Modifier.size(sizes.round)); Spacer(Modifier.width(10.dp)) }
                             Surface(
                                 onClick = { onOpen(!open) }, shape = CircleShape, color = ink.tint, contentColor = ink.ink, modifier = Modifier.size(sizes.round).testTag("more"),
                             ) { Centred { Text(if (open) "Close" else "More", style = inACircle(), maxLines = 1) } }
                         }
                     }
-                    if (riding) {
-                        Spacer(Modifier.height(sizes.aboveHalt))
-                        Surface(
-                            onClick = { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } }, shape = InkText.CORNER, color = ink.halt, contentColor = ink.onHalt,
-                            modifier = Modifier.fillMaxWidth().height(HALT_HEIGHT).testTag("halt"),
-                        ) { Centred { Text("Halt", style = InkText.button.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight(600), letterSpacing = (-0.03).em)) } }
-                    }
+                    if (whole) Spacer(Modifier.height(sizes.aboveHalt))
+                    if (riding) InkBar("Halt", "halt", ink.halt, ink.onHalt) { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } }
+                    else before?.let { InkBar("Start ride", "start_ride", ink.ink, ink.land) { onOpen(false); it.start() } }
                 }
             }
         }
@@ -230,7 +234,7 @@ internal fun InkRide(
 
 /** When I'm there, and where. Tapping it starts directions, or looks for a place if there's nowhere to go yet. */
 @Composable
-private fun Arrival(h: Headline, above: String?, sizes: InkSizes, ink: Ink, actions: InkActions) {
+private fun Arrival(h: Headline, above: String?, before: Before?, sizes: InkSizes, ink: Ink, actions: InkActions) {
     val go = h.go
     val tap = if (go != null) ({ actions.go(go) }) else if (h.place == null) actions.search else null
     Column(
@@ -239,7 +243,13 @@ private fun Arrival(h: Headline, above: String?, sizes: InkSizes, ink: Ink, acti
     ) {
         above?.let { Text(it, style = InkText.plain, color = ink.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.dp).testTag("above")) }
         BigText(h.big, h.unit, if (h.unit == null) sizes.ask else sizes.number, sizes.unit, ink.ink)
-        Text(h.place ?: "Tap to search", style = InkText.plain, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber - 2.dp))
+        Text(h.place ?: if (before != null) "Search, or hold the map" else "Tap to search", style = InkText.plain, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber - 2.dp))
+        before?.then?.let {
+            Text(
+                it, style = InkText.small, color = ink.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Route", onClick = actions.route).fillMaxWidth().padding(top = 4.dp).testTag("then"),
+            )
+        }
     }
 }
 
@@ -270,6 +280,31 @@ private fun More(sizes: InkSizes, ink: Ink, followed: Boolean, alarm: Alarm?, ac
             else actions.phone?.let { One("Call", "speed_dial") { it() } }
             One("End ride", "end_ride") { actions.end() }
         }
+    }
+}
+
+/** Before a ride: everything that isn't for while riding. */
+@Composable
+private fun BeforeMore(b: Before, sizes: InkSizes, ink: Ink, fuelLeft: String?, actions: InkActions, onPick: () -> Unit) {
+    val words = InkText.word.copy(fontSize = sizes.word, lineHeight = sizes.word * 1.15f)
+    @Composable fun One(label: String, tag: String, then: () -> Unit) =
+        InkWord(label, tag, ink.ink, words, Modifier.heightIn(min = sizes.row).fillMaxWidth()) { onPick(); then() }
+    Column(Modifier.testTag("more_open").padding(bottom = if (sizes.numberStays) 14.dp else 4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Where to", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(bottom = 6.dp))
+                One("Search", "search", actions.search)
+                One("Route", "route", actions.route)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Group ${b.code}", style = InkText.plain, color = ink.muted, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
+                One("Share", "group_code", actions.share)
+                actions.phone?.let { One("Call", "speed_dial", it) }
+            }
+        }
+        if (fuelLeft != null) One(fuelLeft, "fuel") { actions.fuel?.invoke() }
+        if (b.followed) Text("Family can follow when you ride.", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(top = 12.dp).testTag("followed"))
+        Text("Your location is shared only during a ride.", style = InkText.plain, color = ink.muted, modifier = Modifier.padding(top = if (b.followed) 2.dp else 12.dp, bottom = 12.dp))
     }
 }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,30 +62,35 @@ class RouteScreenTest {
 
     @Test fun `on the way - Go to the next stop, and when I'm at the destination by way of all of them`() {
         show(Fake.onTheWay.copy(rideActive = false))
-        compose.onNodeWithTag("eta_stop1", useUnmergedTree = true).assertTextContains("12 min", substring = true)
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("12")
+        compose.onNodeWithText("Cafe Goodluck").assertExists()
         // 12 + 32 + 21 + 15 minutes
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 20 min", substring = true).assertTextContains("3 stops", substring = true)
-        none("go_dest")
-        tap("go_stop1")
+        says("then", "Lonavala at ${clock(80)}, 3 stops")
+        tap("arrival")
         assertEquals(listOf("go s1"), did)
+        tap("then")
+        exists("route_list")
     }
 
     @Test fun `at a stop - Go for the next one`() {
         show(Fake.atBreakfast.copy(rideActive = false))
-        compose.onNodeWithText("You're here").assertExists()
-        compose.onNodeWithText("At stop 1 · 14 min").assertExists() // Meera, who'd otherwise be "stopped"
-        none("go_stop1")
-        tap("go_stop2")
+        compose.onNodeWithText("You're at Cafe Goodluck").assertExists()
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextEquals("32")
+        tap("arrival")
         assertEquals(listOf("go s2"), did)
     }
 
     @Test fun `the last stop done, it's the destination's turn`() {
         val done = Visit(Fake.NOW - 60_000, Fake.NOW - 30_000)
         show(Fake.onTheWay.copy(rideActive = false, visits = Fake.stops.associate { it.id to mapOf("asha" to done) }))
-        none("route")
-        tap("go_dest")
+        none("then") // nothing after it
+        tap("arrival")
         assertEquals(listOf("go dest"), did)
     }
+
+    /** [minutes] from now, as the phone writes it. */
+    private fun clock(minutes: Int): String =
+        android.text.format.DateFormat.getTimeFormat(androidx.test.core.app.ApplicationProvider.getApplicationContext()).format(java.util.Date(Fake.NOW + minutes * 60_000L))
 
     private fun textOf(tag: String) =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].single().text.replace(' ', ' ')
@@ -98,8 +104,7 @@ class RouteScreenTest {
         says("stretch_dest", "15 min · 12 km from stop 3")
         // 12, 44, 65 and 80 minutes from now
         val times = listOf("stop1", "stop2", "stop3", "dest").map { textOf("arrive_$it") }
-        val clock = android.text.format.DateFormat.getTimeFormat(androidx.test.core.app.ApplicationProvider.getApplicationContext())
-        assertEquals(listOf(12, 44, 65, 80).map { clock.format(java.util.Date(Fake.NOW + it * 60_000L)) }, times)
+        assertEquals(listOf(12, 44, 65, 80).map(::clock), times)
         says("route_total", "1 h 20 min of riding to go · 58 km")
     }
 

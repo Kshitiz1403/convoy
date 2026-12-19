@@ -29,9 +29,9 @@ class ArrivalsScreenTest {
         override fun watchArrivals(id: String?) { did += "watch $id" }
     }
 
-    private fun show(state: RideUiState, settings: SettingsUiState = Fake.settings, page: RidePage = RidePage.MAP) {
+    private fun show(state: RideUiState, settings: SettingsUiState = Fake.settings, page: RidePage = RidePage.MAP, dialog: RideDialog? = null) {
         compose.mainClock.autoAdvance = false
-        compose.setContent { ConvoyTheme { RideContent(state, settings, actions, FakeMap, initialPage = page) } }
+        compose.setContent { ConvoyTheme { RideContent(state, settings, actions, FakeMap, dialog, page) } }
         compose.mainClock.advanceTimeBy(500)
     }
 
@@ -39,23 +39,22 @@ class ArrivalsScreenTest {
     private val before = Fake.riding.copy(rideActive = false)
     private val beforeWithTimes = before.copy(times = Fake.times)
 
-    @Test fun `my time and road distance in the destination's row`() {
+    @Test fun `how long to the next place, and when I'm at the last`() {
         show(beforeWithTimes)
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 17 min", substring = true).assertTextContains("58 km", substring = true)
-        compose.onNodeWithTag("eta_regroup", useUnmergedTree = true).assertTextContains("9 min", substring = true)
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextContains("9")
+        compose.onNodeWithText("Shell petrol pump").assertExists()
+        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala at ", substring = true)
+        assertTrue("nobody else's times are asked for", did.isEmpty())
     }
 
-    @Test fun `until it's known, the row is as it was`() {
+    @Test fun `until it's known, how far it is`() {
         show(before)
-        compose.onNodeWithText("by Ravi", substring = true).assertExists()
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("km").assertExists()
+        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala")
     }
 
     @Test fun `the destination's card lists everyone, and asks for their times only while it's open`() {
-        show(beforeWithTimes)
-        assertTrue(did.isEmpty())
-        compose.onNodeWithText("Lonavala").performClick()
-        compose.mainClock.advanceTimeBy(500)
+        show(beforeWithTimes, dialog = RideDialog.PlaceMenu("dest"))
         for (text in listOf("1 h 17 min · 58 km", "1 h 22 min · 60 km", "1 h 13 min · 57 km")) compose.onNodeWithText(text).assertExists()
         compose.onNodeWithText("with traffic", substring = true).assertExists()
         assertEquals(listOf("watch dest"), did)
@@ -66,18 +65,15 @@ class ArrivalsScreenTest {
 
     @Test fun `rough times say so and credit OpenStreetMap`() {
         val rough = Fake.times.to.mapValues { (_, a) -> a.copy(etas = a.etas.mapValues { it.value.copy(trip = it.value.trip.copy(rough = true)) }) }
-        show(before.copy(times = Fake.times.copy(to = rough)))
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("about 1 h 15 min", substring = true)
-        compose.onNodeWithText("Lonavala").performClick()
-        compose.mainClock.advanceTimeBy(500)
+        show(before.copy(times = Fake.times.copy(to = rough)), dialog = RideDialog.PlaceMenu("dest"))
+        compose.onNodeWithTag("big", useUnmergedTree = true).assertTextContains("~10")
+        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("at about", substring = true)
         compose.onNodeWithText("© OpenStreetMap", substring = true).assertExists()
     }
 
     @Test fun `switched off, nothing is shown or asked`() {
-        show(beforeWithTimes, Fake.settings.copy(arrivalTimes = false))
-        compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText("Lonavala").performClick()
-        compose.mainClock.advanceTimeBy(500)
+        show(beforeWithTimes, Fake.settings.copy(arrivalTimes = false), dialog = RideDialog.PlaceMenu("dest"))
+        compose.onNodeWithTag("then", useUnmergedTree = true).assertTextContains("Lonavala")
         compose.onNodeWithTag("arrivals").assertDoesNotExist()
         assertFalse("watch dest" in did)
     }

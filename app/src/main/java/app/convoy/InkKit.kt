@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,14 @@ internal fun InkWord(label: String, tag: String, color: Color, style: TextStyle,
 internal fun InkPill(label: String, tag: String, height: Dp, color: Color, onColor: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = color, contentColor = onColor, modifier = modifier.height(height).testTag(tag)) {
         Centred { Text(label, style = InkText.button, maxLines = 1) }
+    }
+}
+
+/** The one thing to do: as wide as the screen. */
+@Composable
+internal fun InkBar(label: String, tag: String, color: Color, onColor: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = InkText.CORNER, color = color, contentColor = onColor, modifier = Modifier.fillMaxWidth().height(HALT_HEIGHT).testTag(tag)) {
+        Centred { Text(label, style = InkText.button.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight(600), letterSpacing = (-0.03).em), maxLines = 1) }
     }
 }
 

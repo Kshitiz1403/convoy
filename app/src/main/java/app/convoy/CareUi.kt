@@ -29,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -259,23 +258,7 @@ private fun DayPicker(day: Long?, onPick: (Long) -> Unit, onClose: () -> Unit) {
 
 /** On the map, before a ride: the most pressing thing. Tapping it opens the page. */
 @Composable
-internal fun CareBanner(s: CareState, more: Int, onOpen: () -> Unit, onDone: () -> Unit, onLater: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val due = s.level == CareLevel.DUE
-    Surface(
-        onClick = onOpen, shape = MaterialTheme.shapes.large, color = if (due) colors.errorContainer else colors.surface,
-        contentColor = if (due) colors.onErrorContainer else colors.onSurface, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().testTag("care_banner"),
-    ) {
-        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon(s.item)), null, tint = if (due) colors.onErrorContainer else levelColor(s.level), modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(CareText.headline(s), style = MaterialTheme.typography.titleSmall)
-                listOfNotNull(CareText.detail(s), if (more > 0) "and $more more" else null).joinToString(", ").ifEmpty { null }
-                    ?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-            if (s.item.byKm) TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("care_banner_done")) { Text("Done", color = if (due) colors.onErrorContainer else colors.primary) }
-            IconButton(onClick = onLater, modifier = Modifier.testTag("care_banner_later")) { Icon(painterResource(Ic.close), "Not now") }
-        }
-    }
-}
+internal fun CareBanner(s: CareState, more: Int, onOpen: () -> Unit, onDone: () -> Unit, onLater: () -> Unit) = InkNotice(
+    CareText.headline(s), listOfNotNull(CareText.detail(s), if (more > 0) "and $more more" else null).joinToString(", ").ifEmpty { null }, "care_banner", onOpen,
+    action = if (s.item.byKm) "Done" else null, actionTag = "care_banner_done", onAction = onDone, onClose = onLater, closeTag = "care_banner_later",
+)

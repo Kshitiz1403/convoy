@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -58,37 +57,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-/** Next to End ride: "84 km", or an invitation to fill it in. The pump turns orange when it's getting low, all of it red when it's nearly empty. */
-@Composable
-internal fun FuelChip(leftKm: Double?, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val level = leftKm?.let(FuelLevel::of)
-    val urgent = level != null && level >= FuelLevel.VERY_LOW
-    PanelChip(
-        Ic.of(Reason.FUEL), "Fuel", leftKm?.let { "${FuelText.about(it)} km" } ?: "Set fuel", "fuel",
-        color = if (urgent) colors.errorContainer else colors.surfaceContainerHigh,
-        contentColor = if (urgent) colors.onErrorContainer else colors.onSurface,
-        tint = if (urgent) colors.onErrorContainer else level?.let { levelColor(it) } ?: colors.primary,
-        onClick = onClick,
-    )
-}
-
-/** A small button in the last row of the panel. */
-@Composable
-internal fun PanelChip(
-    @DrawableRes icon: Int, about: String, label: String, tag: String,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit,
-) {
-    Surface(onClick = onClick, shape = CircleShape, color = color, contentColor = contentColor, modifier = Modifier.testTag(tag)) {
-        Row(Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), about, modifier = Modifier.size(20.dp), tint = tint)
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-        }
-    }
-}
 
 @Composable
 private fun levelColor(level: FuelLevel) = when (level) {

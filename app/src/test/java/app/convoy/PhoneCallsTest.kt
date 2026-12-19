@@ -154,6 +154,7 @@ class PhoneCallsTest {
 
     @Test fun `it works before a ride too`() {
         show(Fake.notRiding.copy(numbers = withNumber.numbers))
+        tap("more")
         tap("speed_dial")
         tap("phone_Ravi")
         assertEquals(listOf("phone ravi"), did)

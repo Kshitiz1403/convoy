@@ -31,11 +31,14 @@ class LocateMeTest {
     /** A map that only records where it was asked to centre. */
     private val recordingMap: MapSlot = { handle, _, _, _, _, _, _ ->
         DisposableEffect(handle) {
+            touch = { handle.onTouched() }
             val owner = Any()
             handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null }, show = {})
             onDispose { handle.detach(owner) }
         }
     }
+
+    private var touch: () -> Unit = {}
 
     private var state by mutableStateOf(Fake.notRiding.copy(me = null))
 
@@ -77,6 +80,9 @@ class LocateMeTest {
     @Test fun `location known - centres straight away`() {
         state = state.copy(me = Fake.me)
         show()
+        compose.onNodeWithTag("center_me").assertDoesNotExist() // it's there once the map has been moved
+        compose.runOnUiThread { touch(); Snapshot.sendApplyNotifications() }
+        settle()
         tapCentre()
         assertEquals(0, locateCalls)
         assertEquals(listOf(Fake.me.lat to Fake.me.lng), focused)
