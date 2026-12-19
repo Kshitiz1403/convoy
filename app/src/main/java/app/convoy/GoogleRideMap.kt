@@ -158,7 +158,7 @@ fun GoogleRideMap(
             zoomControlsEnabled = false,
         ),
         onMapLongClick = { longPress(it.latitude, it.longitude) },
-        onMapLoaded = { loaded = true },
+        onMapLoaded = { loaded = true; Diag.log("Google map loaded") },
         // Keeps the Google logo and fitted views clear of the panels drawn over the map.
         contentPadding = padding,
         mapColorScheme = if (dark) ComposeMapColorScheme.DARK else ComposeMapColorScheme.LIGHT,
