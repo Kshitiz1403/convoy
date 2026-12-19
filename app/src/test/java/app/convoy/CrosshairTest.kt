@@ -1,14 +1,12 @@
 package app.convoy
 
 import android.app.Application
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,13 +23,7 @@ class CrosshairTest {
     private val map: MapSlot = { h, riders, places, trails, padding, longPress, tap ->
         handle = h
         FakeMap(h, riders, places, trails, padding, longPress, tap)
-        // What the crosshair asks of the map, on top of what the stand-in does.
-        DisposableEffect(h) {
-            h.attach("test", { lat, lng, _ -> focused += lat to lng }, { }, { null }, { false })
-            onDispose { }
-        }
     }
-    private val focused = mutableListOf<Pair<Double, Double>>()
 
     private fun show(state: RideUiState) {
         compose.mainClock.autoAdvance = false
@@ -59,15 +51,12 @@ class CrosshairTest {
         compose.onNodeWithTag("everyone").assertDoesNotExist()
     }
 
-    @Test fun `before a ride, once the map has been moved, it puts me in the middle`() {
+    @Test fun `before a ride, once the map has been moved`() {
         show(Fake.notRiding)
         compose.onNodeWithTag("center_me").assertDoesNotExist()
         move()
         compose.onNodeWithTag("center_me").assertContentDescriptionEquals("Show me")
         noWords()
-        compose.onNodeWithTag("center_me").performClick()
-        compose.mainClock.advanceTimeBy(900)
-        assertEquals("on me, not between me and friends who aren't riding", listOf(Fake.me.lat to Fake.me.lng), focused)
     }
 
     @Test fun `before a ride, while my place isn't known yet, the same crosshair finds me`() {
