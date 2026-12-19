@@ -1,7 +1,7 @@
 package app.convoy
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,25 +9,17 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,7 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
@@ -54,107 +46,61 @@ interface CareActions {
     fun later(item: CareItem)
 }
 
-@DrawableRes
-private fun icon(item: CareItem): Int = when (item) {
-    CareItem.CHAIN -> R.drawable.ic_chain
-    CareItem.SERVICE -> R.drawable.ic_care
-    CareItem.INSURANCE -> R.drawable.ic_insurance
-    CareItem.PUC -> R.drawable.ic_puc
-}
-
-@Composable
-private fun levelColor(level: CareLevel) = when (level) {
-    CareLevel.FINE -> LocalSignals.current.go
-    CareLevel.SOON -> LocalSignals.current.regroup
-    CareLevel.DUE -> MaterialTheme.colorScheme.error
-}
-
 /** Everything there is to keep up, as a page over Settings. */
 @Composable
 fun CarePage(states: List<CareState>, riddenM: Double, odometer: Odometer?, today: Long, actions: CareActions, onBack: () -> Unit, initial: CareItem? = null) {
-    val colors = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(initial) }
     BackHandler(onBack = onBack)
-    Surface(Modifier.fillMaxSize().testTag("care_page"), color = colors.surface) {
-        Box {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                PageHeader("Bike care", onBack)
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "Fill in what you want to be reminded of. It stays on this phone. The reminders are on the map when you open Convoy, not during a ride.",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                    )
-                    for (item in CareItem.entries) {
-                        val s = states.firstOrNull { it.item == item }
-                        if (s == null) NotKept(item) { editing = item } else Kept(s, onEdit = { editing = item }, onDone = { actions.done(item) })
-                    }
-                }
-            }
-            BottomCard(editing, name = { it.label }, onDismiss = { editing = null }, onHeight = {}) { item ->
-                CareEditCard(
-                    item, states.firstOrNull { it.item == item }?.record, riddenM, odometer, today,
-                    onSave = { editing = null; actions.save(item, it) }, onClose = { editing = null },
-                )
-            }
+    Box {
+        InkColumnPage("care_page", onBack) {
+            InkHeading("Bike care", "care_title")
+            Spacer(Modifier.height(18.dp))
+            for (item in CareItem.entries) CareLine(item, states.firstOrNull { it.item == item }, onEdit = { editing = item }, onDone = { actions.done(item) })
+            InkNote("Only on this phone. It reminds you when you open Convoy, never during a ride.", Modifier.padding(top = 24.dp))
+        }
+        BottomCard(editing, name = { it.label }, onDismiss = { editing = null }, onHeight = {}) { item ->
+            CareEditCard(
+                item, states.firstOrNull { it.item == item }?.record, riddenM, odometer, today,
+                onSave = { editing = null; actions.save(item, it) }, onClose = { editing = null },
+            )
+        }
+    }
+}
+
+/** One of them: what's left of it, and the likeliest thing to do about that. Tapping the name changes it. [s] null: not kept yet. */
+@Composable
+private fun CareLine(item: CareItem, s: CareState?, onEdit: () -> Unit, onDone: () -> Unit) {
+    val ink = ink()
+    val size = LocalInkSizes.current.word
+    Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.weight(1f).line(Modifier.clickable(role = Role.Button, onClick = onEdit).testTag("care_${item.key}")).heightIn(min = 80.dp).padding(vertical = 6.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(item.label, style = InkText.word.copy(fontSize = size, lineHeight = size * 1.25f), color = ink.ink)
+            InkNote(
+                s?.let(CareText::status) ?: when (item) {
+                    CareItem.CHAIN -> "Every few hundred kilometres"
+                    CareItem.SERVICE -> "By kilometres or months"
+                    CareItem.INSURANCE -> "Before it runs out"
+                    CareItem.PUC -> "The pollution certificate"
+                },
+                Modifier.testTag(if (s != null) "care_status_${item.key}" else "care_hint_${item.key}"), color = if (s?.level == CareLevel.DUE) ink.word else ink.muted,
+            )
+        }
+        when {
+            s == null -> Small("Add", "care_add_${item.key}", onEdit)
+            item.byKm -> Small("Done now", "care_done_${item.key}", onDone)
+            s.level != CareLevel.FINE -> Small("New date", "care_renew_${item.key}", onEdit)
         }
     }
 }
 
 @Composable
-private fun NotKept(item: CareItem, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth().testTag("care_${item.key}")) {
-        Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon(item)), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.label, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    when (item) {
-                        CareItem.CHAIN -> "Clean and oil it every few hundred kilometres"
-                        CareItem.SERVICE -> "By kilometres or months, whichever comes first"
-                        CareItem.INSURANCE -> "Before it runs out"
-                        CareItem.PUC -> "The pollution certificate, before it runs out"
-                    },
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                )
-            }
-            Icon(painterResource(Ic.add), "Fill in", tint = colors.primary, modifier = Modifier.size(24.dp))
-        }
-    }
-}
-
-@Composable
-private fun Kept(s: CareState, onEdit: () -> Unit, onDone: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val color = levelColor(s.level)
-    Surface(onClick = onEdit, shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth().testTag("care_${s.item.key}")) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(icon(s.item)), null, tint = color, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(s.item.label, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        CareText.status(s), style = MaterialTheme.typography.bodyMedium,
-                        color = if (s.level == CareLevel.DUE) colors.error else colors.onSurfaceVariant, modifier = Modifier.testTag("care_status_${s.item.key}"),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                if (s.item.byKm) FilledTonalButton(onClick = onDone, modifier = Modifier.height(48.dp).testTag("care_done_${s.item.key}")) { Text("Done now") }
-                else if (s.level != CareLevel.FINE) FilledTonalButton(onClick = onEdit, modifier = Modifier.height(48.dp).testTag("care_renew_${s.item.key}")) { Text("New date") }
-            }
-            val every = s.record.everyKm
-            if (s.kmLeft != null && every != null) {
-                LinearProgressIndicator(
-                    progress = { (1f - s.kmLeft.toFloat() / every).coerceIn(0f, 1f) }, color = color, trackColor = colors.surfaceContainerHighest,
-                    drawStopIndicator = {}, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp),
-                )
-            }
-        }
+private fun Small(label: String, tag: String, onClick: () -> Unit) {
+    val ink = ink()
+    Surface(onClick = onClick, shape = InkText.CORNER, color = ink.tint, contentColor = ink.ink, modifier = Modifier.testTag(tag)) {
+        Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(label, style = InkText.small, maxLines = 1) }
     }
 }
 

@@ -31,9 +31,9 @@ object OdometerText {
 
     /** "24,318 → 24,401 km"; with only one of them, "24,318 km at the start". Null with neither. */
     fun range(start: Int?, end: Int?): String? = when {
-        start != null && end != null -> "${km(start)} → ${km(end)} km"
-        start != null -> "${km(start)} km at the start"
-        end != null -> "${km(end)} km at the end"
+        start != null && end != null -> "${km(start)} to ${km(end)}"
+        start != null -> "${km(start)} at the start"
+        end != null -> "${km(end)} at the end"
         else -> null
     }
 

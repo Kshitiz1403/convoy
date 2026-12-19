@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -100,22 +102,23 @@ class RouteScreenTest {
 
     @Test fun `the route page has each stretch by itself, and when I get to its end`() {
         show(Fake.onTheWay, page = RidePage.ROUTE)
-        says("stretch_stop1", "12 min · 5.9 km from here")
-        says("stretch_stop2", "32 min · 23 km from stop 1")
-        says("stretch_stop3", "21 min · 17 km from stop 2")
-        says("stretch_dest", "15 min · 12 km from stop 3")
+        says("stretch_stop1", "12 min, 5.9 km")
+        says("stretch_stop2", "32 min, 23 km")
+        says("stretch_stop3", "21 min, 17 km")
+        says("stretch_dest", "15 min, 12 km")
         // 12, 44, 65 and 80 minutes from now
         val times = listOf("stop1", "stop2", "stop3", "dest").map { textOf("arrive_$it") }
         assertEquals(listOf(12, 44, 65, 80).map(::clock), times)
-        says("route_total", "1 h 20 min of riding to go · 58 km")
+        compose.onNode(hasTestTag("big") and hasAnyAncestor(hasTestTag("route_page")), useUnmergedTree = true).assertTextEquals("1:20")
+        says("route_total", "58 km of riding, with traffic, without stops")
     }
 
     @Test fun `from where I am, at a stop, and from the regroup point`() {
         show(Fake.atBreakfast, page = RidePage.ROUTE)
-        says("stretch_stop2", "32 min · 23 km from here")
-        says("stretch_stop3", "from stop 2")
+        says("stretch_stop2", "32 min, 23 km")
+        says("stretch_stop3", "21 min, 17 km")
         change { Fake.riding.copy(times = Fake.times) }
-        says("stretch_dest", "1 h 8 min · 54 km from the regroup point")
+        says("stretch_dest", "1 h 8 min, 54 km")
     }
 
     @Test fun `without times, the distance from the place before, not from me`() {
@@ -143,12 +146,14 @@ class RouteScreenTest {
         assertEquals(listOf("order [s1, s3, s2]", "order [s1, s3, s2]"), did)
     }
 
-    /** One stop's down arrow is next to the next one's up arrow, so missing by a little doesn't matter. */
-    @Test fun `the arrows are big, and neighbours do the same`() {
+    @Test fun `the arrows are big enough for gloves, and one stop's are clear of the next one's`() {
         show(Fake.onTheWay, page = RidePage.ROUTE)
         val down = compose.onNodeWithTag("later_1").getUnclippedBoundsInRoot()
-        val up = compose.onNodeWithTag("earlier_2").getUnclippedBoundsInRoot()
-        assertTrue("$down $up", down.bottom <= up.top && down.right - down.left >= 48.dp && down.bottom - down.top >= 48.dp)
+        val up = compose.onNodeWithTag("earlier_1").getUnclippedBoundsInRoot()
+        val next = compose.onNodeWithTag("later_2").getUnclippedBoundsInRoot()
+        for (b in listOf(down, up)) assertTrue("$b", b.right - b.left >= 64.dp && b.bottom - b.top >= 64.dp)
+        assertTrue("$up $down", up.right <= down.left + 1.dp)
+        assertTrue("$down $next", next.top - down.bottom >= 8.dp)
         tap("later_1")
         tap("earlier_2")
         assertEquals(listOf("order [s2, s1, s3]", "order [s2, s1, s3]"), did)
@@ -162,8 +167,7 @@ class RouteScreenTest {
 
     @Test fun `drag and drop is switched on right there`() {
         show(Fake.onTheWay, page = RidePage.ROUTE)
-        compose.onNodeWithText("easier with gloves on", substring = true).assertExists()
-        compose.onNodeWithText("Drag and drop").performClick()
+        compose.onNodeWithText("Drag stops instead").performClick()
         settle()
         assertEquals(listOf("drag true"), did)
     }
@@ -172,8 +176,8 @@ class RouteScreenTest {
         show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         none("later_1")
         exists("drag_s1")
-        compose.onNodeWithText("With gloves on, the arrows are easier", substring = true).assertExists()
-        compose.onNodeWithText("Drag and drop").performClick()
+        compose.onNodeWithText("Arrows are easier with gloves on", substring = true).assertExists()
+        compose.onNodeWithText("Use arrows instead").performClick()
         settle()
         assertEquals(listOf("drag false"), did)
     }
@@ -196,7 +200,7 @@ class RouteScreenTest {
         if (holdFirst) compose.mainClock.advanceTimeBy(700)
         val steps = 24
         repeat(steps) {
-            node.performTouchInput { moveBy(Offset(0f, rows * 72.dp.toPx() / steps)) }
+            node.performTouchInput { moveBy(Offset(0f, rows * 76.dp.toPx() / steps)) }
             compose.mainClock.advanceTimeBy(32)
         }
         if (letGo) letGo(tag)
@@ -234,7 +238,7 @@ class RouteScreenTest {
         show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         val from = top("drag_s1")
         drag("drag_s1", 1.1f, letGo = false)
-        assertEquals(from + 1.1f * 72, top("drag_s1"), 2f)
+        assertEquals(from + 1.1f * 76, top("drag_s1"), 2f)
         exists("route_stop1")
         compose.onNodeWithTag("route_stop1").assertTextContains("Shell, Somatane Phata")
         compose.onNodeWithTag("route_stop2").assertTextContains("Cafe Goodluck")
@@ -247,7 +251,7 @@ class RouteScreenTest {
         show(Fake.onTheWay, page = RidePage.ROUTE, settings = dragging)
         drag("drag_s1", 1.1f, letGo = false)
         repeat(24) {
-            compose.onNodeWithTag("drag_s1").performTouchInput { moveBy(Offset(0f, -1.1f * 72.dp.toPx() / 24)) }
+            compose.onNodeWithTag("drag_s1").performTouchInput { moveBy(Offset(0f, -1.1f * 76.dp.toPx() / 24)) }
             compose.mainClock.advanceTimeBy(32)
         }
         letGo("drag_s1")
@@ -268,7 +272,7 @@ class RouteScreenTest {
     @Test fun `a single stop can't be dragged anywhere`() {
         show(Fake.onTheWay.copy(stops = listOf(Fake.fuel)), page = RidePage.ROUTE, settings = dragging)
         none("drag_s2")
-        compose.onNodeWithText("Drag and drop").assertDoesNotExist()
+        compose.onNodeWithTag("drag_stops").assertDoesNotExist()
     }
 
     @Test fun `saved, the new order is the route's`() {

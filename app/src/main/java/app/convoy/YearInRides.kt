@@ -6,26 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,21 +27,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** A year of rides, added up from the group's past rides. Pure logic, unit-tested. */
 data class YearInRides(
@@ -105,11 +91,11 @@ data class YearInRides(
         /** "1,240 km" */
         fun km(m: Double): String = if (m < 9_950) RideText.distance(m) else String.format(Locale.US, "%,d km", (m / 1000).roundToInt())
 
-        /** "31 rides · 62 hours riding" */
+        /** "31 rides, 62 hours" */
         fun line(y: YearInRides): String {
             val hours = y.movingMs / 3_600_000.0
             val time = if (hours < 1) RideText.duration(y.movingMs) else "${hours.roundToInt()} ${if (hours.roundToInt() == 1) "hour" else "hours"}"
-            return "${y.rides} ${if (y.rides == 1) "ride" else "rides"} · $time riding"
+            return "${y.rides} ${if (y.rides == 1) "ride" else "rides"}, $time"
         }
 
         /** The month with the most, by name; null without any. */
@@ -123,145 +109,78 @@ data class YearInRides(
 /** A year of rides, to look at and to share as a picture. */
 @Composable
 fun YearPage(rides: List<PastRide>, now: Long, onShare: (ImageBitmap) -> Unit, onBack: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
     val years = remember(rides) { YearInRides.years(rides) }
     var year by remember { mutableIntStateOf(years.firstOrNull() ?: YearInRides.year(now)) }
     val y = remember(rides, year) { YearInRides.of(rides, year) }
     val picture = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     BackHandler(onBack = onBack)
-    Surface(Modifier.fillMaxSize().testTag("year_page"), color = colors.surface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            PageHeader("Your year in rides", onBack)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                if (years.size > 1) {
-                    Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (n in years.take(4)) FilterChip(selected = n == year, onClick = { year = n }, label = { Text("$n") }, modifier = Modifier.testTag("year_$n"))
-                    }
-                }
-                if (y != null) {
-                    // What's drawn here is also what Share sends, on its own background so that it has no see-through corners.
-                    Box(Modifier.drawWithContent { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }.background(colors.surface).padding(vertical = 8.dp)) {
-                        YearCard(y, now)
+    InkColumnPage(
+        "year_page", onBack,
+        foot = { if (y != null) InkBar("Share", "year_share", Bar.MAIN) { scope.launch { onShare(picture.toImageBitmap()) } } },
+    ) {
+        if (y != null) {
+            YearCard(y, now)
+            // The picture Share sends: laid out, but never onto the screen. Black on white whatever the phone is set to.
+            Box(Modifier.fillMaxWidth().height(0.dp).clearAndSetSemantics {}) {
+                Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).drawWithContent { picture.record { this@drawWithContent.drawContent() } }) {
+                    ConvoyTheme(dark = false) {
+                        Column(Modifier.background(ink().land).padding(horizontal = 28.dp, vertical = 36.dp)) {
+                            YearCard(y, now)
+                            InkNote("Convoy", Modifier.padding(top = 28.dp))
+                        }
                     }
                 }
             }
-            if (y != null) {
-                Button(
-                    onClick = { scope.launch { onShare(picture.toImageBitmap()) } }, shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(60.dp).testTag("year_share"),
-                ) {
-                    Icon(painterResource(Ic.share), null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Share", style = MaterialTheme.typography.titleMedium)
-                }
-            }
+        }
+        if (years.size > 1) {
+            InkNote("Other years", Modifier.padding(top = 24.dp), color = ink.muted)
+            InkOptions(years.take(6).map { Triple("$it", "year_$it", it == year) }) { year = years[it] }
         }
     }
 }
 
-private val INK = Color(0xFF17181C)
-private val PAPER = Color(0xFFFFF3EC)
-private val ORANGE = Color(0xFFFF7A45)
-private val DIM = Color(0xB3FFF3EC)
-private val FAINT = Color(0x24FFF3EC)
-
-/** The picture: always dark with Convoy's orange, whatever the phone is set to, so that it looks the same everywhere it's sent. */
+/** The year itself: on the page, and on the picture. */
 @Composable
 internal fun YearCard(y: YearInRides, now: Long) {
-    Surface(shape = RoundedCornerShape(32.dp), color = INK, contentColor = PAPER, modifier = Modifier.fillMaxWidth().testTag("year_card")) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).background(colorResource(R.color.ic_launcher_background), CircleShape)) {
-                    Icon(painterResource(R.drawable.ic_launcher_foreground), null, tint = Color.White, modifier = Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(if (y.year == YearInRides.year(now)) "My ${y.year} so far" else "My ${y.year}", style = MaterialTheme.typography.titleLarge)
-            }
-            Column {
-                Text(YearInRides.km(y.distanceM), fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Black, color = ORANGE, maxLines = 1)
-                Text(YearInRides.line(y), style = MaterialTheme.typography.titleMedium, color = DIM)
-            }
-            if (y.distanceM > 0) Months(y)
-            y.longest?.let { ride ->
-                val s = ride.me?.summary ?: return@let
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Label("Longest ride")
-                        Text(ride.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${RideText.distance(s.distanceM)} · ${RideText.day(s.startedAt, now)}", style = MaterialTheme.typography.bodyMedium, color = DIM)
-                    }
-                    if (s.route.size >= 2) RouteLine(s.route, Modifier.padding(start = 12.dp).size(96.dp), 1f)
-                }
-            }
-            if (y.riders.size > 1) WhoRode(y)
-            if (y.places.isNotEmpty()) {
-                Column {
-                    Label("Places")
-                    Text(y.places.take(6).joinToString(" · "), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (y.shapes.size >= 4) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (shape in y.shapes.drop(1).take(6)) {
-                        Box(Modifier.weight(1f).aspectRatio(1f).background(FAINT, RoundedCornerShape(12.dp)).padding(4.dp)) { RouteLine(shape, Modifier.fillMaxSize(), 0.55f) }
-                    }
-                }
-            }
+    val ink = ink()
+    val sizes = LocalInkSizes.current
+    Column(Modifier.fillMaxWidth().testTag("year_card")) {
+        val (n, unit) = YearInRides.km(y.distanceM).split(' ')
+        InkNumber(n, unit)
+        InkName(if (y.year == YearInRides.year(now)) "My ${y.year} so far" else "My ${y.year}", "year_title", Modifier.padding(top = sizes.underNumber + 6.dp))
+        InkNote(listOfNotNull(YearInRides.line(y), YearInRides.best(y)?.let { (name, m) -> "Most in $name, ${YearInRides.km(m)}" }).joinToString(". "), Modifier.padding(top = 5.dp))
+        if (y.distanceM > 0) Months(y)
+        Spacer(Modifier.height(sizes.gap + 8.dp))
+        y.longest?.let { ride ->
+            ride.me?.summary?.let { InkLine(ride.title, "The longest, ${RideText.day(it.startedAt, now)}", RideText.distance(it.distanceM), "year_longest") }
+        }
+        if (y.riders.size > 1) for (r in y.riders.take(5)) Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.name, style = InkText.small, color = ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(YearInRides.km(r.distanceM), style = InkText.plain, color = ink.ink, maxLines = 1)
+        }
+        if (y.places.isNotEmpty()) InkNote(y.places.take(6).joinToString(", "), Modifier.padding(top = 14.dp))
+        if (y.shapes.size >= 4) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (shape in y.shapes.take(6)) RouteShape(shape, Modifier.weight(1f).aspectRatio(1f), scale = 0.6f, ends = false)
         }
     }
 }
 
-@Composable
-private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = DIM)
-
-/** The same shape as on a ride's own card, in this picture's colour. */
-@Composable
-private fun RouteLine(route: List<TrailPoint>, modifier: Modifier, scale: Float) = RouteShape(route, modifier, scale, line = ORANGE)
-
-/** A bar a month. */
+/** A bar a month; the best one is black. */
 @Composable
 private fun Months(y: YearInRides) {
+    val ink = ink()
     val most = y.months.max()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        YearInRides.best(y)?.let { (name, m) -> Label("Most in $name: ${YearInRides.km(m)}") }
-        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+    val rest = if (LocalDarkTheme.current) Color(0xFF444444) else Color(0xFFCFCFCF)
+    Column(Modifier.padding(top = 22.dp).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(104.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
             y.months.forEach { m ->
-                val share = (m / most).toFloat()
-                Box(
-                    Modifier.weight(1f).height((if (m > 0) 8 + 64 * share else 4f).dp)
-                        .background(if (m == most) ORANGE else if (m > 0) ORANGE.copy(alpha = 0.55f) else FAINT, RoundedCornerShape(4.dp))
-                )
+                Box(Modifier.weight(1f).height((if (m > 0) 6 + 98 * (m / most).toFloat() else 3f).dp).background(if (m == most) ink.ink else rest, RoundedCornerShape(5.dp)))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in "JFMAMJJASOND") Text("$c", style = MaterialTheme.typography.labelSmall, color = DIM, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in "JFMAMJJASOND") Text("$c", style = InkText.plain.copy(fontSize = 13.sp, lineHeight = 16.sp), color = ink.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
         }
-    }
-}
-
-/** Who rode most, as bars. */
-@Composable
-private fun WhoRode(y: YearInRides) {
-    val most = y.riders.first().distanceM.coerceAtLeast(1.0)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Label("Who rode most")
-        for (r in y.riders.take(5)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    r.name, style = MaterialTheme.typography.titleSmall, color = if (r.me) ORANGE else PAPER, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(84.dp),
-                )
-                Bar((r.distanceM / most).toFloat(), if (r.me) ORANGE else PAPER.copy(alpha = 0.6f))
-                Text(YearInRides.km(r.distanceM), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(88.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.Bar(share: Float, color: Color) {
-    Box(Modifier.weight(1f).height(10.dp).background(FAINT, CircleShape)) {
-        Box(Modifier.fillMaxWidth(share.coerceIn(0.02f, 1f)).height(10.dp).background(color, CircleShape))
     }
 }

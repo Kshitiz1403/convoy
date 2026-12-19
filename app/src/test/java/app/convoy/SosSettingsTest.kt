@@ -123,7 +123,7 @@ class SosSettingsTest {
 
     @Test fun `looking without changing anything saves nothing`() {
         show(Fake.settings.copy(medical = Medical(blood = "O+", notes = "Penicillin", homePhone = "12345")))
-        compose.onNodeWithText("O+ · Penicillin · 12345").assertExists()
+        compose.onNodeWithText("O+, Penicillin, 12345").assertExists()
         openMedical()
         leaveMedical()
         assertEquals(emptyList<String>(), did)

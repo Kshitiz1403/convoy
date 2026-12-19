@@ -2,35 +2,29 @@ package app.convoy
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,15 +35,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,7 +82,6 @@ fun SearchScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val colors = MaterialTheme.colorScheme
 
     // Places picked before: all of them before typing, then the ones whose name matches. Free and instant.
     var historyChanged by remember { mutableIntStateOf(0) }
@@ -159,119 +160,93 @@ fun SearchScreen(
         }
     }
 
-    Surface(Modifier.fillMaxSize().testTag("search_page"), color = colors.surface) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            PageHeader("", onBack = onBack) {
-                TextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Place or Google Maps link") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                    leadingIcon = { Icon(painterResource(Ic.search), null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }, modifier = Modifier.testTag("search_clear")) {
-                                Icon(painterResource(Ic.close), "Clear")
-                            }
+    val ink = ink()
+    InkPage("search_page") {
+        val sizes = LocalInkSizes.current
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal = sizes.side)) {
+                InkBack(onBack) {
+                    if (query.isNotEmpty()) Box(
+                        Modifier.offset(x = 18.dp).size(64.dp).clip(CircleShape).clickable(role = Role.Button) { query = "" }.testTag("search_clear"), contentAlignment = Alignment.Center,
+                    ) { Icon(painterResource(Ic.close), "Clear", tint = ink.ink, modifier = Modifier.size(28.dp)) }
+                }
+                val big = InkText.word.copy(fontSize = if (sizes.small) 36.sp else 44.sp, lineHeight = if (sizes.small) 46.sp else 56.sp, letterSpacing = (-0.05).em, color = ink.ink)
+                BasicTextField(
+                    query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("search_input").semantics { contentDescription = "Place or Google Maps link" },
+                    textStyle = big, singleLine = true, cursorBrush = SolidColor(ink.ink),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    decorationBox = { field ->
+                        Box {
+                            if (query.isEmpty()) Text("Place or map link", style = big.copy(color = ink.muted), maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+                            field()
                         }
                     },
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus).testTag("search_input"),
                 )
-            }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
-            if (near == null) {
-                Hint(Ic.myLocation, "Your location isn't known yet, so results aren't sorted by distance. Start a ride or open the map near you first.")
-            }
-            if (session.googleConfigured && results.isNotEmpty() && results.none { it.fromGoogle }) {
-                Hint(Ic.map, "Google search isn't working right now, so these results are from OpenStreetMap.")
-            }
-            message?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
-            }
-            if (results.isEmpty() && recents.isEmpty() && message == null && !busy && near != null) {
-                Hint(Ic.pin, "Places near you come first. You can also long-press anywhere on the map to drop a pin.")
-            }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (recents.isNotEmpty()) {
-                    item {
-                        Text(
-                            "Recent",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.primary,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                        )
-                    }
+                Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.Center) {
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = ink.ink, trackColor = ink.tint)
                 }
+            }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = sizes.side, end = sizes.side, bottom = 24.dp)) {
+                if (near == null) item { InkNote("Your location isn't known yet, so results aren't sorted by distance.", Modifier.padding(vertical = 10.dp)) }
+                if (session.googleConfigured && results.isNotEmpty() && results.none { it.fromGoogle }) item {
+                    InkNote("Google search isn't working right now, so these results are from OpenStreetMap.", Modifier.padding(vertical = 10.dp))
+                }
+                message?.let { item { InkNote(it, Modifier.padding(vertical = 10.dp)) } }
+                if (results.isEmpty() && recents.isEmpty() && message == null && !busy && near != null) item {
+                    InkNote("Places near you come first. You can also hold the map anywhere to pick a spot.", Modifier.padding(vertical = 10.dp))
+                }
+                if (recents.isNotEmpty()) item { InkNote("Recent", Modifier.padding(top = 10.dp, bottom = 4.dp)) }
                 itemsIndexed(recents, key = { _, r -> "recent ${r.place.label} ${r.place.lat},${r.place.lng}" }) { i, r ->
-                    ListItem(
-                        onClick = {
-                            session.history.pickedAgain(r)
-                            onPick(r.place)
-                        },
-                        supportingContent = {
-                            val distance = near?.let { Geo.shortDistance(Geo.distanceM(it.lat, it.lng, r.place.lat, r.place.lng)) }
-                            Text(
-                                listOfNotNull(r.subtitle.ifBlank { null }, distance).joinToString(" · "),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingContent = { Icon(painterResource(Ic.history), null, tint = colors.onSurfaceVariant) },
-                        trailingContent = {
-                            IconButton(
-                                onClick = {
-                                    session.history.forget(r)
-                                    historyChanged++
-                                },
-                                modifier = Modifier.testTag("forget_$i"),
-                            ) { Icon(painterResource(Ic.close), "Remove from recent", tint = colors.onSurfaceVariant) }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.testTag("recent_$i"),
-                    ) { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    HorizontalDivider(Modifier.padding(start = 56.dp))
+                    val distance = near?.let { Geo.shortDistance(Geo.distanceM(it.lat, it.lng, r.place.lat, r.place.lng)) }
+                    Found(r.title, listOfNotNull(r.subtitle.ifBlank { null }, distance).joinToString(", "), "recent_$i", onClick = {
+                        session.history.pickedAgain(r)
+                        onPick(r.place)
+                    }) {
+                        Box(
+                            Modifier.offset(x = 16.dp).size(56.dp).clip(CircleShape).clickable(role = Role.Button) {
+                                session.history.forget(r)
+                                historyChanged++
+                            }.testTag("forget_$i"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(Ic.close), "Remove from recent", tint = ink.ink, modifier = Modifier.size(24.dp)) }
+                    }
                 }
                 items(shownResults, key = { it.id }) { s ->
-                    ListItem(
-                        onClick = { pick(s) },
-                        supportingContent = {
-                            Text(
-                                listOfNotNull(s.subtitle.ifBlank { null }, s.distanceM?.let(Geo::shortDistance)).joinToString(" · "),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingContent = { Icon(painterResource(Ic.place), null, tint = colors.primary) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.testTag("result_${s.id}"),
-                    ) { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    HorizontalDivider(Modifier.padding(start = 56.dp))
-                }
-                if (shownResults.isNotEmpty() || recents.isNotEmpty()) {
-                    item {
-                        Attribution(
-                            google = shownResults.any { it.fromGoogle } || recents.any { it.fromGoogle },
-                            osm = shownResults.any { !it.fromGoogle } || recents.any { !it.fromGoogle },
-                        )
+                    Found(s.title, s.subtitle, "result_${s.id}", onClick = { pick(s) }) {
+                        s.distanceM?.let { Text(Geo.shortDistance(it), style = InkText.item.copy(fontWeight = FontWeight(450)), color = ink.ink, maxLines = 1) }
                     }
+                }
+                if (shownResults.isNotEmpty() || recents.isNotEmpty()) item {
+                    Attribution(
+                        google = shownResults.any { it.fromGoogle } || recents.any { it.fromGoogle },
+                        osm = shownResults.any { !it.fromGoogle } || recents.any { !it.fromGoogle },
+                    )
                 }
             }
         }
     }
 }
 
+/** A place to pick. */
+@Composable
+private fun Found(title: String, about: String, tag: String, onClick: () -> Unit, end: @Composable () -> Unit) {
+    val ink = ink()
+    Row(
+        Modifier.fillMaxWidth().line(Modifier.clickable(onClick = onClick).testTag(tag)).heightIn(min = 68.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = InkText.item, color = ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (about.isNotBlank()) Text(about, style = InkText.plain, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        end()
+    }
+}
+
 /** Both services require credit where their results are shown (recents included). */
 @Composable
 private fun Attribution(google: Boolean, osm: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (google) {
             Image(
                 painterResource(
@@ -282,21 +257,6 @@ private fun Attribution(google: Boolean, osm: Boolean) {
                 modifier = Modifier.testTag("google_attribution"),
             )
         }
-        if (osm) {
-            Text(
-                "Results © OpenStreetMap contributors",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Hint(icon: Int, text: String) {
-    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (osm) InkNote("Results © OpenStreetMap contributors")
     }
 }

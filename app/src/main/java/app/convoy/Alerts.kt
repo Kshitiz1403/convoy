@@ -208,6 +208,8 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
+            // With Convoy on screen it's there already: popping up, this would only cover it.
+            .setSilent(AppVisibility.foreground.value)
             .setContentIntent(open)
             .setTimeoutAfter(Thresholds.HALT_VISIBLE_MS)
             .build()

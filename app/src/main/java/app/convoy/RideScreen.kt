@@ -20,13 +20,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.SideEffect
@@ -52,10 +53,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
@@ -925,18 +925,12 @@ fun RideScreen(code: String) {
         },
     )
 
-    if (showBatteryPrompt) {
-        BatteryDialog(
-            onAllow = {
-                Ride.prefs.askedBattery = true
-                showBatteryPrompt = false
-                Sys.requestBatteryUnrestricted(context)
-            },
-            onLater = {
-                Ride.prefs.askedBattery = true
-                showBatteryPrompt = false
-            },
-        )
+    fun answered() {
+        Ride.prefs.askedBattery = true
+        showBatteryPrompt = false
+    }
+    BottomCard(Unit.takeIf { showBatteryPrompt }, name = { "Keep Convoy running" }, onDismiss = { answered() }, onHeight = {}) {
+        BatteryCard(onAllow = { answered(); Sys.requestBatteryUnrestricted(context) }, onLater = ::answered)
     }
 }
 
@@ -951,7 +945,6 @@ fun RideContent(
     initialPage: RidePage = RidePage.MAP,
 ) {
     val density = LocalDensity.current
-    val signals = LocalSignals.current
     val mapHandle = remember { MapHandle() }
     // How much of the map the top and bottom panels cover, so the map keeps things clear of them.
     var topPanelPx by remember { mutableIntStateOf(0) }
@@ -1381,6 +1374,7 @@ fun RideContent(
             }
             RidePage.ROUTE -> RoutePage(
                 route = route,
+                me = me,
                 line = { p, on -> placeLine(p, on, state, settings.arrivalTimes) },
                 onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
                 dragging = settings.dragStops,
@@ -1664,20 +1658,6 @@ internal fun MapCredit() {
     )
 }
 
-@Composable
-internal fun RoundButton(@DrawableRes icon: Int, label: String, tag: String, size: Dp = 48.dp, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 4.dp,
-        modifier = Modifier.size(size).testTag(tag),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), label, modifier = Modifier.size(24.dp)) }
-    }
-}
-
 internal data class FriendStatus(val text: String, val alarming: Boolean = false, val faded: Boolean = false)
 
 internal fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendStatus {
@@ -1695,55 +1675,24 @@ internal fun friendStatus(r: Rider, me: Fix?, now: Long, route: Route): FriendSt
     return FriendStatus(Geo.describe(me, r.lat, r.lng) ?: "${(r.speed * 3.6).roundToInt()} km/h")
 }
 
-@Composable
-internal fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false) {
-    Box(
-        Modifier.size(size).alpha(if (faded) 0.45f else 1f).background(color, CircleShape).border(2.dp, Color.White, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            name.take(1).uppercase(),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.42f).sp,
-        )
-    }
-}
-
 /** Crash detected: the countdown to an SOS, with an I'm OK button big enough for gloves. */
 @Composable
-private fun CrashCountdown(secondsLeft: Int, onOk: () -> Unit, onSosNow: () -> Unit) {
-    val signals = LocalSignals.current
-    Surface(Modifier.fillMaxSize().testTag("crash_countdown"), color = signals.halt, contentColor = signals.onHalt) {
-        Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(painterResource(Ic.of(Reason.SOS)), null, modifier = Modifier.size(72.dp))
-            Spacer(Modifier.height(16.dp))
-            Text("Crash detected", fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Sending an SOS to your group in",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Text("$secondsLeft", fontSize = 96.sp, fontWeight = FontWeight.Black)
-            Text("seconds", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(32.dp))
-            Button(
-                onClick = onOk,
-                modifier = Modifier.fillMaxWidth().height(112.dp).testTag("crash_ok"),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = signals.halt),
-            ) { Text("I'M OK", fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp) }
-            Spacer(Modifier.height(16.dp))
-            TextButton(
-                onClick = onSosNow,
-                colors = ButtonDefaults.textButtonColors(contentColor = signals.onHalt),
-                modifier = Modifier.testTag("crash_sos_now"),
-            ) { Text("Send SOS now", style = MaterialTheme.typography.titleMedium) }
+private fun CrashCountdown(secondsLeft: Int, onOk: () -> Unit, onSosNow: () -> Unit) = CompositionLocalProvider(LocalMapAlarm provides true) {
+    LightStatusBar(false)
+    InkPage("crash_countdown") {
+        val ink = ink()
+        val sizes = LocalInkSizes.current
+        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = sizes.side).padding(top = if (sizes.small) 8.dp else 18.dp, bottom = sizes.below)) {
+            InkHeading("Crash\ndetected", "crash_title", lines = 2)
+            Spacer(Modifier.weight(0.3f))
+            BigText("$secondsLeft", null, if (sizes.small) 170.dp else 260.dp, 0.dp, ink.ink)
+            InkName("seconds to an SOS\nto your group", "crash_about", Modifier.padding(top = if (sizes.small) 14.dp else 24.dp))
+            Spacer(Modifier.weight(1f))
+            InkBar("Send SOS now", "crash_sos_now", onClick = onSosNow)
+            Spacer(Modifier.height(if (sizes.small) 14.dp else 26.dp))
+            Surface(onClick = onOk, shape = InkText.CORNER, color = ink.halt, contentColor = ink.onHalt, modifier = Modifier.fillMaxWidth().height(if (sizes.small) 96.dp else 122.dp).testTag("crash_ok")) {
+                Box(contentAlignment = Alignment.Center) { Text("I'm OK", style = InkText.button.copy(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight(600), letterSpacing = (-0.04).em)) }
+            }
         }
     }
 }
@@ -1775,27 +1724,16 @@ private fun CallCard(c: Call, me: Fix?, now: Long, onDismiss: () -> Unit) = InkC
 /** A halt called from the intercom, about to go out. */
 @Composable
 private fun HaltCountdownCard(secondsLeft: Int, onCancel: () -> Unit) {
-    val signals = LocalSignals.current
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = signals.halt,
-        contentColor = signals.onHalt,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().testTag("halt_countdown"),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$secondsLeft", style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.width(16.dp))
+    val ink = ink()
+    Surface(shape = InkText.CORNER, color = ink.halt, contentColor = ink.onHalt, modifier = Modifier.fillMaxWidth().testTag("halt_countdown")) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            BigText("$secondsLeft", null, 64.dp, 0.dp, ink.onHalt, Modifier.width(52.dp))
             Column(Modifier.weight(1f)) {
-                Text("Calling a halt", style = MaterialTheme.typography.titleMedium)
-                Text("Press play on your intercom to cancel", style = MaterialTheme.typography.bodySmall)
+                Text("Calling a halt", style = InkText.button)
+                InkNote("Press play on your intercom to cancel", color = ink.onHalt)
             }
-            Spacer(Modifier.width(12.dp))
-            Button(
-                onClick = onCancel,
-                colors = ButtonDefaults.buttonColors(containerColor = signals.onHalt, contentColor = signals.halt),
-                modifier = Modifier.heightIn(min = 56.dp).testTag("halt_countdown_cancel"),
-            ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
+            Spacer(Modifier.width(10.dp))
+            InkPill("Cancel", "halt_countdown_cancel", 64.dp, ink.onHalt, ink.halt, Modifier.width(104.dp), onCancel)
         }
     }
 }
@@ -1841,22 +1779,6 @@ private fun MyHaltCard(
 
 // --- bottom ---
 
-@Composable
-internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 12.dp,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-    }
-}
-
 // --- dialogs ---
 
 private const val NO_LINK = "The link couldn't be made. Check your internet and try again."
@@ -1868,23 +1790,16 @@ private const val OLD_FIX_MS = 2 * 60_000L
 private const val VERSIONS_AGAIN_MS = 12 * 60 * 60_000L
 
 @Composable
-private fun BatteryDialog(onAllow: () -> Unit, onLater: () -> Unit) {
-    AlertDialog(
-        modifier = DialogTags,
-        onDismissRequest = onLater,
-        icon = { Icon(painterResource(Ic.battery), null) },
-        title = { Text("Keep Convoy running") },
-        text = {
-            Text(
-                "To save battery, Android may pause Convoy in the background. That would stop location " +
-                    "sharing and halt alerts mid-ride.\n\nAllow Convoy to run unrestricted? On Xiaomi, Oppo, " +
-                    "Vivo, Realme and OnePlus phones, also set Battery to \"No restrictions\" and turn on " +
-                    "Autostart in the app's settings."
-            )
-        },
-        confirmButton = { Button(onClick = onAllow) { Text("Allow") } },
-        dismissButton = { TextButton(onClick = onLater) { Text("Later") } },
-    )
+private fun ColumnScope.BatteryCard(onAllow: () -> Unit, onLater: () -> Unit) {
+    CardHeader("Keep Convoy running", "battery_card", about = null, onClose = onLater, long = true)
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        InkNote("To save battery, Android may pause Convoy in the background. That would stop location sharing and halts mid-ride.")
+        InkNote(
+            "On Xiaomi, Oppo, Vivo, Realme and OnePlus phones, also set Battery to \"No restrictions\" and turn on Autostart in the app's settings.",
+            Modifier.padding(top = 10.dp, bottom = 26.dp),
+        )
+    }
+    InkAnswers("Later", "battery_later", onLater, "Allow", "battery_allow", onAllow)
 }
 
 /** Popups are separate windows; expose their test tags too, for on-device automation. */

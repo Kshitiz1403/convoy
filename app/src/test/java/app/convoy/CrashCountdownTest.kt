@@ -58,7 +58,7 @@ class CrashCountdownTest {
     @Test fun `the setting turns it on, and then says what counts as a crash`() {
         show(Fake.riding, page = RidePage.SETTINGS)
         compose.onNodeWithTag("crash_detection_info").assertDoesNotExist()
-        compose.onNodeWithText("Crash detection (beta)").performClick()
+        compose.onNodeWithText("Crash detection, beta").performClick()
         assertEquals(listOf("detection true"), did)
     }
 
