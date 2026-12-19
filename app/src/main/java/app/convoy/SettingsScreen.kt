@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -54,11 +56,21 @@ fun SettingsScreen(
     var switched by remember { mutableStateOf<String?>(null) }
     val ink = ink()
 
+    var kept by remember { mutableStateOf(settings.name to settings.phone) }
+    fun save() {
+        val newName = Names.clean(name).takeIf { it.isNotEmpty() && it != kept.first && !taken }
+        val newPhone = phone.trim().takeIf { it != kept.second }
+        kept = (newName ?: kept.first) to (newPhone ?: kept.second)
+        newName?.let(actions::setName)
+        newPhone?.let(actions::setPhone)
+    }
     fun close() {
-        Names.clean(name).takeIf { it.isNotEmpty() && it != settings.name && !taken }?.let(actions::setName)
-        phone.trim().takeIf { it != settings.phone }?.let(actions::setPhone)
+        save()
         onBack()
     }
+    // Also when going on to another page from here, or when the phone goes dark: that starts the screen over.
+    val saveNow by rememberUpdatedState { save() }
+    DisposableEffect(Unit) { onDispose { saveNow() } }
     BackHandler { close() }
 
     /** [more]: what else there is to know, right after switching it. */
