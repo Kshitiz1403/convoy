@@ -145,6 +145,7 @@ class PhoneCallsTest {
 
     @Test fun `speed dial - two taps and it's calling`() {
         show(withNumber)
+        tap("more")
         tap("speed_dial")
         tap("phone_Ravi")
         assertEquals(listOf("phone ravi"), did)
@@ -160,6 +161,7 @@ class PhoneCallsTest {
 
     @Test fun `a friend without a number - pick it, and the card stays for calling them`() {
         show(withNumber)
+        tap("more")
         tap("speed_dial")
         tap("phone_Meera")
         assertEquals(listOf("pick meera"), did)
@@ -173,6 +175,7 @@ class PhoneCallsTest {
 
     @Test fun `asks for my number until friends have it`() {
         show(withNumber)
+        tap("more")
         tap("speed_dial")
         tap("phone_mine")
         compose.onNodeWithTag("settings_page").assertExists()
@@ -210,6 +213,7 @@ class PhoneCallsTest {
 
     @Test fun `Call on a friend's halt`() {
         show(withNumber.copy(halts = listOf(Fake.haltFromRavi)))
+        tap("more")
         tap("halt_call")
         assertEquals(listOf("phone ravi"), did)
         compose.onNodeWithTag("halt_card").assertExists() // still there after the call
@@ -218,6 +222,7 @@ class PhoneCallsTest {
     @Test fun `a halt from a friend without a number has no Call`() {
         show(Fake.riding.copy(halts = listOf(Fake.haltFromRavi)))
         compose.onNodeWithTag("halt_card").assertExists()
+        tap("more")
         compose.onNodeWithTag("halt_call").assertDoesNotExist()
         assertTrue(did.isEmpty())
     }

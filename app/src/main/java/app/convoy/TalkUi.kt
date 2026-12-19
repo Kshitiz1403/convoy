@@ -1,30 +1,27 @@
 package app.convoy
 
 import android.os.SystemClock
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -37,6 +34,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,12 +51,11 @@ internal fun TalkButton(
     val away by rememberUpdatedState(onAway)
     val release by rememberUpdatedState(onRelease)
     val haptics = LocalHapticFeedback.current
-    val signals = LocalSignals.current
+    val ink = ink()
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = if (talking) signals.halt else MaterialTheme.colorScheme.primary,
-        contentColor = if (talking) signals.onHalt else MaterialTheme.colorScheme.onPrimary,
-        shadowElevation = 2.dp,
+        shape = CircleShape,
+        color = if (talking) ink.ink else ink.tint,
+        contentColor = if (talking) ink.land else ink.ink,
         modifier = modifier.testTag("talk").pointerInput(Unit) {
             val far = 96.dp.toPx()
             awaitEachGesture {
@@ -86,10 +84,7 @@ internal fun TalkButton(
             }
         },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(painterResource(Ic.talk), "Hold to talk", modifier = Modifier.size(32.dp))
-            Text("Hold", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        }
+        Box(contentAlignment = Alignment.Center) { Text("Talk", style = inACircle(), maxLines = 1, modifier = Modifier.semantics { contentDescription = "Hold to talk" }) }
     }
 }
 
@@ -104,7 +99,6 @@ internal fun TalkPanel(
     minHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val signals = LocalSignals.current
     val since = (state as? TalkState.Talking)?.since
     val ms by produceState(0L, since) {
         while (since != null) {
@@ -114,7 +108,7 @@ internal fun TalkPanel(
     }
     val (color, onColor) = when {
         away -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
-        else -> signals.halt to signals.onHalt
+        else -> MaterialTheme.colorScheme.inverseSurface to MaterialTheme.colorScheme.inverseOnSurface
     }
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = color, contentColor = onColor, shadowElevation = 12.dp,
@@ -158,30 +152,13 @@ internal fun TalkPanel(
 
 /** Something a friend said, for a few minutes after it was played: to hear it again. */
 @Composable
-internal fun SaidCard(s: Said, color: Color, now: Long, onPlay: () -> Unit, onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.large, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer, shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth().testTag("said_card"),
-    ) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(contentAlignment = Alignment.BottomEnd) {
-                Avatar(s.name, color, 40.dp)
-                Box(Modifier.size(18.dp).background(colors.secondary, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(Ic.talk), null, tint = colors.onSecondary, modifier = Modifier.size(12.dp))
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(s.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Said ${TalkRules.clock(s.ms.coerceAtLeast(1_000))} · ${Geo.ago(now - s.sentAt)} ago", style = MaterialTheme.typography.bodySmall)
-            }
-            FilledTonalButton(onClick = onPlay, modifier = Modifier.height(48.dp).testTag("said_play")) {
-                Icon(painterResource(Ic.start), null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Again")
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.testTag("said_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
+internal fun SaidCard(s: Said, now: Long, onPlay: () -> Unit, onDismiss: () -> Unit) = InkCard("said_card") {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("${s.name} said", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${TalkRules.clock(s.ms.coerceAtLeast(1_000))}, ${Geo.ago(now - s.sentAt)} ago", style = MaterialTheme.typography.bodyLarge, color = ink().muted)
         }
+        TextButton(onClick = onPlay, modifier = Modifier.height(56.dp).testTag("said_play")) { Text("Again", style = MaterialTheme.typography.titleMedium) }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp).testTag("said_dismiss")) { Icon(painterResource(Ic.close), "Dismiss") }
     }
 }

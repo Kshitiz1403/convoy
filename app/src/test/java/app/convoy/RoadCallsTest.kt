@@ -49,7 +49,10 @@ class RoadCallsTest {
 
     @Test fun `each button sends its call, and none of them is a halt`() {
         show(Fake.riding)
-        for (kind in RoadCall.entries) compose.onNodeWithTag("call_${kind.name}").performClick()
+        for (kind in RoadCall.entries) for (tag in listOf("more", "call_${kind.name}")) {
+            compose.onNodeWithTag(tag).performClick()
+            compose.mainClock.advanceTimeBy(500)
+        }
         assertEquals(RoadCall.entries.toList(), sent)
         assertEquals(0, halts)
     }

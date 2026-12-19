@@ -32,7 +32,7 @@ class LocateMeTest {
     private val recordingMap: MapSlot = { handle, _, _, _, _, _, _ ->
         DisposableEffect(handle) {
             val owner = Any()
-            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null })
+            handle.attach(owner, focus = { lat, lng, _ -> focused += lat to lng }, fit = {}, center = { null }, show = {})
             onDispose { handle.detach(owner) }
         }
     }

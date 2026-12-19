@@ -133,16 +133,18 @@ class HelpCardTest {
         val mine = Fake.myHalt.copy(reason = Reason.SOS)
         val state = Fake.riding.copy(halts = listOf(mine, mine.copy(id = "h1", ts = mine.ts - 9_000)), acks = mapOf("h1" to mapOf("ravi" to Fake.NOW)))
         show(state)
-        compose.onNodeWithText("1 of 2 phones got it").assertExists() // whichever of the two it has
+        compose.onNodeWithText("Ravi got it, waiting for Meera").assertExists() // whichever of the two it has
         tap("halt_cancel")
         assertEquals(listOf("cancel h2", "cancel h1"), did)
     }
 
     @Test fun `so is a friend tapping it twice`() {
         show(Fake.notRiding.copy(halts = listOf(sos, sos.copy(id = "h0", ts = sos.ts - 9_000), sos.copy(id = "m1", uid = "meera", name = "Meera"))))
-        compose.onNodeWithText("SOS from Meera").assertExists()
-        compose.onAllNodesWithTag("halt_ok").onFirst().performClick()
+        compose.onNodeWithText("SOS from Ravi").assertExists()
+        compose.onNodeWithText("Meera called one too").assertExists()
+        tap("halt_ok")
         assertEquals(listOf("seen h1", "seen h0"), did)
+        compose.onNodeWithText("SOS from Meera").assertExists() // her turn
     }
 
     @Test fun `my own SOS lists a friend who isn't riding once their phone has it`() {

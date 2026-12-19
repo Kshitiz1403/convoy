@@ -120,10 +120,11 @@ class FamilyLinkTest {
         compose.onNodeWithTag(tag).performClick()
         compose.mainClock.advanceTimeBy(500)
     }
+    private fun share() { tap("more"); tap("share_ride") }
 
     @Test fun `this ride is picked already, so it's one tap to send`() {
         show(Fake.riding)
-        tap("group_code")
+        share()
         compose.onNodeWithTag("share_family").assertIsSelected()
         compose.onNodeWithTag("share_stop").assertDoesNotExist()
         tap("share_send")
@@ -133,7 +134,7 @@ class FamilyLinkTest {
 
     @Test fun `or every ride`() {
         show(Fake.riding)
-        tap("group_code")
+        share()
         tap("share_every")
         compose.onNodeWithTag("share_every").assertIsSelected()
         compose.onNodeWithTag("share_family").assertIsNotSelected()
@@ -144,16 +145,17 @@ class FamilyLinkTest {
 
     @Test fun `inviting a friend is still there`() {
         show(Fake.riding)
-        tap("group_code")
+        share()
         tap("share_group")
         assertEquals(listOf("code"), did)
         compose.onNodeWithTag("share_card").assertDoesNotExist()
     }
 
-    @Test fun `a link for this ride can be sent again or stopped, and the bar says so`() {
+    @Test fun `a link for this ride can be sent again or stopped, and More says so`() {
         show(Fake.riding.copy(familyOn = true))
-        compose.onNodeWithText("Riding · family can follow").assertExists()
-        tap("group_code")
+        tap("more")
+        compose.onNodeWithTag("followed").assertExists()
+        tap("share_ride")
         compose.onNodeWithTag("share_family_on", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("share_every_on", useUnmergedTree = true).assertDoesNotExist()
         tap("share_send")
@@ -163,8 +165,9 @@ class FamilyLinkTest {
 
     @Test fun `everyone in the group knows about its link, who made it, and can stop it`() {
         show(Fake.riding.copy(groupLink = everyRide))
-        compose.onNodeWithText("Riding · family can follow").assertExists()
-        tap("group_code")
+        tap("more")
+        compose.onNodeWithTag("followed").assertExists()
+        tap("share_ride")
         compose.onNodeWithTag("share_every").assertIsSelected() // the one that's on
         compose.onNodeWithText("Ravi made this link.", substring = true).assertExists()
         tap("share_stop")
@@ -176,7 +179,7 @@ class FamilyLinkTest {
 
     @Test fun `my own group link doesn't name me`() {
         show(Fake.riding.copy(groupLink = everyRide.copy(by = "asha")))
-        tap("group_code")
+        share()
         compose.onNodeWithText("made this link", substring = true).assertDoesNotExist()
     }
 
@@ -189,6 +192,7 @@ class FamilyLinkTest {
 
     @Test fun `ending the ride mentions family, whichever link they have`() {
         show(Fake.riding.copy(groupLink = everyRide))
+        tap("more")
         tap("end_ride")
         compose.onNodeWithText("Your family sees that the ride is over.", substring = true).assertExists()
     }

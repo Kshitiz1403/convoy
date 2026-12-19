@@ -150,7 +150,7 @@ class TalkTest {
     @Test fun `turned off, there's no button`() {
         show(Fake.riding, Fake.settings.copy(talk = false))
         button.assertDoesNotExist()
-        compose.onNodeWithTag("speed_dial").assertExists()
+        compose.onNodeWithTag("more").assertExists()
     }
 
     @Test
@@ -165,7 +165,7 @@ class TalkTest {
 
     @Test fun `it can be played again, or put away`() {
         show(Fake.riding.copy(heard = listOf(said)))
-        compose.onNodeWithText("Said 0:07 · 5s ago").assertExists()
+        compose.onNodeWithText("0:07, 5s ago").assertExists()
         compose.onNodeWithTag("said_play").performClick()
         assertEquals(listOf("play t1"), did)
         compose.onNodeWithTag("said_dismiss").performClick()

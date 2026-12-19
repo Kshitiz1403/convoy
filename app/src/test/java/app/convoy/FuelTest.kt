@@ -207,6 +207,7 @@ class FuelTest {
 
     @Test fun `litres and mileage`() {
         show(Fake.riding, dialog = null)
+        tap("more")
         compose.onNodeWithText("Set fuel").assertExists()
         tap("fuel")
         compose.onNodeWithTag("fuel_save").assertIsNotEnabled()

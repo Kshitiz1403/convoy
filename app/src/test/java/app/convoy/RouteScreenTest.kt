@@ -60,7 +60,7 @@ class RouteScreenTest {
     private fun none(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
 
     @Test fun `on the way - Go to the next stop, and when I'm at the destination by way of all of them`() {
-        show(Fake.onTheWay)
+        show(Fake.onTheWay.copy(rideActive = false))
         compose.onNodeWithTag("eta_stop1", useUnmergedTree = true).assertTextContains("12 min", substring = true)
         // 12 + 32 + 21 + 15 minutes
         compose.onNodeWithTag("eta_dest", useUnmergedTree = true).assertTextContains("1 h 20 min", substring = true).assertTextContains("3 stops", substring = true)
@@ -69,22 +69,18 @@ class RouteScreenTest {
         assertEquals(listOf("go s1"), did)
     }
 
-    @Test fun `at a stop - who's missing, and Go for the next one`() {
-        show(Fake.atBreakfast)
-        compose.onNodeWithText("You're here · waiting for Ravi").assertExists()
-        compose.onNodeWithText("At stop 1 · 14 min").assertExists() // Meera, who'd otherwise be "stopped", in red
+    @Test fun `at a stop - Go for the next one`() {
+        show(Fake.atBreakfast.copy(rideActive = false))
+        compose.onNodeWithText("You're here").assertExists()
+        compose.onNodeWithText("At stop 1 · 14 min").assertExists() // Meera, who'd otherwise be "stopped"
         none("go_stop1")
         tap("go_stop2")
         assertEquals(listOf("go s2"), did)
-        change { it.copy(visits = mapOf("s1" to it.visits.getValue("s1") + ("ravi" to Visit(Fake.NOW)))) }
-        compose.onNodeWithText("You're here · everyone's here").assertExists()
-        change { it.copy(connected = false) }
-        compose.onNodeWithText("You're here").assertExists()
     }
 
     @Test fun `the last stop done, it's the destination's turn`() {
         val done = Visit(Fake.NOW - 60_000, Fake.NOW - 30_000)
-        show(Fake.onTheWay.copy(visits = Fake.stops.associate { it.id to mapOf("asha" to done) }))
+        show(Fake.onTheWay.copy(rideActive = false, visits = Fake.stops.associate { it.id to mapOf("asha" to done) }))
         none("route")
         tap("go_dest")
         assertEquals(listOf("go dest"), did)
@@ -360,7 +356,7 @@ class RouteScreenTest {
         tap("place_skip")
         assertEquals(listOf("skip s1 true"), did)
         change { it.copy(visits = mapOf("s1" to mapOf("asha" to Visit(left = Fake.NOW)))) }
-        exists("go_stop2")
+        tap("more")
         tap("route")
         compose.onNodeWithText("Skipped").assertExists()
         tap("route_stop1")

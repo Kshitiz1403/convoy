@@ -45,6 +45,7 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.RoundCap
+import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
@@ -66,10 +67,6 @@ import android.graphics.Color as AndroidColor
  */
 private const val LOAD_TIMEOUT_MS = 20_000L
 
-private val DOT = 30.dp
-private val BADGE = 34.dp
-private val LABEL_HEIGHT = 20.dp
-private val LABEL_GAP = 2.dp
 
 @Composable
 fun GoogleRideMap(
@@ -118,8 +115,13 @@ fun GoogleRideMap(
             center = {
                 camera.position.takeIf { it.zoom >= 6f }?.target?.let { Fix(it.latitude, it.longitude) }
             },
+            show = { scope.launch { camera.animateSafely(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lng), it.zoom.toFloat())) } },
         )
         onDispose { handle.detach(camera) }
+    }
+
+    LaunchedEffect(camera.isMoving) {
+        if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) handle.onTouched()
     }
 
     // Open centred on someone, then on me once my fix arrives. Works before the map has loaded.
@@ -134,6 +136,7 @@ fun GoogleRideMap(
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
     val alarm = LocalMapAlarm.current
+    val ink = ink()
     val style = remember(dark, alarm) {
         MapStyleOptions.loadRawResourceStyle(
             context,
@@ -179,8 +182,8 @@ fun GoogleRideMap(
                 }
             }
         }
-        for (p in places) key(p.id) { PointMarker(p) { tap(p.id) } }
-        for (p in riders) key(p.id) { PointMarker(p) { tap(p.id) } }
+        for (p in places) key(p.id) { PointMarker(p, ink) { tap(p.id) } }
+        for (p in riders) key(p.id) { PointMarker(p, ink) { tap(p.id) } }
     }
 }
 
@@ -192,69 +195,22 @@ private suspend fun CameraPositionState.animateSafely(update: CameraUpdate) {
     }
 }
 
-/**
- * A marker: a coloured circle with the rider's initial (or an icon for places, halts and me) and
- * the name underneath. Anchored at the circle's centre. My marker is an arrow turned to my heading.
- */
+/** Redrawn only when what it shows changes. */
 @Composable
 @GoogleMapComposable
-private fun PointMarker(p: MapPoint, onClick: () -> Unit) {
-    val size = if (p.isMe || p.icon != null || p.number != null) BADGE else DOT
-    val showLabel = !p.isMe
-    val total = if (showLabel) size + LABEL_GAP + LABEL_HEIGHT else size
-    val heading = (p.rotation / 15f).roundToInt() // re-render in 15° steps, not on every jitter
+private fun PointMarker(p: MapPoint, ink: Ink, onClick: () -> Unit) {
+    val shape = markShape(p)
+    val heading = headingStep(p)
     MarkerComposable(
-        p.label, p.color, p.isMe, p.icon ?: 0, p.number ?: 0, heading, // re-render the marker image when these change
+        p.label, p.note.orEmpty(), p.isMe, p.icon ?: 0, p.number ?: 0, heading, p.faded, p.lowBattery, p.calling, p.labelLeft, ink,
         state = rememberUpdatedMarkerState(LatLng(p.lat, p.lng)),
-        alpha = p.opacity.toFloat(),
-        anchor = Offset(0.5f, (size / 2) / total),
+        anchor = shape.anchor,
         zIndex = when {
+            p.calling -> 4f
             p.isMe -> 3f
-            p.icon != null || p.number != null -> 2f
-            else -> 1f
+            p.isPlace || p.dot -> 1f
+            else -> 2f
         },
         onClick = { onClick(); true }, // true: no info window (the label is always visible)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(size)
-                    .background(Color(AndroidColor.parseColor(p.color)), CircleShape)
-                    .border(3.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (p.icon != null) {
-                    Icon(
-                        painterResource(p.icon), null,
-                        tint = Color.White,
-                        modifier = Modifier.size(size * 0.55f).rotate(if (p.isMe) heading * 15f else 0f),
-                    )
-                } else {
-                    Text(
-                        p.number?.toString() ?: p.label.take(1).uppercase(),
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (p.number != null) 17.sp else 14.sp,
-                    )
-                }
-            }
-            if (showLabel) {
-                Spacer(Modifier.height(LABEL_GAP))
-                Box(
-                    Modifier.height(LABEL_HEIGHT)
-                        .widthIn(max = 180.dp)
-                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        p.label,
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF111111),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    ) { MapMark(p, shape, ink, heading) }
 }

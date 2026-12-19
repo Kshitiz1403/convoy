@@ -5,8 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InitialCameraTest {
-    private val friend = MapPoint("ravi", 18.53, 73.79, "Ravi", "#E53935")
-    private val me = MapPoint("asha", 18.50, 73.80, "You", "#1E88E5", isMe = true)
+    private val friend = MapPoint("ravi", 18.53, 73.79, "Ravi")
+    private val me = MapPoint("asha", 18.50, 73.80, "You", isMe = true)
 
     @Test fun `centres on a friend, then moves to me once my fix arrives, then stays put`() {
         val camera = InitialCamera()
