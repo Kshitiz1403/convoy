@@ -194,6 +194,12 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
         passing.clear()
     }
 
+    /**
+     * With Convoy on screen it's all there already, and popping up would only cover it: then it goes to the shade quietly.
+     * By channel, as Android 16 pops up the bundle it makes of an app's notifications, even if each of them is silent.
+     */
+    private fun channel() = if (AppVisibility.foreground.value) Notifs.CH_RIDE else Notifs.CH_ALERTS
+
     /** [lasting]: somebody needs something, so it isn't cleared by [clearPassing]. [opens]: an action for [MainActivity]. */
     fun notify(title: String, text: String, lasting: Boolean, opens: String? = null) {
         val open = PendingIntent.getActivity(
@@ -201,15 +207,13 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
             Intent(ctx, MainActivity::class.java).setAction(opens).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = NotificationCompat.Builder(ctx, Notifs.CH_ALERTS)
+        val n = NotificationCompat.Builder(ctx, channel())
             .setSmallIcon(R.drawable.ic_stat_convoy)
             .setContentTitle(title)
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
-            // With Convoy on screen it's there already: popping up, this would only cover it.
-            .setSilent(AppVisibility.foreground.value)
             .setContentIntent(open)
             .setTimeoutAfter(Thresholds.HALT_VISIBLE_MS)
             .build()
@@ -238,14 +242,13 @@ class Alerts(context: Context, private val turnUp: () -> Boolean = { true }) {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val go = PendingIntent.getActivity(ctx, 12, Nav.intent(ctx, p.go.place.lat, p.go.place.lng).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val n = NotificationCompat.Builder(ctx, Notifs.CH_ALERTS)
+        val n = NotificationCompat.Builder(ctx, channel())
             .setSmallIcon(R.drawable.ic_stat_convoy)
             .setContentTitle(p.title)
             .setContentText(p.text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setOnlyAlertOnce(true)
-            .setSilent(AppVisibility.foreground.value) // the same: on screen, the riding screen has it
             // Android bundles an app's notifications, which would hide Go; before Android 16 not the ongoing ones.
             // Swiping still removes it.
             .setOngoing(true)
