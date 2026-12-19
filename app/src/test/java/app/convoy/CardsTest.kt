@@ -104,7 +104,7 @@ class CardsTest {
 
     @Test fun `what's offered depends on whether there's a destination`() {
         show(dropped, Fake.notRiding)
-        compose.onNodeWithText("Set as destination").assertExists()
+        compose.onNodeWithText("Where you're all heading").assertExists()
         compose.onNodeWithText("Somewhere on the way").assertExists()
     }
 
@@ -144,7 +144,7 @@ class CardsTest {
 
     @Test fun `it fits a small phone, with everyone's times`() {
         show(RideDialog.PlaceMenu("dest"), Fake.riding.copy(times = Fake.times, riders = Fake.riders + Fake.extraRiders))
-        for (tag in listOf("place_card", "place_navigate", "place_remove")) {
+        for (tag in listOf("place_card", "place_navigate", "place_show", "place_remove")) {
             val b = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue("$tag at $b", b.top >= 0.dp && b.bottom <= 914.dp)
         }

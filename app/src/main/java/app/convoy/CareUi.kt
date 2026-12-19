@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,18 +21,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -170,7 +164,7 @@ private fun Kept(s: CareState, onEdit: () -> Unit, onDone: () -> Unit) {
 private fun ColumnScope.CareEditCard(
     item: CareItem, record: CareRecord?, riddenM: Double, odometer: Odometer?, today: Long, onSave: (CareRecord?) -> Unit, onClose: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
     val before = record?.let { Care.kmSince(it, riddenM, odometer) }
     var km by remember(item) { mutableStateOf(record?.everyKm ?: item.kmChoices.firstOrNull()) }
     var months by remember(item) { mutableStateOf(record?.everyMonths ?: if (item == CareItem.SERVICE) 6 else 0) }
@@ -185,60 +179,38 @@ private fun ColumnScope.CareEditCard(
             CareItem.SERVICE -> "Due every"
             else -> "The last day it's good for"
         },
-    ) { Badge(icon(item), colors.primary, colors.onPrimary) }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    )
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         if (item.byKm) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (c in (item.kmChoices + listOfNotNull(record?.everyKm)).distinct().sorted()) {
-                    FilterChip(selected = km == c, onClick = { km = c }, label = { Text("${OdometerText.km(c)} km") }, modifier = Modifier.testTag("care_km_$c"))
-                }
-            }
+            val choices = (item.kmChoices + listOfNotNull(record?.everyKm)).distinct().sorted()
+            InkOptions(choices.map { Triple(OdometerText.km(it) + if (it == choices.last()) " km" else "", "care_km_$it", km == it) }) { km = choices[it] }
             if (item == CareItem.SERVICE) {
-                Text("Or after, whichever comes first", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (m in listOf(3, 6, 12, 0)) {
-                        FilterChip(selected = months == m, onClick = { months = m }, label = { Text(if (m == 0) "Only by km" else "$m months") }, modifier = Modifier.testTag("care_months_$m"))
-                    }
-                }
+                InkNote("Or after, whichever comes first", Modifier.padding(top = 8.dp))
+                val lasts = listOf(3, 6, 12, 0)
+                InkOptions(lasts.map { Triple(if (it == 0) "Only by km" else "$it" + if (it == 12) " months" else "", "care_months_$it", months == it) }) { months = lasts[it] }
             }
-            Text("Last done", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = ago, onValueChange = { v -> if (v.length <= 5 && v.all(Char::isDigit)) ago = v }, label = { Text("How far ago") }, placeholder = { Text("0") },
-                    suffix = { Text("km") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f).testTag("care_ago"),
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                InkField(
+                    ago, { v -> if (v.length <= 5 && v.all(Char::isDigit)) ago = v }, "Last done", "care_ago", Modifier.weight(1f), empty = "0", unit = "km ago",
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                if (item == CareItem.SERVICE) OutlinedButton(onClick = { picking = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.weight(1f).height(56.dp).testTag("care_day")) {
-                    Text(if (day == today) "Today" else CareText.date(day ?: today))
-                }
+                if (item == CareItem.SERVICE) InkBar(if (day == today) "Today" else CareText.date(day ?: today), "care_day", modifier = Modifier.weight(1f), height = 76.dp) { picking = true }
             }
-        } else {
-            OutlinedButton(onClick = { picking = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().height(60.dp).testTag("care_day")) {
-                Icon(painterResource(R.drawable.ic_calendar), null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(day?.let(CareText::date) ?: "Pick the date", style = MaterialTheme.typography.titleMedium)
+        } else InkBar(day?.let(CareText::date) ?: "Pick the date", "care_day") { picking = true }
+        if (record != null) InkWord("Stop reminding me", "care_forget", ink.word, modifier = Modifier.heightIn(min = 60.dp)) { onSave(null) }
+        else Spacer(Modifier.height(LocalInkSizes.current.gap))
+    }
+    InkBar("Save", "care_save", Bar.MAIN, enabled = item.byKm || day != null) {
+        val r = record ?: CareRecord()
+        val kmAgo = ago.toIntOrNull() ?: 0
+        onSave(
+            when {
+                !item.byKm -> r.copy(untilDay = day)
+                // Only how often was changed: keep since when, to the metre.
+                record != null && kmAgo == before && day == record.doneDay -> r.copy(everyKm = km, everyMonths = months)
+                else -> Care.doneEarlier(r.copy(everyKm = km, everyMonths = months), kmAgo, day ?: today, riddenM, odometer)
             }
-        }
-        Button(
-            onClick = {
-                val r = record ?: CareRecord()
-                val kmAgo = ago.toIntOrNull() ?: 0
-                onSave(
-                    when {
-                        !item.byKm -> r.copy(untilDay = day)
-                        // Only how often was changed: keep since when, to the metre.
-                        record != null && kmAgo == before && day == record.doneDay -> r.copy(everyKm = km, everyMonths = months)
-                        else -> Care.doneEarlier(r.copy(everyKm = km, everyMonths = months), kmAgo, day ?: today, riddenM, odometer)
-                    }
-                )
-            },
-            enabled = item.byKm || day != null, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("care_save"),
-        ) { Text("Save", style = MaterialTheme.typography.titleMedium) }
-        if (record != null) {
-            TextButton(onClick = { onSave(null) }, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("care_forget")) {
-                Text("Stop reminding me", color = colors.error)
-            }
-        }
+        )
     }
     if (picking) DayPicker(day, onPick = { day = it; picking = false }, onClose = { picking = false })
 }
@@ -259,23 +231,7 @@ private fun DayPicker(day: Long?, onPick: (Long) -> Unit, onClose: () -> Unit) {
 
 /** On the map, before a ride: the most pressing thing. Tapping it opens the page. */
 @Composable
-internal fun CareBanner(s: CareState, more: Int, onOpen: () -> Unit, onDone: () -> Unit, onLater: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val due = s.level == CareLevel.DUE
-    Surface(
-        onClick = onOpen, shape = MaterialTheme.shapes.large, color = if (due) colors.errorContainer else colors.surface,
-        contentColor = if (due) colors.onErrorContainer else colors.onSurface, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth().testTag("care_banner"),
-    ) {
-        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon(s.item)), null, tint = if (due) colors.onErrorContainer else levelColor(s.level), modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(CareText.headline(s), style = MaterialTheme.typography.titleSmall)
-                listOfNotNull(CareText.detail(s), if (more > 0) "and $more more" else null).joinToString(", ").ifEmpty { null }
-                    ?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-            if (s.item.byKm) TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("care_banner_done")) { Text("Done", color = if (due) colors.onErrorContainer else colors.primary) }
-            IconButton(onClick = onLater, modifier = Modifier.testTag("care_banner_later")) { Icon(painterResource(Ic.close), "Not now") }
-        }
-    }
-}
+internal fun CareBanner(s: CareState, more: Int, onOpen: () -> Unit, onDone: () -> Unit, onLater: () -> Unit) = InkNotice(
+    CareText.headline(s), listOfNotNull(CareText.detail(s), if (more > 0) "$more more" else null).joinToString(", ").ifEmpty { null }, "care_banner", onOpen,
+    action = if (s.item.byKm) Triple("Done", "care_banner_done", onDone) else null, close = "care_banner_later" to onLater,
+)

@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,12 +28,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.util.Date
 
@@ -122,77 +118,7 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
     )
 }
 
-/**
- * Where to, above the ride buttons: never more than two places. On the way that's the next one, with Go, and the
- * last. At a stop it's where you are, and the next one, with Go for when you set off.
- */
-@Composable
-internal fun PlacesSection(
-    route: Route,
-    myId: String,
-    line: (RoutePlace) -> PlaceLine,
-    onOpen: (RoutePlace) -> Unit,
-    onNavigate: (Place) -> Unit,
-    onRoute: () -> Unit,
-    onSetDestination: () -> Unit,
-) {
-    val at = route.at(myId)
-    val ahead = route.ahead(myId)
-    if (at == null && ahead.isEmpty()) {
-        SetDestination(onSetDestination)
-        return
-    }
-    val stopsLeft = ahead.any { it.kind == PlaceKind.STOP }
-    val go: @Composable (RoutePlace) -> Unit = { GoButton("go_${tag(it)}") { onNavigate(it.place) } }
-    val all: @Composable () -> Unit = { RouteButton(onRoute) }
-    if (at != null) {
-        PlaceRow(line(at), onOpen) { if (stopsLeft && ahead.size > 1) all() }
-        ahead.firstOrNull()?.let { PlaceRow(line(it), onOpen) { go(it) } }
-    } else {
-        PlaceRow(line(ahead.first()), onOpen) { go(ahead.first()) }
-        if (ahead.size > 1) PlaceRow(line(ahead.last()), onOpen) { if (stopsLeft) all() else go(ahead.last()) }
-    }
-}
-
 private fun tag(p: RoutePlace) = if (p.kind == PlaceKind.STOP) "stop${p.number}" else p.kind.key
-
-@Composable
-private fun SetDestination(onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)
-            .testTag("set_destination").padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(40.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(Ic.flag), null, tint = colors.onSecondaryContainer, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Set a destination", style = MaterialTheme.typography.titleMedium)
-            Text("Search, or long-press the map", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-        Icon(painterResource(Ic.search), null, tint = colors.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun GoButton(tag: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.testTag(tag)) {
-        Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Go")
-    }
-}
-
-@Composable
-private fun RouteButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("route")) {
-        Icon(painterResource(Ic.route), null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Route")
-    }
-}
 
 /** The place's marker, as on the map: the stop's number, or its icon. A tick once you're there. */
 @Composable
@@ -218,45 +144,6 @@ internal fun PlaceBadge(p: RoutePlace, here: Boolean, done: Boolean, size: Dp = 
             style = if (size > 40.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
         )
     }
-}
-
-@Composable
-private fun PlaceRow(l: PlaceLine, onOpen: (RoutePlace) -> Unit, button: @Composable () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onOpen(l.place) }.heightIn(min = 52.dp).padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlaceBadge(l.place, l.here, l.done)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(l.place.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PlaceStatus(l)
-        }
-        Spacer(Modifier.width(8.dp))
-        button()
-    }
-}
-
-/**
- * In the panel: how long from now, all the way. "1 h 20 min · 12:36 PM · 58 km", or with stops in between "· 3 stops",
- * so it doesn't read as the way straight there.
- */
-@Composable
-private fun PlaceStatus(l: PlaceLine) {
-    val a = l.arrival
-    StatusText(
-        bold = l.here || a is ArrivalRow.State.OnTheWay,
-        tag = if (a is ArrivalRow.State.OnTheWay) "eta_${tag(l.place)}" else null,
-        text = when {
-            l.here -> listOfNotNull("You're here", l.company).joinToString(" · ")
-            a is ArrivalRow.State.OnTheWay -> listOf(
-                EtaText.duration(a.seconds, a.rough), clock(a),
-                if (l.stopsBefore > 0) StopText.stops(l.stopsBefore) else EtaText.distance(a.meters),
-            ).joinToString(" · ")
-            a == ArrivalRow.State.There -> "${l.about.substringBefore(" · ")} · you're there"
-            else -> l.about
-        },
-    )
 }
 
 /** On the route page, each stretch by itself: "32 min · 23 km from stop 1". The time you get there is next to it. */
@@ -305,16 +192,11 @@ internal fun clock(s: ArrivalRow.State.OnTheWay): String = clock(EtaText.arrival
 
 /** Where the times come from, and what they leave out. */
 @Composable
-internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The times go by way of other places. */ byWay: Boolean = false) {
-    val way = if (byWay) "Times go by way of the stops before it. " else ""
-    Text(
-        way + if (rough) "“About” is a rough time, without traffic. Time at stops isn't counted. Data © OpenStreetMap contributors."
-        else "Times from Google Maps, with traffic. Time at stops isn't counted.",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    )
-}
+internal fun TimesNote(rough: Boolean, modifier: Modifier = Modifier, /** The times go by way of other places. */ byWay: Boolean = false) = InkNote(
+    (if (rough) "About, without traffic or time at stops" else "With traffic, without time at stops") + (if (byWay) ", by way of the stops before it" else "") +
+        if (rough) ". © OpenStreetMap contributors" else "",
+    modifier,
+)
 
 /** Big enough for a glove. [onClick] null: it can't go that way. */
 @Composable
@@ -412,7 +294,7 @@ internal fun RoutePage(
                 }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (route.places.none { it.kind == PlaceKind.DEST }) SetDestination(onSetDestination)
+                        if (route.places.none { it.kind == PlaceKind.DEST }) InkWord("Set a destination", "set_destination", colors.onSurface, InkText.small, onClick = onSetDestination)
                         val times = lines.mapNotNull { it.arrival as? ArrivalRow.State.OnTheWay }
                         if (times.isNotEmpty()) TimesNote(times.any { it.rough })
                     }

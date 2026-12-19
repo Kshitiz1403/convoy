@@ -3,12 +3,9 @@ package app.convoy
 import android.app.Application
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -58,7 +55,6 @@ class HelpCardTest {
         compose.onNodeWithText("Allergic to penicillin").assertExists()
         compose.onNodeWithText("Call Mum").assertExists()
         for (tag in listOf("help_112", "help_call", "help_home", "help_navigate")) {
-            compose.onNodeWithTag(tag).performScrollTo()
             tap(tag)
         }
         // His phone was there after he sent it, so that's where he is.

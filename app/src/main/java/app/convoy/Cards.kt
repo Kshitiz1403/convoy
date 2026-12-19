@@ -1,7 +1,6 @@
 package app.convoy
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -9,20 +8,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,18 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,27 +45,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /*
- * Cards about something on the map: a place just picked, one of the group's places, a friend. They sit at the
- * bottom of the screen, in reach of a thumb, with the map still visible above them. Their buttons are at the
- * bottom too, so nothing under your finger moves when a name or an arrival time comes in.
+ * Cards about something: a place just picked, one of the group's places, a friend. Not a sheet: the map fades out, and then
+ * there's one big thing, what there is to know, and what to do about it. The buttons are at the bottom, in reach of a thumb,
+ * so nothing under your finger moves when a name or an arrival time comes in.
  */
 
 /** Shows [card] (null: nothing) over the rest of the screen. Back, a tap beside it or a swipe down dismisses it. */
@@ -90,6 +78,8 @@ internal fun <T : Any> BottomCard(
     onDismiss: (T) -> Unit,
     /** How much of the screen's bottom it covers, in pixels; 0 once it's gone. */
     onHeight: (Int) -> Unit,
+    /** Takes the whole screen: there's nothing on the map to see with it. */
+    whole: (T) -> Boolean = { false },
     content: @Composable ColumnScope.(T) -> Unit,
 ) {
     // What was there last, while it slides away.
@@ -104,8 +94,9 @@ internal fun <T : Any> BottomCard(
         val shown = card ?: kept[0] as? T ?: return@AnimatedVisibility
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
+        val land = ink().land
         BackHandler(enabled = card != null) { onDismiss(shown) }
-        Box(
+        BoxWithConstraints(
             // Answered already: a second tap while it slides away does nothing.
             if (card != null) Modifier.fillMaxSize()
             else Modifier.fillMaxSize().pointerInput(Unit) {
@@ -113,18 +104,28 @@ internal fun <T : Any> BottomCard(
             },
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sizes = remember(maxWidth, maxHeight) { InkSizes.of(maxWidth, maxHeight) }
+            val fade = if (whole(shown)) 0.dp else if (sizes.small) 54.dp else 86.dp
             Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                Modifier.fillMaxSize()
                     .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { onDismiss(shown) }
                     .testTag("card_beside")
             )
-            Surface(
+            Column(
                 Modifier
-                    .animateEnterExit(enter = slideInVertically(tween(SLIDE_MS)) { it }, exit = slideOutVertically(tween(FADE_MS)) { it })
-                    .statusBarsPadding().padding(top = 24.dp) // never all of the map
+                    .animateEnterExit(enter = slideInVertically(tween(SLIDE_MS)) { it / 4 }, exit = slideOutVertically(tween(FADE_MS)) { it / 4 })
+                    .then(if (fade > 0.dp) Modifier.statusBarsPadding() else Modifier)
                     .offset { IntOffset(0, dragged.value.roundToInt()) }
                     .widthIn(max = 560.dp).fillMaxWidth()
+                    .then(if (fade > 0.dp) Modifier else Modifier.fillMaxHeight())
                     .onSizeChanged { if (card != null) onHeight(it.height) }
+                    .drawBehind {
+                        val h = fade.toPx()
+                        if (h > 0) drawRect(Brush.verticalGradient(listOf(land.copy(alpha = 0f), land), startY = 0f, endY = h), size = Size(size.width, h))
+                        drawRect(land, topLeft = Offset(0f, h), size = Size(size.width, size.height - h + 200.dp.toPx())) // also below it, while it's pulled up
+                    }
+                    // What it says takes no taps from the buttons, but the map underneath doesn't get them either.
+                    .pointerInput(Unit) {}
                     .draggable(
                         rememberDraggableState { d -> scope.launch { dragged.snapTo((dragged.value + d).coerceAtLeast(0f)) } },
                         Orientation.Vertical,
@@ -135,18 +136,12 @@ internal fun <T : Any> BottomCard(
                         },
                     )
                     .semantics { paneTitle = name(shown) }
-                    .testTag("card"),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 12.dp,
+                    .testTag("card")
+                    .then(if (fade > 0.dp) Modifier else Modifier.statusBarsPadding())
+                    .padding(top = fade + if (sizes.small) 10.dp else 14.dp)
+                    .navigationBarsPadding().imePadding().padding(start = sizes.side, end = sizes.side, bottom = sizes.below),
             ) {
-                Column(Modifier.navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                    Box(
-                        Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).size(width = 36.dp, height = 4.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    )
-                    content(shown)
-                }
+                CompositionLocalProvider(LocalInkSizes provides sizes) { content(shown) }
             }
         }
     }
@@ -155,48 +150,14 @@ internal fun <T : Any> BottomCard(
 private const val FADE_MS = 160
 private const val SLIDE_MS = 220
 
+/** The top of a card about no place or person: what it's for, in a few large words. */
 @Composable
-internal fun CardHeader(
-    title: String,
-    titleTag: String,
-    about: String?,
-    onClose: () -> Unit,
-    more: String? = null,
-    aboutColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    badge: @Composable () -> Unit,
-) {
-    Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        badge()
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title, style = MaterialTheme.typography.titleLarge, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag(titleTag),
-            )
-            if (!about.isNullOrBlank()) Text(about, style = MaterialTheme.typography.bodyMedium, color = aboutColor)
-            if (!more.isNullOrBlank()) Text(more, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag("card_close")) {
-            Icon(painterResource(Ic.close), "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+internal fun CardHeader(title: String, titleTag: String, about: String?, onClose: () -> Unit, /** Longer than a few words. */ long: Boolean = false) {
+    val sizes = LocalInkSizes.current
+    InkTop(onClose, { InkHeading(title, titleTag, size = if (long) sizes.headline * 0.7f else sizes.headline) }) {
+        if (!about.isNullOrBlank()) InkNote(about, Modifier.padding(top = 12.dp))
     }
-}
-
-@Composable
-internal fun Badge(@DrawableRes icon: Int, color: Color, onColor: Color) {
-    Box(Modifier.size(48.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, tint = onColor, modifier = Modifier.size(26.dp))
-    }
-}
-
-@Composable
-private fun NavigateButton(tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, shape = MaterialTheme.shapes.medium, modifier = modifier.height(56.dp).testTag(tag)) {
-        Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(10.dp))
-        Text("Navigate", style = MaterialTheme.typography.titleMedium)
-    }
+    Spacer(Modifier.height(sizes.gap + 4.dp))
 }
 
 // --- a place just picked ---
@@ -222,74 +183,33 @@ internal fun ColumnScope.PickedPlaceCard(
             lookingUp = false
         }
     }
-    val signals = LocalSignals.current
-    val colors = MaterialTheme.colorScheme
-    CardHeader(
-        title = if (lookingUp) "Finding the place name…" else label,
-        titleTag = "pin_title",
-        titleColor = if (lookingUp) colors.onSurfaceVariant else colors.onSurface,
-        about = Geo.describe(me, place.lat, place.lng),
-        onClose = onClose,
-    ) { Badge(Ic.place, colors.primary, colors.onPrimary) }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val ink = ink()
+    val sizes = LocalInkSizes.current
+    val name = if (lookingUp) "Finding the place name…" else label
+    val title: @Composable () -> Unit = { InkName(name, "pin_title", color = if (lookingUp) ink.muted else ink.ink) }
+    if (me == null) InkTop(onClose, title)
+    else {
+        val (far, unit) = Headline.far(Geo.distanceM(me.lat, me.lng, place.lat, place.lng))
+        InkTop(onClose, { InkNumber(far, unit) }) {
+            Spacer(Modifier.height(sizes.underNumber))
+            title()
+        }
+    }
+    Spacer(Modifier.height(sizes.gap))
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         fun set(kind: PlaceKind) = onSet(kind, place.copy(label = label))
-        Choice(
-            Ic.flag, colors.inverseSurface, colors.inverseOnSurface,
-            title = if (dest == null) "Set as destination" else "Make it the destination",
-            about = if (dest == null) "Where you're all heading" else "Instead of ${dest.label}",
-            likely = dest == null, tag = "pin_dest",
-        ) { set(PlaceKind.DEST) }
-        Choice(
-            Ic.route, colors.inverseSurface, colors.inverseOnSurface,
-            title = "Add as a stop",
-            about = when {
+        InkChoice("Destination", if (dest == null) "Where you're all heading" else "Instead of ${dest.label}", "pin_dest") { set(PlaceKind.DEST) }
+        InkChoice(
+            "Stop",
+            when {
                 stopsFull -> "${Route.MOST_STOPS} stops is the most"
                 dest == null -> "Somewhere on the way"
                 else -> "On the way to ${dest.label}"
             },
-            likely = dest != null, enabled = !stopsFull, tag = "pin_stop",
+            "pin_stop", enabled = !stopsFull,
         ) { set(PlaceKind.STOP) }
-        Choice(
-            Ic.regroup, signals.regroup, signals.onRegroup,
-            title = "Regroup here", about = "Everyone meets up here now", likely = false, tag = "pin_regroup",
-        ) { set(PlaceKind.REGROUP) }
-        Text(
-            "Your friends get an alert and a Go button.",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
-    }
-}
-
-/** One big row to tap. [likely]: it stands out; the order never changes. */
-@Composable
-internal fun Choice(
-    @DrawableRes icon: Int, color: Color, onColor: Color, title: String, about: String, likely: Boolean, tag: String,
-    enabled: Boolean = true, onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val strong = likely && enabled
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
-        color = if (strong) colors.primaryContainer else colors.surfaceContainer,
-        contentColor = if (strong) colors.onPrimaryContainer else colors.onSurface,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).alpha(if (enabled) 1f else 0.5f).testTag(tag),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(painterResource(icon), null, tint = onColor, modifier = Modifier.size(24.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    about, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (strong) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
-                )
-            }
-        }
+        InkChoice("Regroup", "Everyone meets here", "pin_regroup") { set(PlaceKind.REGROUP) }
+        InkNote("Friends get an alert and a Go button.", Modifier.padding(top = 7.dp, bottom = 8.dp))
     }
 }
 
@@ -305,7 +225,6 @@ internal fun ColumnScope.GroupPlaceCard(
     rows: List<ArrivalRow>,
     /** There are stops to come before it. */
     byWay: Boolean,
-    rowColor: (String) -> Color,
     /** Called with true while this is open. */
     watch: (Boolean) -> Unit,
     onNavigate: () -> Unit,
@@ -320,173 +239,163 @@ internal fun ColumnScope.GroupPlaceCard(
         watch(true)
         onDispose { watch(false) }
     }
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
+    val sizes = LocalInkSizes.current
     val here = p.isHere(myId)
     val behind = !here && !p.aheadOf(myId)
-    CardHeader(
-        title = p.label,
-        titleTag = "place_card",
-        about = listOfNotNull(
-            if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
-            // With arrival times, each line has the distance by road.
-            if (rows.isEmpty()) Geo.describe(me, p.place.lat, p.place.lng) else null,
-            p.place.byName?.let { if (p.kind == PlaceKind.STOP) "added by $it" else "set by $it" },
-        ).joinToString(" · "),
-        onClose = onClose,
-    ) { PlaceBadge(p, here, behind, 48.dp) }
-
+    val mine = rows.firstOrNull { it.uid == myId }?.state
+    val there = rows.count { it.state == ArrivalRow.State.There }
+    val big = when {
+        here && rows.size > 1 && there > 0 -> "$there" to "of ${rows.size}"
+        here -> "Here" to null
+        mine is ArrivalRow.State.OnTheWay -> Headline.time(mine.seconds, mine.rough)
+        else -> me?.let { Headline.far(p.distanceTo(it.lat, it.lng)) }
+    }
+    val label: @Composable () -> Unit = { InkName(p.label, "place_card") }
+    InkTop(onClose, { if (big != null) InkNumber(big.first, big.second) else label() }) {
+        if (big != null) {
+            Spacer(Modifier.height(sizes.underNumber))
+            label()
+        }
+        InkNote(
+            listOfNotNull(
+                if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
+                p.place.byName?.let { if (p.kind == PlaceKind.STOP) "added by $it" else "set by $it" },
+            ).joinToString(", "),
+            Modifier.padding(top = 5.dp),
+        )
+    }
     if (rows.isNotEmpty()) {
-        ArrivalList(rows, rowColor, byWay, Modifier.weight(1f, fill = false))
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(sizes.gap))
+        ArrivalList(rows, byWay, Modifier.weight(1f, fill = false))
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile(Ic.map, "Show on map", "place_show", onClick = onShow)
-        when {
-            p.kind == PlaceKind.DEST -> Tile(Ic.add, "Add a stop", "place_add_stop", onClick = onAddStop)
-            p.aheadOf(myId) -> Tile(Ic.skip, "Skip for me", "place_skip") { onSkip(true) }
-            // Riding past too close can look like having been there.
-            behind && !p.over -> Tile(Ic.undo, "Put it back", "place_unskip") { onSkip(false) }
-        }
-        // It's gone for everyone, and right next to the others: ask first.
-        var sure by remember(p.id) { mutableStateOf(false) }
-        LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
-        Tile(
-            Ic.delete, if (sure) "Tap again" else "Remove for all", "place_remove",
-            color = if (sure) colors.error else colors.surfaceContainerHigh, onColor = if (sure) colors.onError else colors.error,
-        ) { if (sure) onRemove() else sure = true }
-    }
-    if (!here) {
-        Spacer(Modifier.height(8.dp))
-        NavigateButton("place_navigate", Modifier.fillMaxWidth(), onClick = onNavigate)
-    }
-}
-
-/** An equal share of a row of buttons, like the reasons under HALT. */
-@Composable
-private fun RowScope.Tile(
-    @DrawableRes icon: Int, label: String, tag: String,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, onColor: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit,
-) {
-    Button(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(4.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
-        modifier = Modifier.weight(1f).height(68.dp).testTag(tag),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(painterResource(icon), null, modifier = Modifier.size(24.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // It's gone for everyone, and right next to the others: ask first. The answer is at the other end, so a double tap keeps it.
+    var sure by remember(p.id) { mutableStateOf(false) }
+    LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
+    InkWords(Modifier.heightIn(min = 64.dp)) {
+        val end = Modifier.heightIn(min = 64.dp)
+        if (sure) {
+            InkWord("Yes, remove for all", "place_remove_yes", ink.word, modifier = end, onClick = onRemove)
+            InkWord("Keep it", "place_keep", modifier = end) { sure = false }
+        } else {
+            InkWord(if (sizes.small) "Map" else "Show on map", "place_show", modifier = end, onClick = onShow)
+            when {
+                p.kind == PlaceKind.DEST -> InkWord("Add a stop", "place_add_stop", modifier = end, onClick = onAddStop)
+                p.aheadOf(myId) -> InkWord(if (sizes.small) "Skip" else "Skip for me", "place_skip", modifier = end) { onSkip(true) }
+                // Riding past too close can look like having been there.
+                behind && !p.over -> InkWord("Put it back", "place_unskip", modifier = end) { onSkip(false) }
+            }
+            InkWord(if (sizes.small) "Remove" else "Remove for all", "place_remove", modifier = end) { sure = true }
         }
     }
+    if (!here) InkBar("Navigate", "place_navigate", Bar.MAIN, onClick = onNavigate)
 }
 
 /** Who gets there when, first to arrive first. */
 @Composable
-private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, /** Someone still has stops before it. */ byWay: Boolean, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp).testTag("arrivals"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            for (r in rows) {
-                val unsure = r.state is ArrivalRow.State.Unknown || r.state is ArrivalRow.State.Gone
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("arrival_${r.name}")) {
-                    Avatar(r.name, color(r.uid), 36.dp, faded = unsure)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            when (val s = r.state) {
-                                is ArrivalRow.State.OnTheWay -> "${EtaText.duration(s.seconds, s.rough)} · ${EtaText.distance(s.meters)}"
-                                ArrivalRow.State.There -> "There now"
-                                ArrivalRow.State.Working -> "Working it out…"
-                                is ArrivalRow.State.Gone -> s.at?.let { "Left ${clock(it)}" } ?: "Skipped it"
-                                is ArrivalRow.State.Unknown -> s.why
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    when (val s = r.state) {
-                        is ArrivalRow.State.OnTheWay -> Text(clock(s), style = MaterialTheme.typography.titleMedium)
-                        ArrivalRow.State.There -> Icon(painterResource(Ic.check), null, tint = LocalSignals.current.go, modifier = Modifier.size(24.dp))
-                        else -> Unit
-                    }
-                }
-            }
-            val times = rows.mapNotNull { it.state as? ArrivalRow.State.OnTheWay }
-            if (times.isNotEmpty()) TimesNote(times.any { it.rough }, byWay = byWay)
+private fun ArrivalList(rows: List<ArrivalRow>, /** Someone still has stops before it. */ byWay: Boolean, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()).testTag("arrivals")) {
+        for (r in rows) {
+            val s = r.state
+            InkLine(
+                r.name,
+                when (s) {
+                    is ArrivalRow.State.OnTheWay -> "${EtaText.duration(s.seconds, s.rough)}, ${EtaText.distance(s.meters)}"
+                    is ArrivalRow.State.Gone -> s.at?.let { "Left ${clock(it)}" } ?: "Skipped it"
+                    is ArrivalRow.State.Unknown -> s.why
+                    ArrivalRow.State.There, ArrivalRow.State.Working -> null
+                },
+                value = when (s) {
+                    is ArrivalRow.State.OnTheWay -> clock(s)
+                    ArrivalRow.State.There -> "There"
+                    else -> null
+                },
+                note = if (s == ArrivalRow.State.Working) "Working it out" else null,
+                tag = "arrival_${r.name}",
+            )
         }
+        val times = rows.mapNotNull { it.state as? ArrivalRow.State.OnTheWay }
+        if (times.isNotEmpty()) TimesNote(times.any { it.rough }, Modifier.padding(top = 7.dp), byWay = byWay)
     }
 }
 
 // --- a friend ---
 
+/** What a friend's card says: one big thing, how long they've stopped or how far they are, and the rest in a line. */
+internal class FriendLook(
+    /** Null if there's nothing to measure: no location. */
+    val big: Pair<String, String?>?,
+    /** The line starts with this, in red. */
+    val alarming: String?,
+    val line: String,
+)
+
+internal fun friendLook(r: Rider, me: Fix?, now: Long, route: Route, myVersion: String): FriendLook {
+    val lat = r.lat
+    val lng = r.lng
+    val age = now - r.ts
+    val fresh = r.riding && r.ts > 0 && age <= Thresholds.STALE_MS
+    val stillFor = if (fresh) r.stillSince?.let { now - it } ?: 0L else 0L
+    val away = Geo.describe(me, lat, lng)
+    val far = if (me != null && lat != null && lng != null) Headline.far(Geo.distanceM(me.lat, me.lng, lat, lng)) else null
+    var big: Pair<String, String?>? = far
+    var alarming: String? = null
+    val first = when {
+        lat == null || lng == null -> "${if (r.riding) "Riding" else "Not riding"}, location isn't known yet"
+        stillFor > 60_000 -> {
+            big = Headline.time(stillFor / 60_000 * 60, rough = false)
+            // Stopped where the group stops is nothing to worry about.
+            val at = StopText.whereabouts(r, route)
+            if (at == null && stillFor >= Thresholds.STOPPED_ALERT_MS) alarming = "Stopped"
+            listOfNotNull(at ?: "Stopped", away).joinToString(", ")
+        }
+        !r.riding -> "Not riding" + if (r.ts > 0) ", seen ${Geo.ago(age)} ago" else ""
+        !fresh -> "No signal, seen ${Geo.ago(age)} ago"
+        else -> when (me?.let { Geo.relation(it, lat, lng) }) {
+            "ahead" -> "Ahead of you"
+            "behind" -> "Behind you"
+            else -> "Riding"
+        }
+    }
+    val rest = listOfNotNull(
+        r.battery?.takeIf { fresh }?.let { "Battery $it%" },
+        r.fuelKm?.takeIf { fresh }?.let { "Fuel for about $it km" },
+        if (r.version == myVersion) null else r.version?.let { "Convoy $it" } ?: "An older Convoy",
+    )
+    return FriendLook(big, alarming, (listOf(if (alarming == null) first else first.removePrefix(alarming)) + rest).joinToString(". "))
+}
+
 /** A friend: how far and how they're doing, Call, and Navigate to where they are now. */
 @Composable
 internal fun ColumnScope.FriendCard(
-    r: Rider, color: Color, me: Fix?, now: Long, route: Route, myVersion: String, number: FriendNumber?,
+    r: Rider, me: Fix?, now: Long, route: Route, myVersion: String, number: FriendNumber?,
     onCall: () -> Unit, /** Choose their number from the contacts. */ onPickNumber: () -> Unit, onNavigate: () -> Unit,
     /** 112, medical details and the rest, also without an SOS: their phone may not have been able to send one. */
     onHelp: () -> Unit, onClose: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val status = friendStatus(r, me, now, route)
-    val located = r.lat != null && r.lng != null
-    val age = now - r.ts
-    val fresh = r.riding && r.ts > 0 && age <= Thresholds.STALE_MS
-    val details = listOfNotNull(
-        // The status only gives the distance while they're riding with a signal.
-        Geo.describe(me, r.lat, r.lng)?.takeUnless { fresh },
-        if (located && r.ts > 0 && !r.riding) "location from ${Geo.ago(age)} ago" else null, // riding: the status says it
-        r.battery?.takeIf { fresh }?.let { "battery $it%" },
-        r.fuelKm?.takeIf { fresh }?.let { "fuel for about $it km" },
-        if (r.version == myVersion) null else r.version?.let { "Convoy $it" } ?: "an older Convoy",
-    ).joinToString(" · ").replaceFirstChar { it.uppercase() }
-    CardHeader(
-        title = r.name, titleTag = "rider_card", about = status.text, more = details, onClose = onClose,
-        aboutColor = if (status.alarming) colors.error else colors.onSurfaceVariant,
-    ) { Avatar(r.name, color, 48.dp, faded = status.faded) }
-    val note = when {
-        !located -> "${r.name}'s location isn't known yet."
-        // Google Maps gets a fixed point; it can't follow someone who's moving.
-        fresh && r.speed >= MOVING_M_S -> "Navigate takes you to where ${r.name} is now. It won't follow them as they ride."
-        else -> null
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = if (number != null) onCall else onPickNumber,
-            shape = MaterialTheme.shapes.medium,
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            colors = if (number != null) ButtonDefaults.buttonColors(LocalSignals.current.go, LocalSignals.current.onGo) else ButtonDefaults.filledTonalButtonColors(),
-            modifier = Modifier.weight(1f).height(56.dp).testTag("rider_call"),
-        ) {
-            Icon(painterResource(if (number != null) Ic.call else Ic.add), null, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(if (number != null) "Call" else "Add number", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    val ink = ink()
+    val sizes = LocalInkSizes.current
+    val look = friendLook(r, me, now, route, myVersion)
+    InkTop(onClose, { if (look.big != null) InkNumber(look.big.first, look.big.second) else InkHeading(r.name, "rider_card", lines = 1) }) {
+        if (look.big != null) {
+            Spacer(Modifier.height(sizes.underNumber))
+            InkName(r.name, "rider_card", lines = 1)
         }
-        NavigateButton("rider_navigate", Modifier.weight(1f), enabled = located, onClick = onNavigate)
+        InkNote(look.alarming?.let { startingWith(it, ink.word, look.line) } ?: AnnotatedString(look.line), Modifier.padding(top = 5.dp).testTag("rider_about"))
     }
+    Spacer(Modifier.height(4.dp))
     // Picked by hand, so it can be the wrong one.
-    number?.pickedAs?.let {
-        TextButton(onClick = onPickNumber, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("rider_number")) {
-            Text("Calls $it from your contacts. Change", textAlign = TextAlign.Center)
-        }
-    }
-    TextButton(
-        onClick = onHelp, colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("rider_help"),
-    ) { Text("Emergency: 112 and medical details") }
-    note?.let {
-        Text(
-            it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        )
-    }
+    number?.pickedAs?.let { InkWord("Calls $it from your contacts. Change", "rider_number", onClick = onPickNumber) }
+    InkWord("112 and medical details", "rider_help", ink.word, modifier = Modifier.heightIn(min = 60.dp), onClick = onHelp)
+    InkPair(
+        { InkBar(if (number != null) "Call" else "Add number", "rider_call", modifier = it, onClick = if (number != null) onCall else onPickNumber) },
+        { InkBar("Navigate", "rider_navigate", Bar.MAIN, it, enabled = r.lat != null && r.lng != null, onClick = onNavigate) },
+    )
 }
+
+/** Google Maps gets a fixed point: it can't follow someone who's moving. Worth saying when they are. */
+internal fun wontFollow(r: Rider, now: Long): String? =
+    if (r.riding && r.ts > 0 && now - r.ts <= Thresholds.STALE_MS && r.speed >= MOVING_M_S) "Maps takes you to where ${r.name} is now. It won't follow them as they ride." else null
 
 /** Faster than walking pace: about 7 km/h. */
 private const val MOVING_M_S = 2.0

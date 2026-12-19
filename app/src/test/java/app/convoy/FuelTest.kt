@@ -12,6 +12,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -96,14 +100,11 @@ class FuelTest {
     }
 
     @Test fun `enough to get there, or not`() {
-        assertEquals("Enough for Lonavala, 58 km away, with about 40 km to spare.", FuelText.reach(98.0, 58_400.0, "Lonavala")?.text)
+        assertEquals("Enough for Lonavala, 40 km to spare", FuelText.reach(98.0, 58_400.0, "Lonavala")?.text)
         assertFalse(FuelText.reach(70.0, 58_400.0, "Lonavala")!!.enough) // too close to call
         assertTrue(FuelText.reach(40.0, 58_400.0, "Lonavala")!!.text.startsWith("Not enough for Lonavala"))
         assertNull(FuelText.reach(null, 58_400.0, "Lonavala"))
         assertNull(FuelText.reach(98.0, null, "Lonavala"))
-        assertEquals("the longest one fills the width", 455.0, FuelText.scale(33.0, listOf(85, 120), 58.4, 455.0)!!, 0.0)
-        assertEquals(98.0, FuelText.scale(98.0, emptyList(), 58.4, null)!!, 0.0)
-        assertNull("nothing to compare with", FuelText.scale(98.0, emptyList(), null, null))
     }
 
     // --- my own warnings ---
@@ -223,7 +224,7 @@ class FuelTest {
 
     @Test fun `next time a full tank is one tap`() {
         show(Fake.riding.copy(kmPerLitre = 35.0, tankLitres = 13.0, fuelLeftKm = 33.0))
-        compose.onNodeWithText("13 litres, about 455 km").assertExists()
+        compose.onNodeWithText("13 litres, 455 km").assertExists()
         compose.onNodeWithTag("fuel_litres").assertDoesNotExist()
         tap("fuel_full")
         assertEquals(listOf("455.0 35.0 13.0"), did)
@@ -279,7 +280,7 @@ class FuelTest {
         tap("fuel_added")
         type("fuel_litres", "5")
         tap("fuel_back")
-        compose.onNodeWithTag("fuel_card").assertTextEquals("Fuel for about 35 km")
+        compose.onNode(hasTestTag("big") and hasAnyAncestor(hasTestTag("card")), useUnmergedTree = true).assertTextEquals("35")
         assertEquals(emptyList<String>(), did)
     }
 
@@ -319,10 +320,9 @@ class FuelTest {
 
     @Test fun `is it enough to get there, and how are the others doing`() {
         show(Fake.onTheWay.copy(fuelLeftKm = 33.0, riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 40))))
-        compose.onNodeWithTag("fuel_card").assertTextEquals("Fuel for about 35 km")
-        compose.onNodeWithTag("fuel_reach").assertTextContains("Not enough for Lonavala, 58 km away", substring = true)
-        compose.onNodeWithTag("fuel_mine").assertTextContains("35 km")
-        compose.onNodeWithTag("fuel_of_ravi").assertTextContains("Ravi").assertTextContains("40 km")
+        compose.onNode(hasTestTag("big") and hasAnyAncestor(hasTestTag("card")), useUnmergedTree = true).assertTextEquals("35")
+        compose.onNodeWithTag("fuel_reach").assertTextEquals("Not enough for Lonavala, 58 km away")
+        compose.onNode(hasTestTag("fuel_of_ravi") and hasAnyDescendant(hasText("Ravi")) and hasAnyDescendant(hasText("40 km"))).assertExists()
         compose.onNodeWithTag("fuel_of_meera").assertDoesNotExist() // doesn't say
         tap("fuel_pump")
         assertEquals(listOf("pump"), did)
@@ -334,9 +334,9 @@ class FuelTest {
         assertEquals(listOf("handled"), did)
     }
 
-    @Test fun `on the panel, before a ride too`() {
+    @Test fun `before a ride too, if it's on`() {
         show(Fake.notRiding.copy(fuelLeftKm = 182.0), dialog = null)
-        compose.onNodeWithText("180 km").assertExists()
+        compose.onNodeWithText("Fuel for 180 km").assertExists()
         compose.runOnUiThread { settings = settings.copy(fuel = false); Snapshot.sendApplyNotifications() }
         settle()
         compose.onNodeWithTag("fuel").assertDoesNotExist()
@@ -344,7 +344,7 @@ class FuelTest {
 
     @Test fun `a friend's card says how far theirs goes`() {
         show(Fake.riding.copy(riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 40))), RideDialog.Rider("ravi"))
-        compose.onNodeWithText("fuel for about 40 km", substring = true).assertExists()
+        compose.onNodeWithText("Fuel for about 40 km", substring = true).assertExists()
     }
 
     @Config(qualifiers = "w411dp-h2400dp-xxhdpi") // tall: no scrolling

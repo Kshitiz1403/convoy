@@ -338,7 +338,7 @@ object Ride {
         if (!exists) throw IllegalArgumentException("There's no group with code $code.")
         if (!thatsMe) {
             val riders = withNetTimeout { db.getReference("groups/$code/riders").get().await() }.children.mapNotNull(::parseRider)
-            Names.taken(prefs.name, riders, me)?.let { throw SameName(it, riderColor(it.uid, riders.map { r -> r.uid }.sorted())) }
+            Names.taken(prefs.name, riders, me)?.let { throw SameName(it) }
         }
         enter(code, me)
     }

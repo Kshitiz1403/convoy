@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,8 +67,8 @@ class RiderCardTest {
         tapOnMap("ravi")
         assertEquals(listOf(ravi.lat!! to ravi.lng!!), focused)
         compose.onNodeWithTag("rider_card").assertExists()
-        compose.onNodeWithText("won't follow them", substring = true).assertExists() // Ravi is riding at 48 km/h
         tap("rider_navigate")
+        assertTrue("It won't follow them" in org.robolectric.shadows.ShadowToast.getTextOfLatestToast()) // Ravi is riding at 48 km/h
         assertEquals(listOf(ravi.lat!! to ravi.lng!!), navigatedTo)
         compose.onNodeWithTag("rider_card").assertDoesNotExist()
     }
@@ -99,7 +100,7 @@ class RiderCardTest {
 
     @Test fun `a friend with no location yet can't be navigated to`() {
         show(Fake.notRiding.copy(riders = Fake.riders + ("ravi" to ravi.copy(lat = null, lng = null, ts = 0))))
-        tap("rider_Ravi")
+        tapOnMap("ravi")
         compose.onNodeWithText("location isn't known yet", substring = true).assertExists()
         compose.onNodeWithTag("rider_navigate").assertIsNotEnabled()
     }
@@ -108,7 +109,7 @@ class RiderCardTest {
         val away = ravi.copy(riding = false, ts = Fake.NOW - 3 * 3_600_000L)
         show(Fake.riding.copy(riders = Fake.riders + ("ravi" to away)))
         tapOnMap("ravi")
-        compose.onNodeWithText("location from 3 h 0 min ago", substring = true).assertExists()
+        compose.onNodeWithText("Not riding, seen 3 h 0 min ago", substring = true).assertExists()
         tap("rider_navigate")
         assertEquals(listOf(ravi.lat!! to ravi.lng!!), navigatedTo)
     }

@@ -31,7 +31,6 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -224,9 +223,14 @@ private fun addLayers(s: Style, ink: Ink) {
     s.addLayer(
         CircleLayer("places-dot", SRC_PLACES).withProperties(
             PropertyFactory.circleRadius(Expression.get("radius")),
-            PropertyFactory.circleColor(Expression.switchCase(Expression.toBool(Expression.get("dot")), Expression.literal(hex(ink.halt)), Expression.literal(land))),
+            PropertyFactory.circleColor(
+                Expression.switchCase(
+                    Expression.toBool(Expression.get("dot")), Expression.literal(hex(ink.halt)),
+                    Expression.toBool(Expression.get("solid")), Expression.literal(black), Expression.literal(land),
+                )
+            ),
             PropertyFactory.circleStrokeColor(Expression.switchCase(Expression.toBool(Expression.get("dot")), Expression.literal(land), Expression.literal(black))),
-            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleStrokeWidth(4f),
         )
     )
     s.addLayer(
@@ -262,11 +266,12 @@ private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.f
         Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
             addStringProperty("id", p.id)
             addStringProperty("label", if (p.hasLabel) (listOf(p.label) + p.notes).joinToString("\n") else "")
-            addStringProperty("initial", if (p.isMe || p.dot) "" else if (p.isPlace) p.number?.toString().orEmpty() else p.label.take(1).uppercase())
+            addStringProperty("initial", if (p.isMe || p.dot || p.place) "" else p.label.take(1).uppercase())
             addBooleanProperty("faded", p.faded)
             addBooleanProperty("dot", p.dot)
+            addBooleanProperty("solid", p.place && p.chosen)
             addBooleanProperty("left", p.labelLeft)
-            addNumberProperty("radius", if (p.calling) 24.0 else if (p.dot) 6.0 else if (p.isMe) 11.0 else 15.0)
+            addNumberProperty("radius", if (p.place) (if (p.chosen) 9.0 else 5.0) else if (p.calling || p.chosen) 24.0 else if (p.dot) 6.0 else if (p.isMe) 11.0 else 16.0)
         }
     }
 )

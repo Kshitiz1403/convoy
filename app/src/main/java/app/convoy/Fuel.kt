@@ -55,9 +55,9 @@ object FuelText {
         val km = meters / 1000
         val spare = leftKm - km
         return when {
-            spare < 0 -> Reach("Not enough for $label, ${EtaText.distance(meters)} away. You'll need fuel on the way.", enough = false, km)
-            spare < FuelLevel.VERY_LOW.km -> Reach("Only just enough for $label, ${EtaText.distance(meters)} away.", enough = false, km)
-            else -> Reach("Enough for $label, ${EtaText.distance(meters)} away, with about ${about(spare)} km to spare.", enough = true, km)
+            spare < 0 -> Reach("Not enough for $label, ${EtaText.distance(meters)} away", enough = false, km)
+            spare < FuelLevel.VERY_LOW.km -> Reach("Only just enough for $label, ${EtaText.distance(meters)} away", enough = false, km)
+            else -> Reach("Enough for $label, ${about(spare)} km to spare", enough = true, km)
         }
     }
 
@@ -69,11 +69,4 @@ object FuelText {
         .filter { it.uid != myId && it.riding && now - it.ts <= Thresholds.STALE_MS }
         .mapNotNull { r -> r.fuelKm?.let { r to about(it.toDouble()) } }
         .sortedBy { it.second }
-
-    /**
-     * How many km the full width of the bars stands for: everyone's tank fits, and so does the destination. Null if there's
-     * nothing to compare my tank with.
-     */
-    fun scale(left: Double?, friends: List<Int>, destKm: Double?, fullRange: Double?): Double? =
-        (friends.map(Int::toDouble) + listOfNotNull(destKm, fullRange)).maxOrNull()?.let { maxOf(it, left ?: 0.0, 1.0) }
 }

@@ -108,6 +108,8 @@ data class Ink(
     val muted: Color,
     /** Behind the quiet buttons. */
     val tint: Color,
+    /** On top of that: how far along something is. */
+    val fill: Color,
     /** The Halt bar, and what's on it. */
     val halt: Color,
     val onHalt: Color,
@@ -115,10 +117,10 @@ data class Ink(
     val word: Color,
 ) {
     companion object {
-        private val light = Ink(White, Black, Color(0xFF6B6B6B), Color(0xFFF1F1F1), Color(0xFFE0291F), White, RedWord)
-        private val dark = Ink(Black, White, Color(0xFF9C9C9C), Color(0xFF1E1E1E), Color(0xFFE5342A), White, RedWordDark)
-        private val alarm = Ink(RedWord, White, White, Color(0xFFA91B15), White, Color(0xFFC91D16), White)
-        private val alarmDark = Ink(Color(0xFFA01710), White, White, Color(0xFF80120D), White, Color(0xFFA01710), White)
+        private val light = Ink(White, Black, Color(0xFF6B6B6B), Color(0xFFF1F1F1), Color(0xFFDFDFDF), Color(0xFFE0291F), White, RedWord)
+        private val dark = Ink(Black, White, Color(0xFF9C9C9C), Color(0xFF1E1E1E), Color(0xFF383838), Color(0xFFE5342A), White, RedWordDark)
+        private val alarm = Ink(RedWord, White, White, Color(0xFFA91B15), Color(0xFF8E1510), White, Color(0xFFC91D16), White)
+        private val alarmDark = Ink(Color(0xFFA01710), White, White, Color(0xFF80120D), Color(0xFF660E0A), White, Color(0xFFA01710), White)
 
         fun of(dark: Boolean, alarm: Boolean): Ink = if (alarm) { if (dark) alarmDark else this.alarm } else { if (dark) this.dark else light }
     }

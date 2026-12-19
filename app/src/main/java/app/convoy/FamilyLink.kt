@@ -1,53 +1,29 @@
 package app.convoy
 
 import android.location.Location
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.tasks.Task
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
+import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +31,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
-import java.security.SecureRandom
 
 /** The group's lasting link: in the database at groups/{code}/family, so everyone in the group knows about it. */
 data class GroupLink(val key: String, val by: String, val byName: String)
@@ -262,9 +237,6 @@ object FamilyLink {
     }
 }
 
-/** Someone on the share card: their avatar says who family will see. */
-internal data class Face(val name: String, val color: Color)
-
 /**
  * Lets family follow on a web page: this ride (only me) or every ride (the whole group). Pick one, send the link.
  * Below that, the other kind of sharing: inviting a friend to ride along.
@@ -272,8 +244,6 @@ internal data class Face(val name: String, val color: Color)
 @Composable
 internal fun ColumnScope.ShareCard(
     code: String,
-    me: Face,
-    friends: List<Face>,
     /** There's a link for this ride. */
     rideLink: Boolean,
     /** The group's lasting link, if there is one, and whether I made it. */
@@ -287,88 +257,28 @@ internal fun ColumnScope.ShareCard(
     onStopGroup: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val ink = ink()
+    val sizes = LocalInkSizes.current
     var every by rememberSaveable { mutableStateOf(groupLink != null && !rideLink) }
     val on = if (every) groupLink != null else rideLink
-    CardHeader(title = "Share your ride", titleTag = "share_card", about = "Family follows on a web page", onClose = onClose) {
-        Badge(Ic.family, colors.primary, colors.onPrimary)
+    InkTop(onClose, { InkHeading("Share\nyour ride", "share_card") })
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        InkTabs(
+            Modifier.padding(top = 8.dp),
+            listOf(Triple(if (riding) "This ride" else "Next ride", "share_family", !every), Triple("Every ride", "share_every", every)),
+        ) { every = it == 1 }
+        val says = when {
+            !every -> "Family sees only you, on a web page, until you end the ride. The ride after gets a new link."
+            groupLink != null && !mine -> "${groupLink.byName} made this link. Family sees everyone who's riding, until someone in the group stops it."
+            else -> "Family sees everyone who's riding, until someone in the group stops it."
+        }
+        InkNote(if (on) startingWith("On now. ", ink.ink, says) else AnnotatedString(says), Modifier.padding(bottom = if (sizes.small) 14.dp else 22.dp).testTag("share_says"))
     }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.height(IntrinsicSize.Min).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShareTile(if (riding) "This ride" else "Next ride", "Only you", listOf(me), on = rideLink, selected = !every, tag = "share_family") { every = false }
-            ShareTile("Every ride", "The whole group", listOf(me) + friends, on = groupLink != null, selected = every, tag = "share_every") { every = true }
-        }
-        Text(
-            when {
-                !every -> "They see where you are until you end the ride, without needing an app. The ride after gets a new link."
-                groupLink != null && !mine -> "${groupLink.byName} made this link. It shows everyone who's riding, until someone in the group stops it."
-                else -> "One link to keep: it shows everyone who's riding, until someone in the group stops it."
-            },
-            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, minLines = 2, modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = if (every) onGroup else onRide, shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.weight(1f).height(60.dp).testTag("share_send"),
-            ) {
-                Icon(painterResource(Ic.share), null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(if (on) "Send again" else "Send link", style = MaterialTheme.typography.titleMedium)
-            }
-            if (on) {
-                OutlinedButton(
-                    onClick = if (every) onStopGroup else onStopRide, shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                    modifier = Modifier.height(60.dp).testTag("share_stop"),
-                ) { Text("Stop", style = MaterialTheme.typography.titleMedium) }
-            }
-        }
-        HorizontalDivider(Modifier.padding(top = 4.dp))
-        Surface(onClick = onInvite, shape = MaterialTheme.shapes.medium, color = Color.Transparent, modifier = Modifier.fillMaxWidth().testTag("share_group")) {
-            Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(Ic.create), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Invite a friend to ride along", style = MaterialTheme.typography.titleSmall)
-                    Text("Group code $code", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Icon(painterResource(Ic.share), "Send the group link", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-        }
-    }
+    val send = if (every) onGroup else onRide
+    if (on) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        InkBar("Stop", "share_stop", modifier = Modifier.width(112.dp), onClick = if (every) onStopGroup else onStopRide)
+        InkBar("Send again", "share_send", Bar.MAIN, Modifier.weight(1f), onClick = send)
+    } else InkBar("Send link", "share_send", Bar.MAIN, onClick = send)
+    Spacer(Modifier.height(10.dp))
+    InkBar("Invite a friend", "share_group", height = 64.dp, value = code, onClick = onInvite)
 }
-
-/** One of two to pick from. The faces are who family will see. */
-@Composable
-private fun RowScope.ShareTile(title: String, about: String, faces: List<Face>, on: Boolean, selected: Boolean, tag: String, onSelect: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val signals = LocalSignals.current
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainer,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
-        border = BorderStroke(2.dp, if (selected) colors.primary else Color.Transparent),
-        modifier = Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.medium)
-            .selectable(selected, role = Role.RadioButton, onClick = onSelect).testTag(tag),
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy((-13).dp)) {
-                    for (f in faces.take(MOST_FACES)) Avatar(f.name, f.color, 36.dp)
-                }
-                if (on) {
-                    Text(
-                        "On", style = MaterialTheme.typography.labelMedium, color = signals.onGo,
-                        modifier = Modifier.background(signals.go, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp).testTag("${tag}_on"),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(about, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** More don't fit next to "On" on a small phone. */
-private const val MOST_FACES = 3

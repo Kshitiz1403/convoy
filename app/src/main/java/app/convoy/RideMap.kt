@@ -1,12 +1,15 @@
 package app.convoy
 
 import android.util.Log
-import androidx.annotation.DrawableRes
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.PI
 import kotlin.math.atan
@@ -29,12 +32,10 @@ data class MapPoint(
     val lng: Double,
     val label: String,
     val isMe: Boolean = false,
-    /** Drawn inside the marker instead of the label's initial: places. */
-    @param:DrawableRes val icon: Int? = null,
+    /** A ring, not someone's initial. */
+    val place: Boolean = false,
     /** Degrees clockwise; used for my heading arrow. */
     val rotation: Float = 0f,
-    /** Which stop it is, drawn inside its marker. */
-    val number: Int? = null,
     /** Under the name: "1.1 km", "Stopped 4 min". */
     val note: String? = null,
     /** An outline only: not riding, no signal, or been and gone. */
@@ -42,18 +43,33 @@ data class MapPoint(
     val lowBattery: Boolean = false,
     /** Their halt is on screen. */
     val calling: Boolean = false,
+    /** The card that's open is about this one: it says the rest. */
+    val chosen: Boolean = false,
     /** The name goes on the left of it. */
     val labelLeft: Boolean = false,
     /** Just a red dot: where a halt was called. */
     val dot: Boolean = false,
 ) {
-    val isPlace: Boolean get() = icon != null || number != null
     /** What's under the name, a line each. */
     val notes: List<String> get() = listOfNotNull(note, if (lowBattery) "Battery low" else null)
-    val hasLabel: Boolean get() = !isMe && !calling && !dot && label.isNotBlank()
+    val hasLabel: Boolean get() = !isMe && !calling && !chosen && !dot && label.isNotBlank()
 }
 
-/** A rider's path, drawn under the markers in their colour. Later ones in a list are drawn over earlier ones. */
+/** Tells once for every time a finger moves over this, and leaves the movement to whatever is underneath. */
+internal fun Modifier.dragged(onDrag: () -> Unit): Modifier = pointerInput(onDrag) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) {
+                onDrag()
+                return@awaitEachGesture
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/** A rider's path, drawn under the markers. Later ones in a list are drawn over earlier ones. */
 data class MapTrail(val id: String, val color: String, val segments: Trail, val opacity: Double = 0.75, val widthDp: Float = 5f)
 
 /** Where a map opens. [zoom] is Google's scale (MapLibre's is one less for the same view). */

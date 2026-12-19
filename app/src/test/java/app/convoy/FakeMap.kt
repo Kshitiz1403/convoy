@@ -50,7 +50,7 @@ internal val FakeMap: MapSlot = { handle, riders, places, trails, padding, _, on
             handle.attach("fake", { _, _, _ -> }, { }, { null }, { view = it })
             onDispose { handle.detach("fake") }
         }
-        val all = (riders + places).filter { !it.isPlace }.map { TrailPoint(it.lat, it.lng, 0) }.ifEmpty { listOf(TrailPoint(18.5, 73.8, 0)) }
+        val all = (riders + places).filter { !it.place }.map { TrailPoint(it.lat, it.lng, 0) }.ifEmpty { listOf(TrailPoint(18.5, 73.8, 0)) }
         val at = view ?: handle.start ?: MapStart.around(all, w - 160, h - top - bottom - 120)!!
         val dpPerLng = 256 * 2.0.pow(at.zoom) / 360
         val dpPerLat = dpPerLng / cos(at.lat * PI / 180)
