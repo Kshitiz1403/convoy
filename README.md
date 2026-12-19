@@ -33,7 +33,7 @@ Follows the phone's light/dark setting, map included.
 |---|---|---|---|---|
 | <img src="docs/screenshots/riding.png" width="160"> | <img src="docs/screenshots/halt.png" width="160"> | <img src="docs/screenshots/dark.png" width="160"> | <img src="docs/screenshots/settings.png" width="160"> | <img src="docs/screenshots/join.png" width="160"> |
 
-<sub>Test riders on emulators; the riding, halt and night shots are the real app, the last two are rendered by the screenshot tests.</sub>
+<sub>The real app on a virtual phone, with made-up friends.</sub>
 
 ## 1. One-time Firebase setup (about 5 minutes)
 
