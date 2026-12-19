@@ -17,6 +17,8 @@ internal open class NoActions : RideActions {
     override fun cancelHalt(id: String) {}
     override fun setPlace(kind: PlaceKind, place: Place) {}
     override fun removePlace(place: RoutePlace) {}
+    override fun newTrip(dest: Place) {}
+    override fun clearRoute() {}
     override fun orderStops(ids: List<String>) {}
     override fun skipPlace(place: RoutePlace, skip: Boolean) {}
     override fun navigate(lat: Double, lng: Double) {}

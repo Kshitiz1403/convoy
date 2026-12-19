@@ -109,6 +109,19 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await allowed("a destination", call("PUT", `${G}/dest`, "ravi", { by: "ravi", lat: 1, lng: 1 }));
   await allowed("...removed", call("DELETE", `${G}/dest`, "asha"));
 
+  // Another destination, or none: all in one go.
+  const dest = (by) => ({ lat: 18.7, lng: 73.4, label: "Lonavala", by, byName: "Ravi", ts: NOW });
+  await allowed("a destination by Asha", call("PUT", `${G}/dest`, "asha", dest("asha")));
+  await allowed("a stop on the way there", call("PUT", `${G}/stops/s5`, "asha", stop("asha")));
+  await allowed("...where she's been", call("PUT", `${G}/visits/s5/asha`, "asha", { at: 1, left: 2 }));
+  await denied("a new trip in someone else's name changes nothing", call("PATCH", G, "ravi", { dest: dest("asha"), regroup: null, "stops/s5": null, "visits/s5": null }));
+  check("   (the stop is still there)", (await call("GET", `${G}/stops/s5/label`, "ravi")).json === "Tea");
+  await allowed("Ravi starts a new trip: his destination, and everything else gone", call("PATCH", G, "ravi", { dest: dest("ravi"), regroup: null, "stops/s5": null, "stops/s2": null, "visits/s5": null }));
+  check("   (no stops, no visits)", (await call("GET", `${G}/stops`, "ravi")).json === null && (await call("GET", `${G}/visits`, "ravi")).json === null);
+  check("   (his destination)", (await call("GET", `${G}/dest/by`, "asha")).json === "ravi");
+  await allowed("anyone clears the route", call("PATCH", G, "asha", { dest: null, regroup: null, "visits/dest_1870000_7340000": null }));
+  check("   (nothing left)", (await call("GET", `${G}/dest`, "ravi")).json === null);
+
   // Who uses what: written by each phone for itself, read by none.
   const U = "usage/2026-12-18";
   const used = (more = {}) => ({ name: "Asha", version: "0.27.0", at: NOW, counts: { opens: 3, gSearch: 12 }, ...more });

@@ -149,9 +149,46 @@ class AlertEngine(
     private val stopsSeen = mutableSetOf<String>()
     private val visitsSeen = mutableMapOf<Pair<String, String>, Long>()
     private var lastNext: RoutePlace? = null
+    /** The stops I still had to get to when the route was last looked at, and whether it had a destination. */
+    private var lastStops = emptyList<RoutePlace>()
+    private var hadDest = false
     /** Leaving aside the regroup point, which can be anywhere along the way. */
     private fun nextOnRoute(route: Route, myId: String?) =
         myId?.let { route.ahead(it).firstOrNull { p -> p.kind != PlaceKind.REGROUP } }
+
+    private fun noteProgress(route: Route, myId: String?) {
+        lastNext = nextOnRoute(route, myId)
+        lastStops = if (myId == null) emptyList() else route.ahead(myId).filter { it.kind == PlaceKind.STOP }
+    }
+
+    /**
+     * The destination or the stops changed, once that has settled: a friend can change both in one go, and that's one
+     * thing to hear. [mine]: I changed it myself just now.
+     */
+    fun onRoute(route: Route, myId: String?, me: Fix?, mine: Boolean): List<AlertAction> {
+        val dest = route.places.firstOrNull { it.kind == PlaceKind.DEST }
+        val had = hadDest
+        val before = lastStops
+        hadDest = dest != null
+        val set = onPlace(PlaceKind.DEST, dest?.place, myId, me)
+        // A stop that became the destination isn't lost.
+        val lost = before.filter { route.find(it.id) == null }
+        val gone = lost.filterNot { dest != null && it.distanceTo(dest.place.lat, dest.place.lng) <= Route.SAME_PLACE_M }
+        val allGone = gone.isNotEmpty() && lost.size == before.size
+        val nextGone = lost.any { it.id == lastNext?.id }
+        // The new destination says it already.
+        val stops = onStops(route, myId, me, mine || set.isNotEmpty() && (allGone || nextGone && gone.isEmpty()))
+        return when {
+            // Only one stop, and that's gone: its own name says more.
+            route.places.none { !it.over && it.kind != PlaceKind.REGROUP } && (had || before.size > 1) ->
+                if (mine) emptyList() else listOf(AlertAction.Chime("The route was cleared.", "The route was cleared", "Tap to open Convoy"))
+            set.isNotEmpty() && allGone -> {
+                val more = if (gone.size == 1) "The old stop is gone." else "The old stops are gone."
+                set.filterIsInstance<AlertAction.Chime>().map { it.copy(spoken = "${it.spoken} $more", text = "$more ${it.text}") } + stops
+            }
+            else -> set + stops
+        }
+    }
 
     /**
      * The stops changed. A friend's new stop is announced, and so is any other change that leaves me with another
@@ -160,7 +197,7 @@ class AlertEngine(
     fun onStops(route: Route, myId: String?, me: Fix?, mine: Boolean): List<AlertAction> = buildList {
         val next = nextOnRoute(route, myId)
         val before = lastNext
-        lastNext = next
+        noteProgress(route, myId)
         val added = route.stops.filter { stopsSeen.add(it.id) && it.place.ts >= startedAt && it.place.by != myId }
         for (p in added) {
             val by = p.place.byName ?: "the group"
@@ -199,7 +236,7 @@ class AlertEngine(
     ): List<AlertAction> {
         val p = event.place
         val next = myId?.let { route.ahead(it).firstOrNull() }
-        lastNext = nextOnRoute(route, myId)
+        noteProgress(route, myId)
         val said = next?.let { "${StopText.next(it)}." }
         val spoken = when (event) {
             is StopEvent.Reached -> {

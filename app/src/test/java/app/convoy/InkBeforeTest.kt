@@ -70,7 +70,7 @@ class InkBeforeTest {
     @Test fun `somewhere to go - its card and the route are one tap away`() {
         show(planned)
         tap("arrival")
-        shown("place_card", "place_navigate", "place_add_stop", "place_remove")
+        shown("place_card", "place_navigate", "place_change", "route_clear")
         tap("card_close")
         tap("route")
         shown("route_page")

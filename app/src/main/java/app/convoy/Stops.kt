@@ -65,6 +65,9 @@ data class Route(val places: List<RoutePlace> = emptyList()) {
 
     fun find(id: String): RoutePlace? = places.firstOrNull { it.id == id }
 
+    /** Stops at least one of [uids] still has to get to. */
+    fun toCome(uids: Collection<String>): List<RoutePlace> = stops.filter { s -> uids.any(s::aheadOf) }
+
     /** What this rider still has to come, next one first. */
     fun ahead(uid: String): List<RoutePlace> = places.filter { it.aheadOf(uid) }
 
@@ -137,6 +140,22 @@ data class Route(val places: List<RoutePlace> = emptyList()) {
         private const val SAME_M = 1_000.0
         private const val OVER_MS = 2 * 60 * 60_000L
         private const val OLD_MS = 12 * 60 * 60_000L
+
+        /** This close, it's the same place: a stop that becomes the destination is no stop any more. */
+        const val SAME_PLACE_M = 100.0
+
+        /**
+         * The group is done with this route: somebody got to the destination, that (or their leaving) is 12 hours ago,
+         * nothing was added to the route since, and nobody is riding. Says when they were last there; null: not done.
+         * A trip that hasn't got to its end isn't: a tour that stops for the night looks just like one that's forgotten.
+         */
+        fun finishedAt(dest: Place, regroup: Place?, stops: List<Place>, visits: Map<String, Map<String, Visit>>, riders: Collection<Rider>, now: Long): Long? {
+            val last = visits[key(PlaceKind.DEST, dest)].orEmpty().values.filter { it.at != null && it.latest >= dest.ts - 60_000 }.maxOfOrNull { it.latest } ?: return null
+            val changed = (stops + listOfNotNull(regroup)).any { it.ts > last }
+            // A phone that died on a ride says it's riding for ever.
+            val riding = riders.any { it.riding && now - it.ts <= OLD_MS }
+            return last.takeIf { now - it > OLD_MS && !changed && !riding }
+        }
 
         fun of(dest: Place?, regroup: Place?, stops: List<Place>, visits: Map<String, Map<String, Visit>>, now: Long): Route {
             fun of(kind: PlaceKind, p: Place, number: Int = 0): RoutePlace {
@@ -284,6 +303,13 @@ object StopText {
         if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
     fun stops(n: Int): String = if (n == 1) "1 stop" else "$n stops"
+
+    /** "Cafe Goodluck, Shell and Karla Caves viewpoint stay on the way": only the start of each name, as they may have commas of their own. */
+    fun staying(stops: List<RoutePlace>): String {
+        val names = stops.map { it.label.substringBefore(",") }
+        val shown = if (names.size > 3) names.take(2) + "${names.size - 2} more" else names
+        return "${names(shown)} ${if (names.size == 1) "stays" else "stay"} on the way"
+    }
 }
 
 /** The notification that leads to the next place, with Go: at a stop, and for a while after leaving it. */

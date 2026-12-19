@@ -62,6 +62,8 @@ class RideService : Service() {
         private const val CRASH_NOTIFICATION_ID = 7
         private const val CANCEL_TAG = ":cancelled"
         private const val PROMPT_AFTER_LEAVING_MS = 5 * 60_000L
+        /** A change of the route comes in parts, all within this. */
+        private const val ROUTE_SETTLES_MS = 2_000L
         /** Not "one hundred and twelve". */
         private const val EMERGENCY_SPOKEN = "1 1 2"
 
@@ -276,16 +278,17 @@ class RideService : Service() {
             Ride.acks.collect { perform(e.onAcks(Ride.halts.value, it, Ride.riders.value, Ride.uid.value)) }
         }
         s.launch {
-            Ride.dest.collect {
-                if (it != null) destinations += it
-                perform(e.onPlace(PlaceKind.DEST, it, Ride.uid.value, myFix()))
-            }
+            Ride.dest.collect { if (it != null) destinations += it }
         }
         s.launch { Ride.regroup.collect { perform(e.onPlace(PlaceKind.REGROUP, it, Ride.uid.value, myFix())) } }
         s.launch {
-            Ride.stops.collect { stops ->
-                for (p in stops) stopsSeen[p.id] = p
-                perform(e.onStops(Ride.route(), Ride.uid.value, myFix(), mine = Ride.now() - Ride.routeChangedAt < 3_000))
+            Ride.stops.collect { stops -> for (p in stops) stopsSeen[p.id] = p }
+        }
+        s.launch {
+            // A new destination can take the stops with it. They're heard of one after the other, and said as one thing.
+            combine(Ride.dest, Ride.stops) { _, _ -> Ride.now() - Ride.routeChangedAt < 3_000 }.collectLatest { mine ->
+                delay(ROUTE_SETTLES_MS)
+                perform(e.onRoute(Ride.route(), Ride.uid.value, myFix(), mine))
             }
         }
         s.launch {

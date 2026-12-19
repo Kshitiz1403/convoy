@@ -170,9 +170,19 @@ internal fun ColumnScope.PickedPlaceCard(
     placeName: suspend (Double, Double) -> String?,
     /** Where the group is going already: another place is then more likely on the way there. */
     dest: Place?,
+    /** The stops somebody still has to get to. */
+    stops: List<RoutePlace>,
     /** No more stops fit. */
     stopsFull: Boolean,
+    /** It was looked for as the destination, so that's not a question any more. */
+    asDest: Boolean,
+    /** Without a signal the route stays as it is: a change that arrives much later would undo what friends did meanwhile. */
+    online: Boolean,
+    /** Friends on a ride now, by name. */
+    riding: List<String>,
     onSet: (PlaceKind, Place) -> Unit,
+    /** The destination, and nothing else stays on the route. */
+    onNewTrip: (Place) -> Unit,
     onClose: () -> Unit,
 ) {
     var label by remember(place) { mutableStateOf(place.label) }
@@ -186,7 +196,15 @@ internal fun ColumnScope.PickedPlaceCard(
     val ink = ink()
     val sizes = LocalInkSizes.current
     val name = if (lookingUp) "Finding the place name…" else label
-    val title: @Composable () -> Unit = { InkName(name, "pin_title", color = if (lookingUp) ink.muted else ink.ink) }
+    var going by remember(place) { mutableStateOf(asDest) }
+    // A stop at that same place isn't on the way there.
+    val onTheWay = if (dest == null) emptyList() else stops.filter { it.distanceTo(place.lat, place.lng) > Route.SAME_PLACE_M }
+    val title: @Composable () -> Unit = {
+        Column {
+            InkName(name, "pin_title", color = if (lookingUp) ink.muted else ink.ink)
+            if (going && dest != null) InkNote("Instead of ${RoutePlace.short(dest.label)}", Modifier.padding(top = 5.dp))
+        }
+    }
     if (me == null) InkTop(onClose, title)
     else {
         val (far, unit) = Headline.far(Geo.distanceM(me.lat, me.lng, place.lat, place.lng))
@@ -198,7 +216,28 @@ internal fun ColumnScope.PickedPlaceCard(
     Spacer(Modifier.height(sizes.gap))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         fun set(kind: PlaceKind) = onSet(kind, place.copy(label = label))
-        InkChoice("Destination", if (dest == null) "Where you're all heading" else "Instead of ${RoutePlace.short(dest.label)}", "pin_dest") { set(PlaceKind.DEST) }
+        if (going) {
+            if (onTheWay.isNotEmpty()) {
+                val one = onTheWay.size == 1
+                // Keeping them is where Destination was, so a double tap there changes the least.
+                InkExplained(if (one) "Keep the stop" else "Keep ${onTheWay.size} stops", "The same ride. ${StopText.staying(onTheWay)}.", "pin_keep", enabled = online) { set(PlaceKind.DEST) }
+                InkExplained(if (one) "Drop the stop" else "Drop ${onTheWay.size} stops", "A new trip. ${if (one) "It goes" else "They go"} for everyone.", "pin_drop", color = ink.word, enabled = online) {
+                    onNewTrip(place.copy(label = label))
+                }
+            }
+            InkNote(
+                when {
+                    !online -> NO_ROUTE_CHANGES
+                    riding.isNotEmpty() -> "${StopText.names(riding)} ${if (riding.size == 1) "is riding and hears" else "are riding and hear"} it at once."
+                    else -> "Friends get an alert and a Go button."
+                },
+                Modifier.padding(top = 7.dp, bottom = if (onTheWay.isEmpty()) 18.dp else 8.dp),
+            )
+            return@Column
+        }
+        InkChoice("Destination", if (dest == null) "Where you're all heading" else "Instead of ${RoutePlace.short(dest.label)}", "pin_dest") {
+            if (onTheWay.isEmpty()) set(PlaceKind.DEST) else going = true
+        }
         InkChoice(
             "Stop",
             when {
@@ -211,7 +250,14 @@ internal fun ColumnScope.PickedPlaceCard(
         InkChoice("Regroup", "Everyone meets here", "pin_regroup") { set(PlaceKind.REGROUP) }
         InkNote("Friends get an alert and a Go button.", Modifier.padding(top = 7.dp, bottom = 8.dp))
     }
+    if (going && onTheWay.isEmpty()) {
+        InkBar(if (dest == null) "Set for all" else "Change for all", "pin_change", Bar.MAIN, enabled = online) { onSet(PlaceKind.DEST, place.copy(label = label)) }
+    }
 }
+
+internal const val NO_ROUTE_CHANGES = "No signal. The route can change once it's back."
+/** How long "Yes, clear for all" stays. There's a line to read with it. */
+internal const val CLEAR_ASKS_MS = 8_000L
 
 // --- one of the group's places ---
 
@@ -227,9 +273,16 @@ internal fun ColumnScope.GroupPlaceCard(
     byWay: Boolean,
     /** Called with true while this is open. */
     watch: (Boolean) -> Unit,
+    /** The stops somebody still has to get to. */
+    stops: Int,
+    /** Without a signal the destination stays. */
+    online: Boolean,
     onNavigate: () -> Unit,
     onShow: () -> Unit,
-    onAddStop: () -> Unit,
+    /** Go somewhere else instead of this destination. */
+    onChange: () -> Unit,
+    /** Everything off the route. */
+    onClear: () -> Unit,
     /** True: not for me. False: for me after all. */
     onSkip: (Boolean) -> Unit,
     onRemove: () -> Unit,
@@ -270,22 +323,33 @@ internal fun ColumnScope.GroupPlaceCard(
         ArrivalList(rows, byWay, Modifier.weight(1f, fill = false))
     }
     // It's gone for everyone, and right next to the others: ask first. The answer is at the other end, so a double tap keeps it.
+    val dest = p.kind == PlaceKind.DEST
     var sure by remember(p.id) { mutableStateOf(false) }
-    LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
+    LaunchedEffect(sure) { if (sure) { delay(if (dest) CLEAR_ASKS_MS else 4_000); sure = false } }
+    if (dest && (sure || !online)) InkNote(
+        when {
+            !online -> NO_ROUTE_CHANGES
+            stops == 0 -> "${p.shortLabel} goes for everyone"
+            else -> "${p.shortLabel} and ${StopText.stops(stops)} go for everyone"
+        },
+        Modifier.padding(top = 12.dp).testTag("place_about"),
+    )
     InkWords(Modifier.heightIn(min = 64.dp)) {
         val end = Modifier.heightIn(min = 64.dp)
         if (sure) {
-            InkWord("Yes, remove for all", "place_remove_yes", ink.word, modifier = end, onClick = onRemove)
+            if (dest) InkWord("Yes, clear for all", "route_clear_yes", ink.word, modifier = end, enabled = online, onClick = onClear)
+            else InkWord("Yes, remove for all", "place_remove_yes", ink.word, modifier = end, onClick = onRemove)
             InkWord("Keep it", "place_keep", modifier = end) { sure = false }
         } else {
             InkWord(if (sizes.small) "Map" else "Show on map", "place_show", modifier = end, onClick = onShow)
             when {
-                p.kind == PlaceKind.DEST -> InkWord("Add a stop", "place_add_stop", modifier = end, onClick = onAddStop)
+                dest -> InkWord("Change", "place_change", modifier = end, enabled = online, onClick = onChange)
                 p.aheadOf(myId) -> InkWord(if (sizes.small) "Skip" else "Skip for me", "place_skip", modifier = end) { onSkip(true) }
                 // Riding past too close can look like having been there.
                 behind && !p.over -> InkWord("Put it back", "place_unskip", modifier = end) { onSkip(false) }
             }
-            InkWord(if (sizes.small) "Remove" else "Remove for all", "place_remove", modifier = end) { sure = true }
+            if (dest) InkWord(if (sizes.small) "Clear" else "Clear route", "route_clear", modifier = end, enabled = online) { sure = true }
+            else InkWord(if (sizes.small) "Remove" else "Remove for all", "place_remove", modifier = end) { sure = true }
         }
     }
     if (!here) InkBar("Navigate", "place_navigate", Bar.MAIN, onClick = onNavigate)

@@ -10,8 +10,10 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.Query
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
@@ -511,14 +513,11 @@ object Ride {
         Tasks.await(db.getReference("groups/$code/acks/$id/$me").setValue(ServerValue.TIMESTAMP), 10, TimeUnit.SECONDS)
     }
 
-    /** Sets the destination or regroup point, or adds a stop where it fits best. */
+    /** Sets the destination or regroup point, or adds a stop where it fits best. A new destination leaves the stops as they are. */
     fun setPlace(kind: PlaceKind, p: Place) {
-        val me = _uid.value ?: return
+        if (kind == PlaceKind.DEST) return goTo(p, newTrip = false)
         val g = groupRef() ?: return
-        val fields = mapOf(
-            "lat" to p.lat, "lng" to p.lng, "label" to p.label.take(200),
-            "by" to me, "byName" to prefs.name, "ts" to ServerValue.TIMESTAMP,
-        )
+        val fields = fields(p) ?: return
         routeChangedAt = now()
         if (kind == PlaceKind.STOP) {
             val from = myLocation.value?.let { Spot(it.latitude, it.longitude) }
@@ -528,6 +527,38 @@ object Ride {
         }
         Usage.count(Use.PLACE_SET)
     }
+
+    private fun fields(p: Place): Map<String, Any>? = _uid.value?.let { me ->
+        mapOf(
+            "lat" to p.lat, "lng" to p.lng, "label" to p.label.take(200),
+            "by" to me, "byName" to prefs.name, "ts" to ServerValue.TIMESTAMP,
+        )
+    }
+
+    /**
+     * Sets the destination. [newTrip]: nothing else on the route stays. Otherwise only a stop at that same place goes, as
+     * the ride now ends there. All in one go, so that no phone sees half of it.
+     */
+    fun goTo(p: Place, newTrip: Boolean) {
+        val g = groupRef() ?: return
+        val fields = fields(p) ?: return
+        val gone = if (newTrip) wholeRoute() - PlaceKind.DEST.key
+        else route().stops.filter { !it.over && it.distanceTo(p.lat, p.lng) <= Route.SAME_PLACE_M }.flatMap { listOf("stops/${it.id}", "visits/${it.id}") }
+        routeChangedAt = now()
+        g.updateChildren(gone.associateWith { null } + (PlaceKind.DEST.key to fields))
+        Usage.count(Use.PLACE_SET)
+    }
+
+    /** Takes everything off the route, for everyone. */
+    fun clearRoute() {
+        val g = groupRef() ?: return
+        routeChangedAt = now()
+        g.updateChildren(wholeRoute().associateWith { null })
+    }
+
+    /** Where everything on the route is kept, and who has been there. */
+    private fun wholeRoute(): Set<String> =
+        setOf(PlaceKind.DEST.key, PlaceKind.REGROUP.key) + _stops.value.map { "stops/${it.id}" } + _visits.value.orEmpty().keys.map { "visits/$it" }
 
     fun removePlace(p: RoutePlace) {
         val g = groupRef() ?: return
@@ -562,10 +593,47 @@ object Ride {
         groupRef()?.child("visits/$key/$me")?.setValue(fields)
     }
 
+    /**
+     * Takes a route the group is done with ([Route.finishedAt]) off everyone's phone: the ride is under past rides. This phone may
+     * have been asleep since, and a friend may have set the next trip meanwhile. So the server only does it if the
+     * destination is still the one we know, and whatever was added after it stays.
+     */
+    private fun clearFinished() {
+        if (!knowsRoute || rideActive.value || clearing) return
+        val g = groupRef() ?: return
+        val dest = _dest.value ?: return
+        val last = Route.finishedAt(dest, _regroup.value, _stops.value, _visits.value.orEmpty(), _riders.value.values, now()) ?: return
+        Log.i(TAG, "the route is finished: asking the server to clear it")
+        clearing = true
+        var same = false
+        g.child(PlaceKind.DEST.key).runTransaction(object : Transaction.Handler {
+            override fun doTransaction(data: MutableData): Transaction.Result {
+                if (data.value == null) return Transaction.success(data) // gone, or not asked the server yet: then it comes back here
+                same = (data.child("ts").value as? Number)?.toLong() == dest.ts
+                if (!same) return Transaction.abort()
+                data.value = null
+                return Transaction.success(data)
+            }
+
+            override fun onComplete(error: DatabaseError?, committed: Boolean, data: DataSnapshot?) {
+                clearing = false
+                if (!committed || !same) Log.i(TAG, "the route stays: ${error?.message ?: "it has changed meanwhile"}")
+                if (!committed || !same || _groupCode.value != g.key) return
+                val stops = _stops.value.filter { it.ts <= last }.flatMap { listOf("stops/${it.id}", "visits/${it.id}") }
+                val regroup = _regroup.value?.takeIf { it.ts <= last }?.let { listOf(PlaceKind.REGROUP.key, "visits/${Route.key(PlaceKind.REGROUP, it)}") }
+                g.updateChildren((stops + regroup.orEmpty() + "visits/${Route.key(PlaceKind.DEST, dest)}").associateWith { null })
+                Log.i(TAG, "cleared a finished route")
+            }
+        }, false)
+    }
+
     /** Stops the group was at long ago needn't stay: the ride is under past rides. */
     private fun tidyRoute() {
         val g = groupRef() ?: return
-        val gone = Route.old(_visits.value ?: return, now()).flatMap { key ->
+        // Who got to the end is what tells that the route is finished, so that stays until somebody isn't riding any more.
+        val end = _dest.value?.takeIf { Route.finishedAt(it, _regroup.value, _stops.value, _visits.value.orEmpty(), emptyList(), now()) != null }
+            ?.let { Route.key(PlaceKind.DEST, it) }
+        val gone = Route.old(_visits.value ?: return, now()).minus(listOfNotNull(end).toSet()).flatMap { key ->
             when {
                 key.startsWith(PlaceKind.DEST.key) -> listOf("visits/$key")
                 // A place mustn't lose its visits and stay: it would look as if nobody had been there.
@@ -595,6 +663,7 @@ object Ride {
     }
 
     private var looking: Job? = null
+    private var tidying: Job? = null
 
     /** Tells the group whether I have Convoy in front of me, also when the connection is lost or Convoy is killed. */
     private fun tellLooking(me: DatabaseReference) {
@@ -606,6 +675,24 @@ object Ride {
                 me.child("looking").setValue(front)
             }
         }
+        tidying?.cancel()
+        // Convoy may have been in the background since yesterday. It hears what it missed only after it's back in front.
+        tidying = scope.launch {
+            combine(AppVisibility.foreground, _connected, _dest, _visits, _riders) { front, online, _, _, _ -> front && online }
+                .collect { if (it) clearFinished() }
+        }
+    }
+
+    /** What's on the route, and who's riding, has all been heard from the server: until then, nothing there could also mean not yet. */
+    private val heard = mutableSetOf<String>()
+    private val knowsRoute get() = heard.size == 5
+    /** The server has been asked to clear a finished route, and hasn't answered yet. */
+    private var clearing = false
+
+    private fun heard(what: String) {
+        if (!heard.add(what) || !knowsRoute) return
+        tidyRoute()
+        clearFinished()
     }
 
     private fun attach(code: String, me: String) {
@@ -621,17 +708,17 @@ object Ride {
                 if (r.uid != me) rideLog?.add(r.uid, r.name, r.lat, r.lng, r.ts)
             }
             _trails.value = trailRecorder.trails()
+            heard("riders")
         }
-        watch(g.child("dest")) { _dest.value = parsePlace(it) }
-        watch(g.child("regroup")) { _regroup.value = parsePlace(it) }
+        watch(g.child("dest")) { _dest.value = parsePlace(it); heard("dest") }
+        watch(g.child("regroup")) { _regroup.value = parsePlace(it); heard("regroup") }
         watch(g.child("family")) { s -> _groupLink.value = s.str("key")?.let { GroupLink(it, s.str("by").orEmpty(), s.str("byName") ?: "a friend") } }
-        watch(g.child("stops")) { s -> _stops.value = s.children.mapNotNull(::parsePlace) }
+        watch(g.child("stops")) { s -> _stops.value = s.children.mapNotNull(::parsePlace); heard("stops") }
         watch(g.child("visits")) { s ->
-            val first = _visits.value == null
             _visits.value = s.children.associate { place ->
                 (place.key ?: "") to place.children.associate { (it.key ?: "") to Visit(it.num("at")?.toLong(), it.num("left")?.toLong()) }
             }
-            if (first) tidyRoute()
+            heard("visits")
         }
         watch(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s ->
             _halts.value = s.children.mapNotNull(::parseHalt).sortedByDescending { it.ts }
@@ -655,6 +742,7 @@ object Ride {
         attached.forEach { (q, l) -> q.removeEventListener(l) }
         attached.clear()
         looking?.cancel()
+        tidying?.cancel()
         PastRides.stop()
         _riders.value = emptyMap()
         trailRecorder.clear()
@@ -664,6 +752,8 @@ object Ride {
         _groupLink.value = null
         _stops.value = emptyList()
         _visits.value = null
+        heard.clear()
+        clearing = false
         _halts.value = emptyList()
         _calls.value = emptyList()
         _acks.value = emptyMap()

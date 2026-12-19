@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /** A place on my way, as the panel and the route page show it. */
 internal class PlaceLine(
@@ -154,7 +156,14 @@ internal fun RoutePage(
     onDragging: (Boolean) -> Unit,
     onOrder: (List<String>) -> Unit,
     onAddStop: () -> Unit,
-    onSetDestination: () -> Unit,
+    /** Look for a destination: the first one, or another. */
+    onDestination: () -> Unit,
+    /** Everything off the route, for everyone. */
+    onClear: () -> Unit,
+    /** Without a signal the destination stays, and so does the route. */
+    online: Boolean,
+    /** Friends on a ride now, by name: they're on their way there. */
+    riding: List<String>,
     onBack: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -191,9 +200,14 @@ internal fun RoutePage(
         if (new != null) onOrder(new.second) else moved = null
     }
 
+    val noDest = route.places.none { it.kind == PlaceKind.DEST }
+    var sure by remember { mutableStateOf(false) }
+    LaunchedEffect(sure) { if (sure) { delay(CLEAR_ASKS_MS); sure = false } }
+
     InkPage("route_page", foot = {
         if (route.full) InkNote("${Route.MOST_STOPS} stops is the most.", Modifier.padding(bottom = 10.dp))
-        InkBar("Add a stop", "add_stop", Bar.MAIN, enabled = !route.full, onClick = onAddStop)
+        if (lines.isEmpty()) InkBar("Set a destination", "set_destination", Bar.MAIN, enabled = online, onClick = onDestination)
+        else InkBar("Add a stop", "add_stop", Bar.MAIN, enabled = !route.full, onClick = onAddStop)
     }) {
         val sizes = LocalInkSizes.current
         LazyColumn(Modifier.fillMaxSize().testTag("route_list"), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -207,10 +221,12 @@ internal fun RoutePage(
                         InkNote("Nowhere to go yet", Modifier.padding(top = 12.dp))
                     } else {
                         val h = Headline.of(last, null, me)
-                        InkNumber(h.big, h.unit)
-                        InkName("To ${last.place.shortLabel}", "route_to", Modifier.padding(top = sizes.underNumber))
+                        Column(Modifier.fillMaxWidth().line(Modifier.clickable { onOpen(last.place) }.testTag("route_end"))) {
+                            InkNumber(h.big, h.unit)
+                            InkName("To ${last.place.shortLabel}", "route_to", Modifier.padding(top = sizes.underNumber))
+                        }
                         when (val a = last.arrival) {
-                            is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)} of riding, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}"
+                            is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)}, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}"
                             ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
                             else -> null
                         }?.let { InkNote(it, Modifier.padding(top = 5.dp).testTag("route_total")) }
@@ -230,21 +246,50 @@ internal fun RoutePage(
                     shift = { drag.shift(id) },
                     // The others slide out of its way.
                     modifier = if (up) Modifier.zIndex(1f) else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                    end = if (l.place.kind != PlaceKind.DEST) null else ({ RowButton("Change", "change_destination", online, onDestination) }),
                 )
+            }
+            if (noDest && lines.isNotEmpty()) item(key = "no_dest") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = sizes.side).heightIn(min = if (sizes.small) 70.dp else 76.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Destination", style = InkText.item, color = ink().muted)
+                        InkNote("Not set yet")
+                    }
+                    RowButton("Set", "set_destination", online, onDestination)
+                }
             }
             item(key = "bottom") {
                 Column(Modifier.padding(horizontal = sizes.side)) {
-                    if (route.places.none { it.kind == PlaceKind.DEST }) InkWord("Set a destination", "set_destination", onClick = onSetDestination)
-                    if (ids.any { route.movable(it, 1) != null }) {
-                        InkWord(if (dragging) "Use arrows instead" else "Drag stops instead", "drag_stops", modifier = Modifier.heightIn(min = 64.dp)) { onDragging(!dragging) }
-                        if (dragging) InkNote("Drag a stop by its handle, or hold its name. Arrows are easier with gloves on.")
+                    val orderly = ids.any { route.movable(it, 1) != null }
+                    if (!online) InkNote(NO_ROUTE_CHANGES, Modifier.padding(top = 12.dp))
+                    else if (sure && riding.isNotEmpty()) InkNote("${StopText.names(riding)} ${if (riding.size == 1) "is" else "are"} riding there now.", Modifier.padding(top = 12.dp).testTag("route_riding"))
+                    if (lines.isNotEmpty()) InkWords(Modifier.heightIn(min = 64.dp)) {
+                        val high = Modifier.heightIn(min = 64.dp)
+                        val yes = @Composable { InkWord("Yes, clear for all", "route_clear_yes", ink().word, modifier = high, enabled = online) { sure = false; onClear() } }
+                        when {
+                            !sure -> {
+                                if (orderly) InkWord(if (dragging) "Use arrows instead" else "Drag stops instead", "drag_stops", modifier = high) { onDragging(!dragging) }
+                                InkWord("Clear route", "route_clear", modifier = high, enabled = online) { sure = true }
+                            }
+                            // Keep it is where Clear route was, so a double tap changes nothing.
+                            orderly -> { yes(); InkWord("Keep it", "route_keep", modifier = high) { sure = false } }
+                            else -> { InkWord("Keep it", "route_keep", modifier = high) { sure = false }; yes() }
+                        }
                     }
+                    if (orderly && dragging) InkNote("Drag a stop by its handle, or hold its name. Arrows are easier with gloves on.")
                     if (lines.any { (it.arrival as? ArrivalRow.State.OnTheWay)?.rough == true }) InkNote("© OpenStreetMap contributors", Modifier.padding(top = 8.dp))
                 }
             }
         }
     }
 }
+
+/** At the end of the destination's line, as large as a stop's arrows. */
+@Composable
+private fun RowButton(label: String, tag: String, enabled: Boolean, onClick: () -> Unit) = Surface(
+    onClick = onClick, enabled = enabled, shape = InkText.CORNER, color = ink().tint, contentColor = ink().ink,
+    modifier = Modifier.size(width = if (LocalInkSizes.current.small) 104.dp else 128.dp, height = 64.dp).alpha(if (enabled) 1f else 0.4f).testTag(tag),
+) { Centred { Text(label, style = InkText.small, maxLines = 1) } }
 
 @Composable
 private fun RouteRow(
@@ -264,6 +309,8 @@ private fun RouteRow(
     /** How far it's drawn from its place in the list. */
     shift: () -> Float,
     modifier: Modifier = Modifier,
+    /** What's at the end of a line that can't be moved. */
+    end: (@Composable () -> Unit)? = null,
 ) {
     val ink = ink()
     val sizes = LocalInkSizes.current
@@ -307,6 +354,7 @@ private fun RouteRow(
                 StretchStatus(l)
             }
         }
+        end?.invoke()
         if (movable && !draggable) Row(Modifier.clip(InkText.CORNER).background(ink.tint)) {
             Arrow(Ic.up, "Move ${l.place.label} earlier", "earlier_${l.place.number}", earlier)
             Arrow(Ic.down, "Move ${l.place.label} later", "later_${l.place.number}", later)

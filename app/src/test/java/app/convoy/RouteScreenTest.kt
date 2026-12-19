@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -40,6 +41,8 @@ class RouteScreenTest {
         override fun navigate(lat: Double, lng: Double) { did += "go ${state.stops.firstOrNull { it.lat == lat }?.id ?: "dest"}" }
         override fun setPlace(kind: PlaceKind, place: Place) { did += "$kind ${place.label}" }
         override fun removePlace(place: RoutePlace) { did += "remove ${place.id}" }
+        override fun newTrip(dest: Place) { did += "new trip to ${dest.label}" }
+        override fun clearRoute() { did += "clear" }
         override fun orderStops(ids: List<String>) { did += "order $ids" }
         override fun setDragStops(on: Boolean) { did += "drag $on" }
         override fun skipPlace(place: RoutePlace, skip: Boolean) { did += "skip ${place.id} $skip" }
@@ -110,7 +113,7 @@ class RouteScreenTest {
         val times = listOf("stop1", "stop2", "stop3", "dest").map { textOf("arrive_$it") }
         assertEquals(listOf(12, 44, 65, 80).map(::clock), times)
         compose.onNode(hasTestTag("big") and hasAnyAncestor(hasTestTag("route_page")), useUnmergedTree = true).assertTextEquals("1:20")
-        says("route_total", "58 km of riding, with traffic, without stops")
+        says("route_total", "58 km, with traffic, without stops")
     }
 
     @Test fun `from where I am, at a stop, and from the regroup point`() {
@@ -390,6 +393,115 @@ class RouteScreenTest {
         tap("place_remove_yes")
         assertEquals(listOf("remove s2"), did)
         none("card")
+    }
+
+    // --- another destination, or none ---
+
+    /** The first thing the search finds. */
+    private fun pick() {
+        compose.onNodeWithTag("search_input").performTextInput("lonavala")
+        compose.mainClock.advanceTimeBy(2_000)
+        tap("result_${Fake.osmResults[1].id}")
+    }
+
+    @Test fun `change the destination from its card, and it's back on the map`() {
+        show(Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders))
+        tap("arrival")
+        none("place_add_stop")
+        tap("place_change")
+        exists("search_page")
+        none("card")
+        pick()
+        tap("pin_keep")
+        assertEquals(listOf("DEST Lonavala railway station, Lonavala, Maharashtra"), did)
+        none("route_page")
+        none("card")
+    }
+
+    @Test fun `or from the route page, and it's back there`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        tap("change_destination")
+        pick()
+        tap("pin_drop")
+        assertEquals(listOf("new trip to Lonavala railway station, Lonavala, Maharashtra"), did)
+        exists("route_page")
+    }
+
+    @Test fun `looking for a stop after that asks what it's for again`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        tap("change_destination")
+        tap("back")
+        exists("route_page")
+        tap("add_stop")
+        pick()
+        exists("pin_stop")
+        none("pin_keep")
+    }
+
+    @Test fun `the number at the top opens the destination`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        tap("route_end")
+        exists("place_change")
+    }
+
+    @Test fun `clear the whole route, after asking, with the answer at the other end`() {
+        show(Fake.onTheWay, page = RidePage.ROUTE)
+        val clear = compose.onNodeWithTag("route_clear").getUnclippedBoundsInRoot()
+        tap("route_clear")
+        assertEquals("asks first", emptyList<String>(), did)
+        compose.onNodeWithText("Meera and Ravi are riding there now.").assertExists()
+        val yes = compose.onNodeWithTag("route_clear_yes").getUnclippedBoundsInRoot()
+        assertTrue("$clear is clear of $yes", yes.right <= clear.left)
+        tap("route_clear_yes")
+        assertEquals(listOf("clear"), did)
+        none("route_page")
+    }
+
+    @Test fun `with nothing to drag it's at the left, and the answer isn't`() {
+        show(Fake.riding.copy(regroup = null, rideActive = false, riders = Fake.notRiding.riders), page = RidePage.ROUTE)
+        none("drag_stops")
+        val clear = compose.onNodeWithTag("route_clear").getUnclippedBoundsInRoot()
+        tap("route_clear")
+        none("route_riding") // nobody is
+        val yes = compose.onNodeWithTag("route_clear_yes").getUnclippedBoundsInRoot()
+        assertTrue("$clear is clear of $yes", clear.right <= yes.left)
+        compose.mainClock.advanceTimeBy(9_000)
+        none("route_clear_yes")
+        exists("route_clear")
+        assertEquals(emptyList<String>(), did)
+    }
+
+    @Test fun `clear it from the destination's card`() {
+        show(Fake.onTheWay, dialog = RideDialog.PlaceMenu("dest"))
+        tap("route_clear")
+        says("place_about", "Lonavala and 3 stops go for everyone")
+        tap("place_keep")
+        none("place_about")
+        tap("route_clear")
+        tap("route_clear_yes")
+        assertEquals(listOf("clear"), did)
+        none("card")
+    }
+
+    @Test fun `stops without a destination, and nothing at all`() {
+        show(Fake.onTheWay.copy(dest = null), page = RidePage.ROUTE)
+        compose.onNodeWithText("Not set yet").assertExists()
+        tap("set_destination")
+        pick()
+        tap("pin_change")
+        assertEquals("the stops stay", listOf("DEST Lonavala railway station, Lonavala, Maharashtra"), did)
+        change { it.copy(dest = null, stops = emptyList()) }
+        none("add_stop")
+        none("route_clear")
+        compose.onNodeWithText("Set a destination").assertExists()
+    }
+
+    @Test fun `without a signal the route stays as it is`() {
+        show(Fake.onTheWay.copy(connected = false), page = RidePage.ROUTE)
+        for (tag in listOf("change_destination", "route_clear")) compose.onNodeWithTag(tag).assertIsNotEnabled()
+        compose.onNodeWithText("No signal. The route can change once it's back.").assertExists()
+        tap("route_dest")
+        for (tag in listOf("place_change", "route_clear")) compose.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("card"))).assertIsNotEnabled()
     }
 
     @Test fun `thinking twice about removing one`() {

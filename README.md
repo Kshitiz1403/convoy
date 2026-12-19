@@ -191,8 +191,16 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   anyway; it isn't brought up again for 12 hours unless someone's version changes. Friends who haven't opened Convoy for
   two weeks don't count. Versions before 0.23.0 don't say which one they are, so they show as "*an older one*".
 - **Before you leave**: tap **Where to?** to search, or hold the map, and pick **Destination**. From then on the large number is how long
-  the whole way takes, with all its stops, and under it when you'd get there. Tap it for directions, to add a stop or to take it off.
-  - A black circle on the map is riding, an outline isn't. Once you've moved the map, **Recentre** brings back you and your friends.
+  the whole way takes, with all its stops, and under it when you'd get there. Tap it for directions, to go somewhere else or to clear it.
+  - A black circle on the map is riding, an outline isn't. Once you've moved the map, the crosshair puts you back in the middle.
+- **Going somewhere else**: tap where you're going, then **Change**, and pick the new place. If there are stops to come, Convoy asks:
+  **Keep** them for the same ride, or **Drop** them for a new trip. It changes for everyone at once, and friends who are riding
+  hear it as one message. If the new place is one of the stops, that stop leaves the list: the ride now ends there.
+  - **Clear route**, there and on the **Route** page, takes off the destination, the stops and the regroup point. It asks first.
+  - **A finished route goes by itself**: 12 hours after someone was last at the destination, if nobody is riding and nothing was added
+    to it since. Plans and trips that haven't got to their end stay.
+  - Without a signal the destination and the route can't be changed. A change that got through an hour later would undo
+    what friends did meanwhile.
 - **Stops on the way**: pick a place the same way and tap **Stop** (up to 9). Convoy puts it where it adds the
   least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the
   order, for everyone, and **Add a stop** adds more. To drag them, tap **Drag stops instead** on that page; the
@@ -211,7 +219,7 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   - Not going to one? Tap it, then **Skip for me**. **Remove for all** (tap it twice) takes it off the route. If your next
     stop changes because of someone else, Convoy tells you, as your directions still lead to the old one.
   - A friend waiting at a stop isn't reported as "stopped for 3 minutes". The destination and the regroup point work the
-    same way, except that the destination stays until someone removes it.
+    same way, except that the destination stays until someone changes it or clears the route.
   - Two hours after the group has left a stop, it's off everyone's way; after 12 it's removed. Stops nobody got to stay
     for another day. A regroup point only counts for 12 hours.
   - Friends need 0.21.0 to see the stops. Older versions still show the destination and regroup point.

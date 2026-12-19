@@ -237,6 +237,10 @@ interface RideActions {
     /** Sets the destination or regroup point, or adds a stop. */
     fun setPlace(kind: PlaceKind, place: Place)
     fun removePlace(place: RoutePlace)
+    /** Sets the destination, and takes everything else off the route. */
+    fun newTrip(dest: Place)
+    /** Takes everything off the route, for everyone. */
+    fun clearRoute()
     /** Puts the stops in this order (their ids), for everyone. */
     fun orderStops(ids: List<String>)
     /** Leaves a place out of my own way, or puts it back. */
@@ -354,7 +358,8 @@ interface RideActions {
 enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE, CARE, YEAR }
 
 sealed interface RideDialog {
-    data class Pin(val place: Place) : RideDialog
+    /** A place to do something with. [asDest]: it was looked for as the destination. */
+    data class Pin(val place: Place, val asDest: Boolean = false) : RideDialog
     /** One of the group's places, by [RoutePlace.id]: shown as it is now, also when someone changes it meanwhile. */
     data class PlaceMenu(val id: String) : RideDialog
     data object EndRide : RideDialog
@@ -646,6 +651,8 @@ fun RideScreen(code: String) {
             }
             override fun setPlace(kind: PlaceKind, place: Place) = Ride.setPlace(kind, place)
             override fun removePlace(place: RoutePlace) = Ride.removePlace(place)
+            override fun newTrip(dest: Place) = Ride.goTo(dest, newTrip = true)
+            override fun clearRoute() = Ride.clearRoute()
             override fun orderStops(ids: List<String>) = Ride.orderStops(ids)
             override fun skipPlace(place: RoutePlace, skip: Boolean) = Ride.skipPlace(place, skip)
             override fun navigate(lat: Double, lng: Double) {
@@ -941,9 +948,12 @@ fun RideContent(
     var searchFor by remember { mutableStateOf("") }
     /** Looking for a place from the route page: back to it afterwards, not to the map. */
     var forRoute by remember { mutableStateOf(false) }
-    fun search(fromRoute: Boolean = false) {
+    /** Looking for where the group should go, so what's picked needn't be asked. */
+    var forDest by remember { mutableStateOf(false) }
+    fun search(fromRoute: Boolean = false, dest: Boolean = false) {
         searchFor = ""
         forRoute = fromRoute
+        forDest = dest
         page = RidePage.SEARCH
     }
     fun pinDone() {
@@ -962,6 +972,7 @@ fun RideContent(
     LaunchedEffect(state.shared) {
         val shared = state.shared ?: return@LaunchedEffect
         forRoute = false
+        forDest = false
         page = RidePage.MAP
         dialog = null
         sharedProblem = null
@@ -1047,6 +1058,9 @@ fun RideContent(
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
         Route.of(state.dest, state.regroup, state.stops, state.visits, now)
     }
+    val ridingNow = StopText.others(state.riders, myId, now).map { it.name }.sorted()
+    /** Stops somebody on this ride still has to get to: me, or a friend who's riding. */
+    val toCome = route.toCome(StopText.others(state.riders, myId, now).map { it.uid } + myId)
     // Centre on what the card is about once it's up: in the part of the map it leaves free.
     LaunchedEffect(aim, cardOnMap > 0) {
         val a = aim
@@ -1332,7 +1346,7 @@ fun RideContent(
                     session = search,
                     onPick = { p ->
                         page = RidePage.MAP
-                        dialog = RideDialog.Pin(p)
+                        dialog = RideDialog.Pin(p, asDest = forDest)
                         aim = Aim(p.lat, p.lng, 13.0)
                     },
                     onBack = { page = if (forRoute) RidePage.ROUTE else RidePage.MAP },
@@ -1348,7 +1362,10 @@ fun RideContent(
                 onDragging = actions::setDragStops,
                 onOrder = actions::orderStops,
                 onAddStop = { search(fromRoute = true) },
-                onSetDestination = { search(fromRoute = true) },
+                onDestination = { search(fromRoute = true, dest = true) },
+                onClear = { page = RidePage.MAP; actions.clearRoute() },
+                online = state.connected,
+                riding = ridingNow,
                 onBack = { page = RidePage.MAP },
             )
             RidePage.SETTINGS -> SettingsScreen(
@@ -1416,8 +1433,13 @@ fun RideContent(
                     me = me,
                     placeName = actions::placeName,
                     dest = state.dest,
+                    stops = toCome,
                     stopsFull = route.full,
+                    asDest = d.asDest,
+                    online = state.connected,
+                    riding = ridingNow,
                     onSet = { kind, place -> actions.setPlace(kind, place); pinDone() },
+                    onNewTrip = { actions.newTrip(it); pinDone() },
                     onClose = ::pinDone,
                 )
                 is RideDialog.PlaceMenu -> route.find(d.id)?.let { p ->
@@ -1430,7 +1452,10 @@ fun RideContent(
                         watch = { on -> actions.watchArrivals(p.id.takeIf { on }) },
                         onNavigate = { dialog = null; actions.navigate(p.place.lat, p.place.lng) },
                         onShow = { dialog = null; page = RidePage.MAP; mapHandle.focus(p.place.lat, p.place.lng, 14.0) },
-                        onAddStop = { dialog = null; search(fromRoute = page == RidePage.ROUTE) },
+                        stops = toCome.size,
+                        online = state.connected,
+                        onChange = { dialog = null; search(fromRoute = page == RidePage.ROUTE, dest = true) },
+                        onClear = { dialog = null; page = RidePage.MAP; actions.clearRoute() },
                         onSkip = { skip -> dialog = null; actions.skipPlace(p, skip) },
                         onRemove = { dialog = null; actions.removePlace(p) },
                         onClose = { dialog = null },
