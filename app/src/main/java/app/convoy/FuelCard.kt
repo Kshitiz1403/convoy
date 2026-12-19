@@ -313,7 +313,7 @@ private fun ColumnScope.FuelForm(
                 if (range != null) {
                     Text(if (adding) "About ${FuelText.about(range)} km, with what was left" else "About ${FuelText.about(range)} km", style = MaterialTheme.typography.titleMedium)
                 }
-                Text("Friends see how far you can go, and you all hear it at 50 and 20 km.", style = MaterialTheme.typography.bodyMedium)
+                Text("You hear at 50 and 20 km. Friends see how far you can go.", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

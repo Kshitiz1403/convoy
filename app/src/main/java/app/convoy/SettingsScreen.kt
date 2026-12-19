@@ -295,7 +295,7 @@ fun SettingsScreen(
                 )
                 SwitchRow_(
                     Ic.of(Reason.FUEL), "Fuel range",
-                    if (settings.fuel) "Tap the petrol pump at the bottom of the map and say what's in the tank. Friends see how far you can go, and you all hear at 50 and 20 km."
+                    if (settings.fuel) "Tap the petrol pump at the bottom of the map and say what's in the tank. You hear at 50 and 20 km, and so do friends who have this on."
                     else "Counts down how far your tank still goes, and warns you when yours or a friend's gets low",
                     settings.fuel, actions::setFuelOn,
                 )
