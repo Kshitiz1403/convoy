@@ -1170,14 +1170,15 @@ fun RideContent(
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
-            map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
+            val alarm = state.rideActive && cards.any { it.uid != state.myId }
+            CompositionLocalProvider(LocalMapAlarm provides alarm) { map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
                 dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
                 aim = Aim(lat, lng, null)
             }) { id ->
                 // A friend, or one of the group's places: the same as tapping them in the panels.
                 if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
                 else friends.firstOrNull { it.uid == id }?.let { dialog = RideDialog.Rider(it.uid) }
-            }
+            } }
         }
 
         // --- top: group bar, notices, friends, halt cards ---

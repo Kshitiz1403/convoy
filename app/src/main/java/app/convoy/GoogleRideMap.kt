@@ -129,16 +129,25 @@ fun GoogleRideMap(
         }
     }
 
-    // Dark map at night: a JSON style works with both Google renderers (the built-in dark scheme
-    // needs the latest one, which older phones and emulators may not load). Free: no map ID involved.
+    // Black and white, with only roads, water and place names. A JSON style works with both Google renderers (the built-in
+    // dark scheme needs the latest one, which older phones and emulators may not load). Free: no map ID involved.
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
-    val nightStyle = remember(dark) { if (dark) MapStyleOptions.loadRawResourceStyle(context, R.raw.map_night) else null }
+    val alarm = LocalMapAlarm.current
+    val style = remember(dark, alarm) {
+        MapStyleOptions.loadRawResourceStyle(
+            context,
+            when {
+                alarm -> if (dark) R.raw.map_ink_red_night else R.raw.map_ink_red
+                else -> if (dark) R.raw.map_ink_night else R.raw.map_ink
+            },
+        )
+    }
 
     GoogleMap(
         modifier = modifier,
         cameraPositionState = camera,
-        properties = MapProperties(mapStyleOptions = nightStyle),
+        properties = MapProperties(mapStyleOptions = style),
         uiSettings = MapUiSettings(
             compassEnabled = false,
             indoorLevelPickerEnabled = false,

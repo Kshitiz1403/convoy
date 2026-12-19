@@ -1,5 +1,6 @@
 package app.convoy
 
+import androidx.compose.runtime.compositionLocalOf
 import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,9 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.tan
+
+/** A friend's halt is on screen: the map turns red with it. */
+val LocalMapAlarm = compositionLocalOf { false }
 
 /** Something drawn on the map: a rider, the destination, the regroup point, or a halt. */
 data class MapPoint(
