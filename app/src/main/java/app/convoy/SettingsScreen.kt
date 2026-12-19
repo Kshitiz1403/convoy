@@ -63,6 +63,8 @@ fun SettingsScreen(
     rideActive: Boolean = false,
     pastRides: List<PastRide>? = null,
     onPastRides: () -> Unit = {},
+    care: List<CareState> = emptyList(),
+    onCare: () -> Unit = {},
     initialMedical: Boolean = false,
 ) {
     var medicalOpen by remember { mutableStateOf(initialMedical) }
@@ -286,6 +288,11 @@ fun SettingsScreen(
                 )
 
                 Section("Your bike")
+                Row_(
+                    Ic.care, "Bike care", CareText.summary(care),
+                    iconTint = if (care.any { it.level == CareLevel.DUE }) colors.error else colors.onSurfaceVariant,
+                    onClick = onCare, tag = "bike_care",
+                )
                 SwitchRow_(
                     Ic.of(Reason.FUEL), "Fuel range",
                     if (settings.fuel) "Tell Convoy what's in the tank and it counts down as you ride. Your group sees it, and you all hear at 50 and 20 km."

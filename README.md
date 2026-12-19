@@ -16,6 +16,7 @@ A small Android app for riding in a group of 2–3 friends:
 - **An SOS that reaches everyone**: friends who aren't riding too, with Convoy closed, and your family by text. It opens a card
   with 112, where you are, and what a doctor would ask.
 - **Family can follow along** on a web page, without Convoy: just this ride, or every ride of the group.
+- **Bike care**: reminds you of the chain, the service, insurance and PUC in time.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
 
@@ -272,6 +273,15 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     stop for fuel, Convoy reminds you to tell it.
   - It's an estimate: your mileage varies, and kilometres ridden without Convoy only count if you enter odometer readings.
   - Turn it off in ⚙️ → Your bike → **Fuel range**.
+- **Bike care** (⚙️ → Your bike → **Bike care**): fill in what you want to be reminded of; nothing is said about the rest.
+  - **Chain**: every 300 to 1,000 km. **Service**: every 3,000 to 10,000 km, or after some months, whichever comes first. Say how
+    many kilometres ago you last did it, and tap **Done now** the next time.
+  - **Insurance** and **PUC** (the pollution certificate): the last day they're good for. Convoy mentions them 30 and 14 days before.
+  - Kilometres are the ones you ride with Convoy, or what your odometer readings say if that's more: so if you ride without Convoy too,
+    an odometer reading now and then keeps it right.
+  - The reminder is on the map when you open Convoy, not during a ride. **Done** starts counting again; **✕** puts it off for three days.
+    If you don't open Convoy, you aren't reminded.
+  - It stays on your phone, and isn't shared with your group. A new phone starts empty.
 - **Crash detection (beta, off by default: ⚙️ → During a ride)**: a hard jolt at 25+ km/h followed by 20 seconds
   without riding on starts a loud 30-second countdown with a big **I'M OK** button (over Google Maps too, if
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
@@ -406,7 +416,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); when the bike needs something (`CareTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Family's web page | `node tools/test-live-page.js` | What `hosting/live.html` says during, before and after a ride, for one rider and for a group |
 | Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
@@ -464,6 +474,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `ConvoyMessagingService.kt` | Receives the pushes (even with Convoy closed) and shows the Join or SOS notification |
 | `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
 | `FamilyLink.kt` | The links family follows a ride on: what their page is told, and the share card |
+| `Care.kt`, `CareUi.kt` | Bike care: what's due when and how that reads (pure logic, unit-tested); its page and the reminder on the map |
 | `Talk.kt`, `TalkUi.kt` | Hold to talk: recording (through the helmet if it can), sending, playing what friends say; the button and its cards |
 | `functions/index.js`, `functions/messages.js` | The only server code: turns "ride started" and an SOS in the database into a push to the group |
 | `hosting/` | The group link page, the page family follows a ride on (`live.html`) and `assetlinks.json` (`firebase deploy --only hosting`) |

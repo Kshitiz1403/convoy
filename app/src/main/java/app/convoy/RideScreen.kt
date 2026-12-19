@@ -168,6 +168,12 @@ data class RideUiState(
     /** Hold to talk: what I'm doing, and what friends said lately, newest first. */
     val talk: TalkState = TalkState.Idle,
     val heard: List<Said> = emptyList(),
+    /** Bike care: how what I filled in stands, and what I've put off until when. */
+    val care: List<CareState> = emptyList(),
+    val careLater: Map<CareItem, Long> = emptyMap(),
+    /** Every metre ridden with Convoy, and the latest odometer reading: for filling in when something was last done. */
+    val riddenM: Double = 0.0,
+    val odometer: Odometer? = null,
 ) {
     /** Someone outside the group can see where I am on this ride. */
     val followed: Boolean get() = familyOn || groupLink != null
@@ -253,6 +259,7 @@ interface RideActions {
     /** The same for every ride of the group: one link, for everyone. */
     fun shareGroupLink()
     fun stopGroupLink()
+    val care: CareActions
     /** The talk button is held, and let go again ([send] false: never mind). */
     fun talk()
     fun talked(send: Boolean)
@@ -359,7 +366,7 @@ interface RideActions {
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
-enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE }
+enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE, CARE }
 
 sealed interface RideDialog {
     data class Pin(val place: Place) : RideDialog
@@ -475,6 +482,14 @@ fun RideScreen(code: String) {
     val askOdometer by Ride.askOdometer.collectAsStateWithLifecycle()
     val endedRide by PastRides.ended.collectAsStateWithLifecycle()
     val odometerNow = remember(askOdometer, endedRide, rideActive) { Ride.prefs.odometer?.expectedKm(Ride.prefs.riddenM) }
+    // Bike care: worked out again when a ride adds kilometres, a reading comes in, or the day changes.
+    var careRecords by remember { mutableStateOf(Ride.prefs.care) }
+    var careLater by remember { mutableStateOf(Ride.prefs.careLater) }
+    val today = Care.today(now)
+    val odometer = remember(askOdometer, endedRide, rideActive, riddenM) { Ride.prefs.odometer }
+    val careStates = remember(careRecords, riddenM, odometer, today) {
+        CareItem.entries.mapNotNull { item -> careRecords[item]?.let { Care.state(item, it, riddenM, odometer, today) } }
+    }
     val times by Ride.etas.times.collectAsStateWithLifecycle()
     val arrivalsWatched = remember { MutableStateFlow<String?>(null) }
     LaunchedEffect(arrivalTimes) {
@@ -679,6 +694,23 @@ fun RideScreen(code: String) {
                 }
             }
             override fun stopGroupLink() = FamilyLink.stopForGroup()
+            override val care = object : CareActions {
+                override fun save(item: CareItem, record: CareRecord?) {
+                    careRecords = if (record == null) careRecords - item else careRecords + (item to record)
+                    Ride.prefs.care = careRecords
+                    putOff(careLater - item) // filled in anew: whatever was put off before doesn't count
+                }
+                override fun done(item: CareItem) {
+                    val record = careRecords[item] ?: return
+                    save(item, Care.done(record, Ride.riddenM.value, Ride.prefs.odometer, Care.today(System.currentTimeMillis())))
+                    Usage.count(Use.CARE)
+                }
+                override fun later(item: CareItem) = putOff(careLater + (item to Ride.now() + Care.LATER_MS))
+                private fun putOff(all: Map<CareItem, Long>) {
+                    careLater = all
+                    Ride.prefs.careLater = all
+                }
+            }
             override fun talk() {
                 if (Talk.allowed(context)) Talk.press(context) else micPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -874,6 +906,7 @@ fun RideScreen(code: String) {
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink, talk = talk, heard = heard,
+            care = careStates, careLater = careLater, riddenM = riddenM, odometer = odometer,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -941,6 +974,12 @@ fun RideContent(
     fun showPastRides() {
         pastRidesFrom = page
         page = RidePage.PAST_RIDES
+    }
+    /** Bike care opens from its reminder on the map and from Settings. */
+    var careFrom by remember { mutableStateOf(RidePage.SETTINGS) }
+    fun showCare() {
+        careFrom = page
+        page = RidePage.CARE
     }
     val dismissed = remember { mutableStateListOf<String>() }
     /** The finger has slid away from the talk button: letting go cancels. */
@@ -1157,6 +1196,16 @@ fun RideContent(
                         if (state.update is UpdateState.Available) dialog = RideDialog.Update else actions.update()
                     }
                 }
+                // Before a ride, not during: nobody oils a chain at 80.
+                if (!state.rideActive) {
+                    val mention = Care.toMention(state.care, state.careLater, now)
+                    mention.firstOrNull()?.let { s ->
+                        CareBanner(
+                            s, more = mention.size - 1, onOpen = ::showCare, onDone = { actions.care.done(s.item) },
+                            onLater = { mention.forEach { actions.care.later(it.item) } },
+                        )
+                    }
+                }
                 // Centres on them behind their card, so closing it leaves them in view.
                 FriendStrip(friends, me, now, ids, route, onShare = actions::shareCode) { r ->
                     dialog = RideDialog.Rider(r.uid)
@@ -1308,7 +1357,10 @@ fun RideContent(
                 onBack = { page = RidePage.MAP },
                 pastRides = state.pastRides,
                 onPastRides = ::showPastRides,
+                care = state.care,
+                onCare = ::showCare,
             )
+            RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
             RidePage.PAST_RIDES -> PastRidesPage(state.pastRides, now, onOpen = { actions.openRide(it) }, onBack = { page = pastRidesFrom })
             RidePage.MAP -> Unit
         }

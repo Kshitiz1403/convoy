@@ -204,6 +204,7 @@ object Ic {
     @DrawableRes val medical = R.drawable.ic_medical
     @DrawableRes val family = R.drawable.ic_family
     @DrawableRes val talk = R.drawable.ic_mic
+    @DrawableRes val care = R.drawable.ic_care
     @DrawableRes val intercom = R.drawable.ic_headset_mic
     @DrawableRes val volume = R.drawable.ic_volume_up
 
