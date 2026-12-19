@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -171,10 +172,9 @@ internal fun InkRide(
     BackHandler(enabled = open) { onOpen(false) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val sizes = remember(maxWidth, maxHeight) { InkSizes(small = maxHeight < 740.dp || maxWidth < 380.dp) }
-        val fadePx = with(LocalDensity.current) { 36.dp.roundToPx() } // of the 72 it fades over: marks stay clear of most of it
         // A faint edge under the status bar, so the clock can be read over the map.
         if (alarm == null) Box(Modifier.fillMaxWidth().height(64.dp).background(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0.85f), ink.land.copy(alpha = 0f)))))
-        else if (!open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height - fadePx) })
+        else if (!open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height) })
 
         if (open) Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))
@@ -190,7 +190,7 @@ internal fun InkRide(
         }
 
         Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth()) {
-            if (!open) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
+            if (!open) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp), verticalAlignment = Alignment.Bottom) {
                 credit?.invoke()
                 Spacer(Modifier.weight(1f))
                 actions.everyone?.let { back ->
@@ -201,7 +201,7 @@ internal fun InkRide(
             }
             val fade = 56.dp
             val density = LocalDensity.current
-            val below = WindowInsets.navigationBars.getBottom(density) + with(density) { sizes.below.roundToPx() }
+            val below = WindowInsets.navigationBars.getBottom(density) + with(density) { (sizes.below + fade - 12.dp).roundToPx() }
             Column(
                 Modifier.fillMaxWidth().drawBehind {
                     val h = fade.toPx()
@@ -272,7 +272,7 @@ internal fun BigText(big: String, unit: String?, size: Dp, unitSize: Dp, color: 
         fun bigStyle(s: Dp) = with(density) {
             TextStyle(
                 fontFamily = Geist, fontWeight = FontWeight(if (unit == null) 500 else 450), fontSize = s.toSp(), letterSpacing = (-0.06).em,
-                lineHeight = (s * if (unit == null) 0.95f else 0.74f).toSp(), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                lineHeight = (s * if (unit == null) 0.95f else 0.74f).toSp(), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Tight),
             )
         }
         fun unitStyle(s: Dp) = with(density) { TextStyle(fontFamily = Geist, fontWeight = FontWeight(500), fontSize = s.toSp(), letterSpacing = (-0.02).em) }
