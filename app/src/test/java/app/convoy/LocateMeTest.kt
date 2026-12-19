@@ -85,7 +85,7 @@ class LocateMeTest {
         settle()
         tapCentre()
         assertEquals(0, locateCalls)
-        assertEquals(1, focused.size)
+        assertEquals("on me, not between me and friends who aren't riding", listOf(Fake.me.lat to Fake.me.lng), focused)
         compose.onNodeWithTag("center_me").assertDoesNotExist() // it's back
     }
 

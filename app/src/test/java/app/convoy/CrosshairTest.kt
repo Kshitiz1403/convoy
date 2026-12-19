@@ -55,7 +55,7 @@ class CrosshairTest {
         show(Fake.notRiding)
         compose.onNodeWithTag("center_me").assertDoesNotExist()
         move()
-        compose.onNodeWithTag("center_me").assertContentDescriptionEquals("Show everyone")
+        compose.onNodeWithTag("center_me").assertContentDescriptionEquals("Show me")
         noWords()
     }
 

@@ -1276,21 +1276,14 @@ fun RideContent(
                         end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
                         locate = when {
                             state.rideActive -> if (touched > 0) Locate("Show everyone", "everyone") { touched = 0 } else null
-                            // Before a ride: once the map has been moved, or there's still to find out where I am.
-                            touched > 0 || me == null -> Locate(if (me == null) "Find me" else "Show everyone", "center_me") {
+                            // Before a ride: once the map has been moved, or there's still to find out where I am. Me in the
+                            // middle, as the map itself centres it: friends who aren't riding may be anywhere.
+                            touched > 0 || me == null -> Locate(if (me == null) "Find me" else "Show me", "center_me") {
                                 touched = 0
-                                val everyone = around(friends.filter { it.lat != null && it.lng != null })
-                                when {
-                                    me == null -> {
-                                        centreWhenFound = true
-                                        actions.locateMe()
-                                    }
-                                    everyone != null && mapHandle.show(everyone) -> {
-                                        shown = everyone
-                                        shownIn = mapPadding
-                                    }
-                                    else -> mapHandle.focus(me.lat, me.lng)
-                                }
+                                if (me == null) {
+                                    centreWhenFound = true
+                                    actions.locateMe()
+                                } else mapHandle.focus(me.lat, me.lng)
                             }
                             else -> null
                         },
