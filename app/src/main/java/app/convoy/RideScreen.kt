@@ -1153,7 +1153,8 @@ fun RideContent(
     val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
     val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
     LaunchedEffect(view, mapIsFree, mapPadding) {
-        if (!mapIsFree) shown = null // wherever it goes now, it won't be what we last set
+        // During a ride: wherever it goes now, it won't be what we last set. Before one, only a touch changes that.
+        if (!mapIsFree) { if (view != null) shown = null }
         else if (view != null && (shownIn != mapPadding || KeepInView.worthIt(shown, view))) {
             repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
             if (mapHandle.show(view)) {

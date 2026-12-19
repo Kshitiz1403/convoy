@@ -16,12 +16,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.maps.CameraUpdate
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
@@ -131,6 +133,8 @@ fun GoogleRideMap(
     GoogleMap(
         modifier = modifier,
         cameraPositionState = camera,
+        // Until there's a map to see, ours rather than Google's beige.
+        googleMapOptionsFactory = { GoogleMapOptions().backgroundColor(ink.land.toArgb()) },
         properties = MapProperties(mapStyleOptions = style),
         uiSettings = MapUiSettings(
             compassEnabled = false,
