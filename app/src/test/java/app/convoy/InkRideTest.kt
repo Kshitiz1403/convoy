@@ -261,7 +261,7 @@ class InkRideTest {
 
     private fun headline(arrival: ArrivalRow.State?): Pair<String, String?> {
         val route = Route.of(Fake.dest, null, emptyList(), emptyMap(), Fake.NOW)
-        val line = placeLine(route.places.single(), route, Fake.riding, arrivalTimes = false)
+        val line = placeLine(route.places.single(), route, Fake.riding)
         return Headline.of(PlaceLine(line.place, arrival, null, "", false, false, null, null, "here", null, 0), null, Fake.me).let { it.big to it.unit }
     }
     private fun inSeconds(s: Long, rough: Boolean = false) = ArrivalRow.State.OnTheWay(s, 5_000.0, Fake.NOW, rough)

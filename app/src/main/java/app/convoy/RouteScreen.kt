@@ -81,7 +81,7 @@ internal class PlaceLine(
     val stopsBefore: Int,
 )
 
-internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalTimes: Boolean): PlaceLine {
+internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState): PlaceLine {
     val id = state.myId ?: "me"
     val me = state.me
     val here = p.isHere(id)
@@ -89,7 +89,7 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
     val start = before?.spot ?: me?.spot()
     return PlaceLine(
         place = p,
-        arrival = if (!arrivalTimes || me == null) null else EtaText.stateOf(id, me.spot(), p, route, state.times, state.now),
+        arrival = if (me == null) null else EtaText.stateOf(id, me.spot(), p, route, state.times, state.now),
         company = if (here && state.rideActive && state.connected) StopText.company(p, state.riders, state.myId, state.now) else null,
         about = listOfNotNull(
             if (p.kind == PlaceKind.STOP) "Stop ${p.number}" else p.kind.label,
@@ -98,7 +98,7 @@ internal fun placeLine(p: RoutePlace, route: Route, state: RideUiState, arrivalT
         here = here,
         done = !here && !p.aheadOf(id),
         left = p.visits[id]?.takeIf { it.at != null }?.left,
-        stretch = if (arrivalTimes) EtaText.stretchTo(id, me?.spot(), p, route, state.times, state.now) else null,
+        stretch = EtaText.stretchTo(id, me?.spot(), p, route, state.times, state.now),
         from = when (before?.kind) {
             null -> "here"
             PlaceKind.STOP -> "stop ${before.number}"

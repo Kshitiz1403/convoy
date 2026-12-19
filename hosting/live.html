@@ -42,7 +42,9 @@
 
   .credit { position: absolute; z-index: 1; right: var(--side); bottom: .25rem; max-width: calc(100% - 2 * var(--side)); margin: 0; font-size: min(.8125rem, 16px); line-height: 1.4; /* small enough to leave the map, also with large text */ background: color-mix(in srgb, var(--land) 80%, transparent); border-radius: .375rem; padding: 0 .25rem; }
   .credit a { color: inherit; }
-  #centre { position: absolute; z-index: 2; right: 1rem; top: 1rem; min-height: 3rem; padding: 0 1.125rem; border: 0; border-radius: 1.375rem; background: var(--button); color: var(--ink); font: 550 1.0625rem/1.4375rem Geist, system-ui, sans-serif; letter-spacing: -.02em; cursor: pointer; }
+  /* the app's crosshair, bottom right of the map, above the credit */
+  #centre { position: absolute; z-index: 2; right: 1rem; bottom: 2.25rem; width: 3rem; height: 3rem; padding: 0; border: 0; border-radius: 50%; background: var(--button); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .2); }
+  #centre svg { width: 1.5rem; height: 1.5rem; fill: currentColor; }
 
   /* on the map */
   .pin { width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--ink); color: var(--land); font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--land); z-index: 1; }
@@ -65,6 +67,7 @@
     .sos .live .notices { top: 14rem; }
     .live .news { bottom: 2.5rem; max-height: calc(100% - 5rem); overflow: auto; padding: 3px; margin: -3px; }
     .credit { bottom: 1rem; right: 1rem; }
+    #centre { bottom: 3rem; }
   }
 </style>
 </head>
@@ -74,7 +77,7 @@
   <div id="notices" class="notices" role="status"></div>
   <div class="map">
     <div id="map" aria-label="Map"></div>
-    <button id="centre" class="hidden" type="button">Recentre</button>
+    <button id="centre" class="hidden" type="button" aria-label="Show the whole ride"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM20.94,11c-0.46,-4.17 -3.77,-7.48 -7.94,-7.94L13,1h-2v2.06C6.83,3.52 3.52,6.83 3.06,11L1,11v2h2.06c0.46,4.17 3.77,7.48 7.94,7.94L11,23h2v-2.06c4.17,-0.46 7.48,-3.77 7.94,-7.94L23,13v-2h-2.06zM12,19c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z"/></svg></button>
     <p class="credit"><a href="https://openfreemap.org" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
   </div>
   <section class="news" aria-live="polite">

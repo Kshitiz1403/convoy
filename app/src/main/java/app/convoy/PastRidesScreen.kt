@@ -164,6 +164,8 @@ fun PastRideScreen(
     var picked by remember { mutableStateOf(ride.shown.uid) }
     var open by remember { mutableStateOf(if (askOdometer && ride.me?.uid == myId && ride.me?.odoEnd == null) RideCard.ODOMETER else null) }
     var moved by remember { mutableStateOf(false) }
+    /** The whole ride back in view, once the map is there. */
+    var fitAll by remember { mutableStateOf<(() -> Unit)?>(null) }
     BackHandler(onBack = onClose)
 
     // Null until they've been read. Again when a friend's phone saves its part while this is open.
@@ -218,9 +220,7 @@ fun PastRideScreen(
                     }
                     first = false
                 }
-                if (open == null && moved) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 8.dp)) {
-                    InkWord("Recentre", "ride_fit", modifier = Modifier.padding(horizontal = 16.dp), onMap = true) { recentre() }
-                }
+                SideEffect { fitAll = ::recentre }
             }
 
             // --- top ---
@@ -243,7 +243,11 @@ fun PastRideScreen(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }
                     .background(Brush.verticalGradient(0f to ink.land.copy(alpha = 0f), 0.25f to ink.land)),
             ) {
-                if (mapProvider == MapProvider.OPENFREEMAP) Box(Modifier.padding(start = 12.dp)) { MapCredit() }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
+                    if (mapProvider == MapProvider.OPENFREEMAP) MapCredit()
+                    Spacer(Modifier.weight(1f))
+                    fitAll?.takeIf { moved }?.let { LocateButton(Locate("Show the whole ride", "ride_fit", it)) }
+                }
                 Column(Modifier.navigationBarsPadding().padding(horizontal = sizes.side).padding(top = 36.dp, bottom = sizes.below)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = sizes.aboveHalt), horizontalArrangement = Arrangement.SpaceBetween) {
                         InkName("${RideText.short(s.movingMs)} riding", "ride_riding")

@@ -54,6 +54,19 @@ class ScreenshotTest {
         then: () -> Unit = {},
     ) = shoot(name, dark, then) { RideContent(state, settings, NoActions(), FakeMap, dialog, page) }
 
+    /** Once the map has been moved: the crosshair that brings everyone back, bottom right. */
+    private fun moved(name: String, state: RideUiState = Fake.riding, dark: Boolean = false) {
+        val handles = mutableSetOf<MapHandle>()
+        val map: MapSlot = { h, riders, places, trails, padding, longPress, tap -> handles += h; FakeMap(h, riders, places, trails, padding, longPress, tap) }
+        shoot(name, dark, then = { compose.runOnUiThread { handles.forEach { it.onTouched() }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; compose.mainClock.advanceTimeBy(1_000) }) {
+            RideContent(state, Fake.settings, NoActions(), map)
+        }
+    }
+    @Test fun mapMoved() = moved("05x_map_moved_crosshair")
+    @Test fun mapMovedDark() = moved("05x_map_moved_crosshair_dark", dark = true)
+    @Test fun mapMovedBefore() = moved("05y_map_moved_before_a_ride", Fake.notRiding)
+    @Test fun mapMovedPastRide() = moved("05z_map_moved_past_ride", withRides.copy(openRide = Fake.ride.id))
+
     @Test fun join() = shoot("01_join") { JoinContent("Asha", "", busy = false, error = null, {}, {}, {}, {}) }
     @Test fun joinDark() = shoot("01_join_dark", dark = true) { JoinContent("Asha", "K7QX2M", false, null, {}, {}, {}, {}) }
     @Test fun joinFromLink() = shoot("01b_join_from_link") {
@@ -205,9 +218,7 @@ class ScreenshotTest {
         settings = Fake.settings.copy(intercomHalt = true, mediaAccess = false),
     )
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
-    @Test fun loudHaltsOff() = ride("08g_settings_loud_halts_off", page = RidePage.SETTINGS, settings = Fake.settings.copy(loudHalts = false))
-    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
-    @Test fun loudHaltsOn() = ride("08g_settings_loud_halts_on_dark", dark = true, page = RidePage.SETTINGS)
+    @Test fun settingsDuringARideDark() = ride("08g_settings_during_a_ride_dark", dark = true, page = RidePage.SETTINGS)
     @Test fun arrivalTimes() = ride("21_arrival_times", Fake.riding.copy(times = Fake.times))
     @Test fun arrivalTimesDark() = ride("21_arrival_times_dark", Fake.riding.copy(times = Fake.times), dark = true)
     @Test fun arrivalTimesEveryone() = ride(
@@ -278,7 +289,9 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
     @Test fun breakReminderSettingDark() = ride("23_settings_break_reminder_dark", page = RidePage.SETTINGS, dark = true)
     @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
-    @Test fun arrivalTimesSetting() = ride("21d_settings_arrival_times", page = RidePage.SETTINGS)
+    @Test fun settingsMap() = ride("21d_settings_map", page = RidePage.SETTINGS)
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    @Test fun settingsNeedsOverlay() = ride("21e_settings_floating_halt_needs_permission", page = RidePage.SETTINGS, settings = Fake.settings.copy(canOverlay = false))
     @Test fun stopsOnTheWay() = ride("22_stops_on_the_way", Fake.onTheWay)
     @Test fun stopsOnTheWayDark() = ride("22_stops_on_the_way_dark", Fake.onTheWay, dark = true)
     @Test fun stopsAtAStop() = ride("22b_stops_at_a_stop", Fake.atBreakfast)
@@ -292,7 +305,7 @@ class ScreenshotTest {
         ),
         dark = true, page = RidePage.ROUTE,
     )
-    @Test fun stopsRouteNoTimes() = ride("22j_stops_route_no_times", Fake.onTheWay, page = RidePage.ROUTE, settings = Fake.settings.copy(arrivalTimes = false))
+    @Test fun stopsRouteNoTimes() = ride("22j_stops_route_no_times", Fake.onTheWay, page = RidePage.ROUTE)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun stopsRouteSmall() = ride("22k_stops_route_small_phone", Fake.onTheWay, page = RidePage.ROUTE)
     @Test fun stopsDragging() = dragging("22i_stops_dragging")

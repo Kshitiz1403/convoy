@@ -103,12 +103,27 @@ internal data class Alarm(
     val others: List<String> = emptyList(),
 )
 
+/** The way back on a map: what it says to a screen reader, its test tag, and what it does. */
+internal class Locate(val label: String, val tag: String, val go: () -> Unit)
+
+/**
+ * The usual crosshair, bottom right of the map, and only once there's somewhere to go back to: everyone in view, or
+ * me, with north up. The same before, during and after a ride; no words.
+ */
+@Composable
+internal fun LocateButton(locate: Locate, modifier: Modifier = Modifier) {
+    val ink = ink()
+    Surface(onClick = locate.go, shape = CircleShape, color = ink.tint, contentColor = ink.ink, shadowElevation = 2.dp, modifier = modifier.testTag(locate.tag)) {
+        Icon(painterResource(R.drawable.ic_locate), locate.label, Modifier.padding(13.dp).size(24.dp))
+    }
+}
+
 /** What the riding screen can do. Null: not possible now, so not there. */
 internal class InkActions(
     val halt: (Reason) -> Unit, val call: (RoadCall) -> Unit,
     val go: (RoutePlace) -> Unit, val search: () -> Unit, val route: () -> Unit, val share: () -> Unit,
     val settings: () -> Unit, val end: () -> Unit,
-    val phone: (() -> Unit)?, val fuel: (() -> Unit)?, val everyone: (() -> Unit)?,
+    val phone: (() -> Unit)?, val fuel: (() -> Unit)?, val locate: Locate?,
     val talk: (@Composable (Modifier) -> Unit)?,
     val dismiss: () -> Unit, val navigate: (() -> Unit)?, val callThem: (() -> Unit)?, val help: (() -> Unit)?,
 )
@@ -157,11 +172,7 @@ internal fun InkRide(
                 if (!open) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp), verticalAlignment = Alignment.Bottom) {
                     credit?.invoke()
                     Spacer(Modifier.weight(1f))
-                    actions.everyone?.let { back ->
-                        Surface(onClick = back, shape = CircleShape, color = ink.tint, contentColor = ink.ink, shadowElevation = 2.dp, modifier = Modifier.testTag("everyone")) {
-                            Text("Everyone", style = InkText.small, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 13.dp))
-                        }
-                    }
+                    actions.locate?.let { LocateButton(it) }
                 }
                 val fade = 56.dp
                 val density = LocalDensity.current

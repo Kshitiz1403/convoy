@@ -171,7 +171,7 @@ The APK ends up at `Convoy.apk` in this folder.
    - **Samsung**: App info → Battery → **Unrestricted**
    - **OnePlus / Oppo / Realme / Vivo**: App info → Battery → allow background activity / **No restrictions**
    - More: <https://dontkillmyapp.com>
-6. **Settings** → **Floating Halt** → allow *Display over other apps*.
+6. **Settings** → During a ride → **Floating Halt** → **Allow**, then allow *Display over other apps*.
 
 **Test it at home before the first ride.** Start a ride on two phones, call a halt on one, and check
 that the other phone alarms and speaks within a few seconds. The caller should hear "… got it".
@@ -181,8 +181,6 @@ phone up, even from zero: to at least 60% in a headset (Android won't go much hi
 way from the phone's own speaker. Your volumes and music come back when it has finished speaking. Other messages
 (road calls, "Amit got it") keep your **media** volume. Two things Convoy can't change: the intercom's own volume
 knob, and Do Not Disturb set to silence everything. So check with your helmet on that a halt is loud enough.
-To keep your own volume instead, turn off Settings → During a ride → **Louder for halts**. The music still
-pauses, but with media volume at zero you won't hear the words, not even for an SOS.
 
 ## On a ride
 
@@ -231,12 +229,12 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - Convoy asks Google again every 5 to 15 minutes, for you while Convoy is on screen and for your friends only while
     you have that list open, plus once an hour for the way from each stop to the next. If Google can't say, you get a
     rough time without traffic, marked "*about*". On 14 test trips most of those were within 25%, but some were well off.
-  - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Turn it off in
-    Settings → Map → **Arrival times** and nothing is sent.
+  - To work them out, Google (or OpenStreetMap's routing server) gets riders' positions, without names. Settings → Map
+    says so too. They're always on.
 - **The riding screen** is the map, how long until your next stop, **Talk**, **More** and **Halt**. Tap the time for directions in Google
   Maps. Tap **More**, or pull up, for the rest: heads-ups, halts with a reason, SOS, calling, the route, sharing and settings.
   - The map keeps you and your friends in view by itself, with how far they are or how long they've been stopped beside their name.
-    Move it yourself and it waits 20 seconds, or until you tap **Everyone**. Tap a friend for their card.
+    Move or turn it yourself and it waits 20 seconds, or until you tap the crosshair; then north is up again. Tap a friend for their card.
   - A friend's halt fills the screen in red. **X** puts it away; under **More**, **Call** then calls them.
   - Right after **Start ride**, **Halt** waits a moment, as they're in the same spot.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.
@@ -333,7 +331,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     details, and can't be guessed. With no news for a few minutes the page says so, and that it's usually a stretch without network.
 - **Regrouping**: hold the map at a spot, then **Regroup**. Everyone gets an alert with the distance.
 - **Ride trails**: everyone's path from the last 3 hours is drawn, yours in black and friends' in grey, so you can see who took a
-  different road (turn off in Settings → Map). Each phone draws them from the positions it receives, so nothing
+  different road. Each phone draws them from the positions it receives, so nothing
   extra is stored and friends on older versions show up too. A trail starts when your Convoy started
   receiving, and is gone if Convoy is closed. After the ride, the whole ride's trails are in **Past rides**.
 - **Getting to a friend** (say they've broken down): tap them on the map,

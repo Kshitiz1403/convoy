@@ -36,11 +36,11 @@ object Roads {
         google = GoogleRoadTimes(apiKey, context.packageName, Sys.signingSha1(context))
     }
 
-    suspend fun times(from: List<Spot>, to: Spot, twoWheeler: Boolean, onGoogleMap: Boolean): List<RoadTrip?> {
+    suspend fun times(from: List<Spot>, to: Spot, onGoogleMap: Boolean): List<RoadTrip?> {
         val g = google.takeIf { onGoogleMap }
         Diag.log("arrival times: asking ${if (g != null) "Google" else "OpenStreetMap"} for ${from.size}")
         return withFallback(
-            google = g?.let { { f, t -> it.times(f, t, twoWheeler) } },
+            google = g?.let { { f, t -> it.times(f, t) } },
             fallback = OsmRoadTimes::times,
             onGoogleFailed = {
                 // Once is enough to know about: with the daily cap reached, every later request fails the same way.
@@ -85,7 +85,7 @@ object Roads {
  * The key is restricted to this app, hence the package name and certificate.
  */
 class GoogleRoadTimes(private val apiKey: String, private val packageName: String, private val certSha1: String?) {
-    suspend fun times(from: List<Spot>, to: Spot, twoWheeler: Boolean): List<RoadTrip?> = withContext(Dispatchers.IO) {
+    suspend fun times(from: List<Spot>, to: Spot): List<RoadTrip?> = withContext(Dispatchers.IO) {
         val headers = buildMap {
             put("X-Goog-Api-Key", apiKey)
             put("X-Goog-FieldMask", "originIndex,duration,distanceMeters,condition,status")
@@ -93,13 +93,14 @@ class GoogleRoadTimes(private val apiKey: String, private val packageName: Strin
             certSha1?.let { put("X-Android-Cert", it) }
         }
         Usage.count(Use.GOOGLE_TIME, from.size) // what Google counts: one for each way asked about
-        parse(Http.post(URL, request(from, to, twoWheeler), headers), from.size)
+        parse(Http.post(URL, request(from, to), headers), from.size)
     }
 
     companion object {
         private const val URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 
-        fun request(from: List<Spot>, to: Spot, twoWheeler: Boolean): String {
+        /** For two-wheelers, with traffic. */
+        fun request(from: List<Spot>, to: Spot): String {
             fun waypoint(s: Spot) = JSONObject().put(
                 "waypoint",
                 JSONObject().put("location", JSONObject().put("latLng", JSONObject().put("latitude", s.lat).put("longitude", s.lng))),
@@ -107,7 +108,7 @@ class GoogleRoadTimes(private val apiKey: String, private val packageName: Strin
             return JSONObject()
                 .put("origins", JSONArray(from.map(::waypoint)))
                 .put("destinations", JSONArray(listOf(waypoint(to))))
-                .put("travelMode", if (twoWheeler) "TWO_WHEELER" else "DRIVE")
+                .put("travelMode", "TWO_WHEELER")
                 .put("routingPreference", "TRAFFIC_AWARE")
                 .toString()
         }
