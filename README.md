@@ -11,6 +11,7 @@ A small Android app for riding in a group of 2–3 friends:
 - **Stops on the way**: plan them before you leave or add them as you ride. Convoy says who's still missing at
   each one and leads you on to the next.
 - **Arrival times**: how long you still need, and when each friend gets there.
+- **Speed dial**: call a friend with two taps, without leaving for the phone app.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
 
@@ -258,9 +259,17 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   Convoy may display over other apps). If nobody taps it, everyone gets "*Emergency! Asha may have crashed*"
   with her location. A pothole (jolt, then riding on) or a phone knocked over at a standstill doesn't count.
   The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
+- **Calling a friend**: tap the phone button above the panel, then their name. There's also a **Call** button on a friend's
+  card and on their halt or SOS. With directions in front, tap the floating HALT button to get back to Convoy.
+  - Each rider adds their own number once, in ⚙️ → You → **Your phone number**. It's shared with the group, so **anyone with
+    the group code can see it**; emptying the field takes it back.
+  - For a friend who hasn't, tap **+** and pick them from your contacts. That number stays on your phone, and Convoy sees
+    only the contact you pick. Once they add their own, that one is used.
+  - Android asks once whether Convoy may make calls. If not, the phone app opens with the number filled in, one tap more.
+  - It's an ordinary call from your SIM, so it needs mobile network and goes to your helmet like any other.
 - **SOS by text (opt-in: ⚙️ → SOS texts)**: if an SOS (yours, or from crash detection) hasn't reached any
   friend's phone after 30 seconds, because there's no data on either side or nobody else is riding, Convoy texts it from your
-  SIM to the friends in the group who turned this on (their number is shared with the group while it's on)
+  SIM to the friends in the group who added their phone number (⚙️ → You)
   and to any extra numbers you added (kept on your phone only). The text says when the SOS was sent and
   where you are: "*SOS from Asha (Convoy) at 5:38 PM, 7 Dec: needs help. Location: https://maps.google.com/?q=…*".
   Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes;
@@ -361,7 +370,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
@@ -388,6 +397,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `HaltBubble.kt` | Floating HALT button drawn over other apps |
 | `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
 | `IntercomHalt.kt`, `IntercomButtons.kt` | Halt from the intercom: spotting pause-then-play (pure logic, unit-tested), and watching the music, silencing it and taking the button for the countdown |
+| `PhoneCalls.kt` | Speed dial: whose number is known, placing the call, and the card for it |
 | `SosTexts.kt`, `SmsOutbox.kt` | SOS by text: when an SOS needs texting, what it says and who gets it (pure logic, unit-tested), and sending with retries |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |

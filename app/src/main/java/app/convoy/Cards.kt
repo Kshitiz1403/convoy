@@ -46,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -190,8 +191,8 @@ internal fun Badge(@DrawableRes icon: Int, color: Color, onColor: Color) {
 }
 
 @Composable
-private fun NavigateButton(tag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag)) {
+private fun NavigateButton(tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled, shape = MaterialTheme.shapes.medium, modifier = modifier.height(56.dp).testTag(tag)) {
         Icon(painterResource(Ic.navigate), null, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
         Text("Navigate", style = MaterialTheme.typography.titleMedium)
@@ -356,7 +357,7 @@ internal fun ColumnScope.GroupPlaceCard(
     }
     if (!here) {
         Spacer(Modifier.height(8.dp))
-        NavigateButton("place_navigate", onClick = onNavigate)
+        NavigateButton("place_navigate", Modifier.fillMaxWidth(), onClick = onNavigate)
     }
 }
 
@@ -424,10 +425,11 @@ private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, /** So
 
 // --- a friend ---
 
-/** A friend: how far and how they're doing, and Navigate to where they are now. */
+/** A friend: how far and how they're doing, Call, and Navigate to where they are now. */
 @Composable
 internal fun ColumnScope.FriendCard(
-    r: Rider, color: Color, me: Fix?, now: Long, route: Route, myVersion: String, onNavigate: () -> Unit, onClose: () -> Unit,
+    r: Rider, color: Color, me: Fix?, now: Long, route: Route, myVersion: String, number: FriendNumber?,
+    onCall: () -> Unit, /** Choose their number from the contacts. */ onPickNumber: () -> Unit, onNavigate: () -> Unit, onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val status = friendStatus(r, me, now, route)
@@ -452,7 +454,26 @@ internal fun ColumnScope.FriendCard(
         fresh && r.speed >= MOVING_M_S -> "Navigate takes you to where ${r.name} is now. It won't follow them as they ride."
         else -> null
     }
-    NavigateButton("rider_navigate", enabled = located, onClick = onNavigate)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = if (number != null) onCall else onPickNumber,
+            shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            colors = if (number != null) ButtonDefaults.buttonColors(LocalSignals.current.go, LocalSignals.current.onGo) else ButtonDefaults.filledTonalButtonColors(),
+            modifier = Modifier.weight(1f).height(56.dp).testTag("rider_call"),
+        ) {
+            Icon(painterResource(if (number != null) Ic.call else Ic.add), null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(if (number != null) "Call" else "Add number", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+        NavigateButton("rider_navigate", Modifier.weight(1f), enabled = located, onClick = onNavigate)
+    }
+    // Picked by hand, so it can be the wrong one.
+    number?.pickedAs?.let {
+        TextButton(onClick = onPickNumber, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("rider_number")) {
+            Text("Calls $it from your contacts. Change", textAlign = TextAlign.Center)
+        }
+    }
     note?.let {
         Text(
             it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,

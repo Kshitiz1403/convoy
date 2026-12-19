@@ -15,7 +15,7 @@ data class Rider(
     val stillSince: Long?,
     /** True while they have a ride running. */
     val riding: Boolean,
-    /** Their own number, if they added it, so SOS texts can reach them. */
+    /** Their own number, if they added it, so friends can call them and SOS texts can reach them. */
     val phone: String? = null,
     /** The Convoy they have; null for one from before 0.23.0. */
     val version: String? = null,

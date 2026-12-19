@@ -54,6 +54,7 @@ class CrashCountdownTest {
         compose.onNodeWithTag("crash_countdown").assertDoesNotExist()
     }
 
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi") // tall: no scrolling in Settings
     @Test fun `the setting turns it on, and then says what counts as a crash`() {
         show(Fake.riding, page = RidePage.SETTINGS)
         compose.onNodeWithTag("crash_detection_info").assertDoesNotExist()

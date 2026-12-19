@@ -36,6 +36,8 @@ enum class Use(val key: String) {
 
     PLACE_SET("placesSet"), NAVIGATE("navigate"), PAST_RIDE("pastRides"), FUEL("fuel"), ODOMETER("odometer"),
     INTERCOM_HALT("intercomHalts"),
+    /** Phoned a friend from Convoy. (Road calls are [CALL].) */
+    PHONE("phoneCalls"),
     /** Rides begun with one of the beta switches on. */
     RIDE_CRASH_ON("ridesCrashOn"), RIDE_INTERCOM_ON("ridesIntercomOn"), RIDE_SAVER_ON("ridesSaverOn"),
 

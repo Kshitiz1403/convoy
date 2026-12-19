@@ -94,6 +94,15 @@ fun SettingsScreen(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it.take(20) },
+                    label = { Text("Your phone number") },
+                    supportingText = { Text("So friends can call you from Convoy and text you an SOS. Anyone with the group code can see it. Leave it empty to not share it.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).testTag("my_phone"),
+                )
 
                 Section("Appearance")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -289,15 +298,7 @@ fun SettingsScreen(
                     settings.sosTexts, actions::setSosTexts,
                 )
                 if (settings.sosTexts) {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it.take(20) },
-                        label = { Text("Your number") },
-                        supportingText = { Text("Shared with your group so their SOS texts reach you. Anyone with the group code can see it.") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("my_phone"),
-                    )
+                    if (phone.isBlank()) Row_(Ic.call, "Friends can't text you yet", "Add your phone number at the top of this page")
                     Row_(
                         Ic.regroup, "Friends in the group",
                         if (settings.friendsWithNumbers.isEmpty()) "None have added their number yet"

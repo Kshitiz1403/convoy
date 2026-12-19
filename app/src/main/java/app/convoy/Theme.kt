@@ -200,6 +200,7 @@ object Ic {
     @DrawableRes val update = R.drawable.ic_download
     @DrawableRes val history = R.drawable.ic_history
     @DrawableRes val person = R.drawable.ic_person
+    @DrawableRes val call = R.drawable.ic_call
     @DrawableRes val intercom = R.drawable.ic_headset_mic
     @DrawableRes val volume = R.drawable.ic_volume_up
 

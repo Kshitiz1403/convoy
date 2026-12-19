@@ -222,6 +222,7 @@ object Ride {
 
     fun init(context: Context) {
         prefs = Prefs(context.applicationContext)
+        prefs.forgetUnsharedPhone()
         _bubbleEnabled.value = prefs.bubble
         _crashDetection.value = prefs.crashDetection
         _savePower.value = prefs.savePower
@@ -257,7 +258,10 @@ object Ride {
     }
 
     /** What I tell the group whenever Convoy opens. */
-    private fun presence() = mapOf("name" to prefs.name, "version" to BuildConfig.VERSION_NAME, "seen" to ServerValue.TIMESTAMP)
+    private fun presence() = mapOf(
+        "name" to prefs.name, "version" to BuildConfig.VERSION_NAME, "seen" to ServerValue.TIMESTAMP,
+        "phone" to sharedPhone(), // again each time: one typed without signal may not have got out
+    )
 
     /** Serialises sign-in so two concurrent first-launch calls can't create two different anonymous users. */
     private val signInLock = Mutex()
@@ -324,24 +328,14 @@ object Ride {
         groupRef()?.child("riders/$me/name")?.setValue(name)
     }
 
-    /** Your own number, shared with the group (only while SOS texts are on) so their SOS texts reach you. */
+    /** Your own number, shared with the group so they can call you and their SOS texts reach you. Empty takes it back. */
     fun setPhone(phone: String) {
         prefs.phone = phone
-        publishPhone()
-    }
-
-    /** SOS texts on or off. Off also takes your number back from the group. */
-    fun setSosTexts(on: Boolean) {
-        prefs.sosTexts = on
-        publishPhone()
-    }
-
-    private fun sharedPhone(): String? = prefs.phone.takeIf { prefs.sosTexts && it.isNotBlank() }
-
-    private fun publishPhone() {
         val me = _uid.value ?: return
         groupRef()?.child("riders/$me/phone")?.setValue(sharedPhone())
     }
+
+    private fun sharedPhone(): String? = prefs.phone.takeIf { it.isNotBlank() }
 
     fun setBubble(on: Boolean) {
         prefs.bubble = on
@@ -533,7 +527,7 @@ object Ride {
         prefs.groupCode = code
         _groupCode.value = code
         db.getReference("groups/$code/riders/$me")
-            .updateChildren(presence() + mapOf("riding" to rideActive.value, "phone" to sharedPhone()))
+            .updateChildren(presence() + ("riding" to rideActive.value))
         attach(code, me)
     }
 
