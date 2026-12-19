@@ -329,7 +329,7 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
   - **Whoever has a link can open it**, so send it to people you trust. It never shows the group code, phone numbers or medical
     details, and can't be guessed. With no news for a few minutes the page says so, and that it's usually a stretch without network.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
-- **Ride trails**: everyone's path from the last 3 hours is drawn in their colour, so you can see who took a
+- **Ride trails**: everyone's path from the last 3 hours is drawn, yours in black and friends' in grey, so you can see who took a
   different road (turn off in ⚙️ → Map). Each phone draws them from the positions it receives, so nothing
   extra is stored and friends on older versions show up too. A trail starts when your Convoy started
   receiving, and is gone if Convoy is closed. After the ride, the whole ride's trails are in **Past rides**.
