@@ -115,7 +115,9 @@ class AlertEngine(
             if (h.uid != myId || h.ts < startedAt - GRACE_MS) continue
             for (uid in acks[h.id]?.keys.orEmpty()) {
                 if (uid == myId || !acksAnnounced.add("${h.id}/$uid")) continue
-                add(AlertAction.Say("${riders[uid]?.name ?: "Someone"} got it.", vibrate = false))
+                // Without a ride running (an SOS reaches them too) the phone may be lying on a table.
+                val who = riders[uid]?.let { if (it.riding) it.name else "${it.name}'s phone" } ?: "Someone"
+                add(AlertAction.Say("$who got it.", vibrate = false))
             }
         }
     }

@@ -296,6 +296,30 @@ class ScreenshotTest {
     @Test fun callCardSmall() = ride("28i_call_card_small_phone", withNumbers.copy(riders = Fake.riders + Fake.extraRiders), dialog = RideDialog.SpeedDial)
     @Test fun callSettings() = ride("28j_call_settings", page = RidePage.SETTINGS, settings = Fake.settings.copy(phone = "+91 98765 00001"))
 
+    private val medical = Medical(blood = "O+", notes = "Allergic to penicillin. Takes medicine for asthma.", homeName = "Mum", homePhone = "+91 99999 11111")
+    private val sos = Fake.haltFromRavi.copy(reason = Reason.SOS)
+    private val withMedical = withNumbers.copy(halts = listOf(sos), riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(medical = medical)))
+    private val mySos = withNumbers.copy(halts = listOf(Fake.myHalt.copy(reason = Reason.SOS)), acks = mapOf("h2" to mapOf("ravi" to Fake.NOW)))
+    private val textingMum = Fake.settings.copy(sosTexts = true, sosContacts = listOf(SosContact("Mum", "+91 99999 11111")))
+    @Test fun helpSos() = ride("29_help_sos_not_riding", withMedical.copy(rideActive = false))
+    @Test fun helpSosDark() = ride("29_help_sos_riding_dark", withMedical, dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun helpSosSmall() = ride("29_help_sos_small_phone", withMedical)
+    @Test fun helpCard() = ride("29b_help_card", withMedical, dialog = RideDialog.Helping("ravi"))
+    @Test fun helpCardDark() = ride("29b_help_card_dark", withMedical, dialog = RideDialog.Helping("ravi"), dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun helpCardSmall() = ride("29b_help_card_small_phone", withMedical, dialog = RideDialog.Helping("ravi"))
+    @Test fun helpCardBare() = ride("29c_help_card_no_details", Fake.riding, dialog = RideDialog.Helping("ravi"))
+    @Test fun helpMine() = ride("29d_help_my_sos", mySos, settings = textingMum)
+    @Test fun helpMineDark() = ride("29d_help_my_sos_dark", mySos.copy(sosTexted = mapOf("h2" to "Texted Mum")), settings = textingMum, dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun helpMineSmall() = ride("29d_help_my_sos_small_phone", mySos, settings = textingMum)
+    @Test fun helpMedical() = shoot("29e_help_medical_page") { MedicalPage(medical, {}, {}, {}) }
+    @Test fun helpMedicalDark() = shoot("29e_help_medical_page_dark", dark = true) { MedicalPage(Medical(), {}, {}, {}) }
+    @Test fun helpFriend() = ride("29f_help_friend_card", withNumbers, dialog = RideDialog.Rider("ravi"))
+    @Config(qualifiers = "w411dp-h2500dp-xxhdpi")
+    @Test fun helpSettings() = ride("29g_help_settings", page = RidePage.SETTINGS, settings = textingMum.copy(phone = "+91 98765 00001", friendsWithNumbers = listOf("Meera", "Ravi"), medical = medical))
+
     @Test fun roadCall() = ride(
         "16_road_call",
         Fake.riding.copy(calls = listOf(Call("c1", "ravi", "Ravi", RoadCall.POLICE, 18.51, 73.80, ts = Fake.NOW - 9_000, sentAt = Fake.NOW - 10_000))),

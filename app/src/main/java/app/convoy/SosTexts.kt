@@ -7,7 +7,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Someone a rider wants texted when their SOS doesn't get through. Kept on this phone only. */
+/** Someone a rider wants texted their SOS: family, usually. Kept on this phone only. */
 data class SosContact(val name: String, val number: String)
 
 object SosContacts {
@@ -21,6 +21,16 @@ object SosContacts {
 
     fun toJson(list: List<SosContact>): String =
         JSONArray().apply { list.forEach { put(JSONObject().put("name", it.name).put("number", it.number)) } }.toString()
+
+    /** Who each SOS (by its id) was texted to. */
+    fun parseTexted(json: String?): Map<String, List<SosContact>> = runCatching {
+        val all = JSONObject(json ?: return emptyMap())
+        all.keys().asSequence().associateWith { parse(all.getJSONArray(it).toString()) }
+    }.getOrDefault(emptyMap())
+
+    /** The latest few are enough: it's for telling them that one was cancelled. */
+    fun textedToJson(texted: Map<String, List<SosContact>>): String =
+        JSONObject().apply { texted.entries.toList().takeLast(5).forEach { (id, list) -> put(id, JSONArray(toJson(list))) } }.toString()
 }
 
 /**
@@ -58,17 +68,30 @@ object SosText {
     fun cancelled(name: String, at: Long, zone: TimeZone = TimeZone.getDefault()) =
         "$name cancelled their Convoy SOS at ${dateTime(at, zone)}."
 
+    /** Group members (not me) who shared a number, and whose phone doesn't have the SOS yet. */
+    fun friends(riders: Collection<Rider>, myId: String?, got: Set<String>): List<SosContact> =
+        riders.filter { it.uid != myId && it.uid !in got }.mapNotNull { r -> r.phone?.let { SosContact(r.name, it) } }
+
     /**
-     * Group members' numbers (not mine) and this phone's extra contacts, each once. Numbers are compared
-     * without spaces, dashes or brackets, and the last 10 digits decide ("+91 98765 43210" = "098765-43210").
+     * Everyone once, not me, and nobody in [already]. Numbers are compared without spaces, dashes or brackets,
+     * and the last 10 digits decide ("+91 98765 43210" = "098765-43210").
      */
-    fun recipients(riders: Collection<Rider>, myId: String?, myNumber: String, contacts: List<SosContact>): List<String> {
-        val mine = key(myNumber)
-        val seen = mutableSetOf<String>()
-        return (riders.filter { it.uid != myId }.mapNotNull { it.phone } + contacts.map { it.number })
-            .map(::clean)
-            .filter { it.count(Char::isDigit) >= 3 }
-            .filter { key(it) != mine && seen.add(key(it)) }
+    fun recipients(people: List<SosContact>, myNumber: String, already: List<SosContact> = emptyList()): List<SosContact> {
+        val seen = (already.map { key(it.number) } + key(myNumber)).toMutableSet()
+        return people.map { it.copy(number = clean(it.number)) }
+            .filter { it.number.count(Char::isDigit) >= 3 && seen.add(key(it.number)) }
+    }
+
+    /** On the card of my own SOS before its texts go out. Null: nothing will be texted to [contacts]. */
+    fun soon(h: Halt, texting: Boolean, contacts: List<SosContact>, now: Long): String? =
+        if (!texting || contacts.isEmpty() || h.crash || now - h.ts > SosTexting.WAIT_MS) null
+        else "${who(contacts)} will be texted in a moment, unless you cancel"
+
+    /** "Mum and Ravi", or how many if that gets long or someone has no name. */
+    fun who(people: List<SosContact>): String = when {
+        people.size <= 3 && people.all { it.name.isNotBlank() } -> StopText.names(people.map { it.name })
+        people.size == 1 -> "1 person"
+        else -> "${people.size} people"
     }
 
     /** Dialable: digits, and a leading +. */
@@ -85,40 +108,41 @@ object SosText {
         SimpleDateFormat("h:mm a, d MMM", Locale.ENGLISH).apply { timeZone = zone }.format(Date(at))
 }
 
+/** It's time to text [sos]: to my own contacts, or to the friends whose phone doesn't have it. */
+data class SosTextDue(val sos: Halt, val contacts: Boolean, val friends: Boolean)
+
 /**
- * Decides when an SOS needs texting: when no friend's phone has confirmed receiving it within [waitMs]
- * (no data here, or on their side, or nobody else riding). And when a texted SOS is later cancelled.
- * Pure logic, unit-tested; the ride service checks it every few seconds.
+ * Decides when an SOS is texted. My own contacts (family) always get it: after [waitMs], so a tap by mistake can be
+ * taken back first, or at once after a crash, which has had its own countdown. Friends get it if their phone hasn't
+ * confirmed it within [waitMs]: no data here or there, or an older Convoy that's closed. And decides when a texted
+ * SOS was cancelled. Pure logic, unit-tested; the ride service checks it every few seconds.
  */
-class SosFallback(private val startedAt: Long, private val waitMs: Long = WAIT_MS) {
+class SosTexting(private val startedAt: Long, private val waitMs: Long = WAIT_MS) {
     companion object {
         const val WAIT_MS = 30_000L
     }
 
     private val firstSeen = mutableMapOf<String, Long>()
     private val settled = mutableSetOf<String>()
-    private val texted = mutableSetOf<String>()
+    private val contactsDone = mutableSetOf<String>()
     private val cancelTold = mutableSetOf<String>()
 
-    /** My SOS calls that nobody has confirmed after [waitMs]: text them now (each once). */
-    fun due(halts: List<Halt>, acks: Map<String, Map<String, Long>>, myId: String?, now: Long): List<Halt> = buildList {
+    /** What's due now, each once. */
+    fun due(halts: List<Halt>, myId: String?, now: Long): List<SosTextDue> = buildList {
         for (h in halts) {
             if (h.uid != myId || h.reason != Reason.SOS || h.id in settled) continue
-            val delivered = acks[h.id].orEmpty().keys.any { it != myId }
-            if (h.ts < startedAt - AlertEngine.GRACE_MS || h.cancelled || delivered) {
+            if (h.ts < startedAt - AlertEngine.GRACE_MS || h.cancelled) {
                 settled += h.id
                 continue
             }
-            val seen = firstSeen.getOrPut(h.id) { now }
-            if (now - seen >= waitMs) {
-                settled += h.id
-                texted += h.id
-                add(h)
-            }
+            val waited = now - firstSeen.getOrPut(h.id) { now } >= waitMs
+            val contacts = (h.crash || waited) && contactsDone.add(h.id)
+            if (waited) settled += h.id
+            if (contacts || waited) add(SosTextDue(h, contacts, friends = waited))
         }
     }
 
-    /** SOS calls that were texted and have since been cancelled: tell the same people (each once). */
-    fun cancelledAfterTexting(halts: List<Halt>): List<Halt> =
+    /** SOS calls in [texted] that have since been cancelled: tell the same people (each once). */
+    fun cancelledAfterTexting(halts: List<Halt>, texted: Set<String>): List<Halt> =
         halts.filter { it.id in texted && it.cancelled && cancelTold.add(it.id) }
 }

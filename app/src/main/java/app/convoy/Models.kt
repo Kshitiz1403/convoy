@@ -25,6 +25,8 @@ data class Rider(
     val fuelKm: Int? = null,
     /** They have Convoy in front of them right now; null for one from before 0.26.0, which doesn't say. */
     val looking: Boolean? = null,
+    /** For a doctor, and who to ring at home, if they filled that in (0.29.0 and later). */
+    val medical: Medical? = null,
 )
 
 data class Place(
@@ -153,6 +155,8 @@ object Thresholds {
     const val GAP_REARM_M = 1_000.0
     /** Halts older than this drop off the screen. */
     const val HALT_VISIBLE_MS = 15 * 60_000L
+    /** ...but an SOS stays, with or without a ride, until it's cancelled or dismissed. At most this long. */
+    const val SOS_VISIBLE_MS = 6 * 60 * 60_000L
     /** Road calls are announced only this soon after they were tapped: "slow down" from a dead zone 10 minutes ago is noise. */
     const val CALL_FRESH_MS = 2 * 60_000L
     /** ...and shown on the map this long. */

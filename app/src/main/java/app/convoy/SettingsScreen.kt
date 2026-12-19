@@ -63,7 +63,9 @@ fun SettingsScreen(
     rideActive: Boolean = false,
     pastRides: List<PastRide>? = null,
     onPastRides: () -> Unit = {},
+    initialMedical: Boolean = false,
 ) {
+    var medicalOpen by remember { mutableStateOf(initialMedical) }
     var name by remember { mutableStateOf(settings.name) }
     var phone by remember { mutableStateOf(settings.phone) }
     var newNumber by remember { mutableStateOf("") }
@@ -290,11 +292,16 @@ fun SettingsScreen(
                     settings.odometer, actions::setOdometer,
                 )
 
-                Section("SOS texts")
+                Section("SOS")
+                Row_(
+                    Ic.medical, "Medical details",
+                    settings.medical.summary().ifEmpty { "Blood group, allergies and who to ring at home, for friends to pass on. Nothing shared yet." },
+                    onClick = { medicalOpen = true }, tag = "medical",
+                )
                 SwitchRow_(
-                    Ic.person, "Text an SOS that doesn't get through",
-                    "If an SOS (yours, or from crash detection) hasn't reached any friend's phone in 30 seconds, Convoy texts it " +
-                        "from your SIM with the time and your location. Normal SMS charges apply.",
+                    Ic.person, "Text your SOS",
+                    "From your SIM, with the time and your location. People you add below get it every time: 30 seconds after you send it, " +
+                        "so you can still cancel, or at once after a crash. Friends get it if their phone hasn't by then. Normal SMS charges apply.",
                     settings.sosTexts, actions::setSosTexts,
                 )
                 if (settings.sosTexts) {
@@ -302,11 +309,11 @@ fun SettingsScreen(
                     Row_(
                         Ic.regroup, "Friends in the group",
                         if (settings.friendsWithNumbers.isEmpty()) "None have added their number yet"
-                        else "Texted: ${settings.friendsWithNumbers.joinToString(", ")}",
+                        else "Texted if needed: ${settings.friendsWithNumbers.joinToString(", ")}",
                     )
                     for (c in settings.sosContacts) {
                         Row_(
-                            Ic.person, c.name.ifBlank { c.number }, if (c.name.isBlank()) "Also texted" else "${c.number} · also texted",
+                            Ic.person, c.name.ifBlank { c.number }, if (c.name.isBlank()) "Always texted" else "${c.number} · always texted",
                             trailing = {
                                 IconButton(onClick = { actions.removeSosContact(c) }, modifier = Modifier.testTag("sos_remove")) {
                                     Icon(painterResource(Ic.close), "Remove")
@@ -318,7 +325,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = newNumber,
                             onValueChange = { newNumber = it.take(20) },
-                            label = { Text("Also text (family, anyone)") },
+                            label = { Text("Always text (family, anyone)") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             modifier = Modifier.weight(1f).testTag("sos_new_number"),
@@ -371,6 +378,8 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (medicalOpen) MedicalPage(settings.medical, onSave = actions::setMedical, onPickHome = actions::pickHomeContact, onBack = { medicalOpen = false })
 
     if (confirmLeave) {
         AlertDialog(

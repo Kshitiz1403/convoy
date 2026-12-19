@@ -86,7 +86,20 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Ride invites pushed by the Cloud Function -->
+        <!-- A friend's SOS while not riding: half a minute of siren, and the buttons on its notification -->
+        <service
+            android:name=".SosAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+        <activity
+            android:name=".SosButtonActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Ride invites and SOS pushed by the Cloud Functions -->
         <service
             android:name=".ConvoyMessagingService"
             android:exported="false">

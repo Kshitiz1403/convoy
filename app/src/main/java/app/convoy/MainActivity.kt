@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
         const val ACTION_JOIN_RIDE = "app.convoy.action.JOIN_RIDE"
         /** From a fuel notification: show the fuel card. */
         const val ACTION_FUEL = "app.convoy.action.FUEL"
+        /** From a friend's SOS: show how to help them ([EXTRA_UID]). */
+        const val ACTION_HELP = "app.convoy.action.HELP"
+        const val EXTRA_UID = "uid"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +114,10 @@ class MainActivity : ComponentActivity() {
             ACTION_JOIN_RIDE -> joinRide()
             // Not when reopened from the recent apps: that one was dealt with long ago.
             ACTION_FUEL -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Ride.fuelRequested.value = true
+            ACTION_HELP -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                SosSiren.stop()
+                Ride.helpFor.value = intent.getStringExtra(EXTRA_UID)
+            }
         }
     }
 

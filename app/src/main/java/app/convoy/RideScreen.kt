@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -154,6 +155,12 @@ data class RideUiState(
     val fuelRequested: Boolean = false,
     /** Friends who can be phoned from here, by uid. */
     val numbers: Map<String, FriendNumber> = emptyMap(),
+    /** SOS calls I've dismissed, by id. */
+    val sosSeen: Set<String> = emptySet(),
+    /** Who my SOS is being texted to, by its id: "Texting Mum". */
+    val sosTexted: Map<String, String> = emptyMap(),
+    /** Tapped a friend's SOS notification: show how to help them (then cleared with [RideActions.helpHandled]). */
+    val helpFor: String? = null,
 )
 
 /** What the settings page shows. */
@@ -189,6 +196,8 @@ data class SettingsUiState(
     val crashThresholdG: Double = CrashDetector.DEFAULT_IMPACT_G,
     /** My own number, shared with the group; empty: not shared. */
     val phone: String = "",
+    /** For a doctor, and who to ring at home: shared with the group. */
+    val medical: Medical = Medical(),
     /** SOS texts: my extra numbers, and friends who added theirs. */
     val sosTexts: Boolean = false,
     val sosContacts: List<SosContact> = emptyList(),
@@ -267,6 +276,17 @@ interface RideActions {
     fun setPhone(phone: String)
     /** Phone a friend (one of [RideUiState.numbers]). */
     fun phone(uid: String)
+    /** Phone any number: who to ring at home, say. */
+    fun phoneNumber(number: String)
+    /** The phone app with 112 filled in. */
+    fun callEmergency()
+    /** Done with this SOS (its id): it doesn't come back. */
+    fun sosSeen(id: String)
+    /** Done with [RideUiState.helpFor]. */
+    fun helpHandled()
+    fun setMedical(medical: Medical)
+    /** Pick who to ring at home from the phone's contacts. */
+    fun pickHomeContact()
     /** Pick a friend's number from the phone's contacts. */
     fun pickNumber(uid: String)
     fun addSosContact(contact: SosContact)
@@ -333,6 +353,8 @@ sealed interface RideDialog {
     data object Fuel : RideDialog
     /** Phone one of my friends. */
     data object SpeedDial : RideDialog
+    /** How to help a friend: 112, where they are, medical details. With or without an SOS from them. */
+    data class Helping(val uid: String) : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -341,7 +363,7 @@ private data class Aim(val lat: Double, val lng: Double, val zoom: Double?)
 /** Shown as a card at the bottom ([BottomCard]), not as a popup. */
 private val RideDialog?.isCard: Boolean
     get() = this is RideDialog.Pin || this is RideDialog.PlaceMenu || this is RideDialog.Rider || this is RideDialog.Versions ||
-        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial
+        this is RideDialog.Odometer || this is RideDialog.Fuel || this is RideDialog.SpeedDial || this is RideDialog.Helping
 
 /** Draws the map: (camera handle, riders, places, trails, padding covered by panels, on long-press, on marker tap by [MapPoint.id]). */
 typealias MapSlot = @Composable (MapHandle, List<MapPoint>, List<MapPoint>, List<MapTrail>, PaddingValues, (Double, Double) -> Unit, (String) -> Unit) -> Unit
@@ -459,6 +481,19 @@ fun RideScreen(code: String) {
         val picked = contactFrom(result)
         if (picked != null && sosContacts.none { SosText.clean(it.number) == SosText.clean(picked.number) }) saveSosContacts(sosContacts + picked)
     }
+
+    // An SOS: what friends can see about me, who I've dismissed, and who's being texted.
+    var medical by remember { mutableStateOf(Ride.prefs.medical) }
+    fun saveMedical(m: Medical) {
+        medical = m
+        Ride.setMedical(m)
+    }
+    val homePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        contactFrom(result)?.let { saveMedical(Ride.prefs.medical.copy(homeName = it.name, homePhone = it.number)) }
+    }
+    var sosSeen by remember { mutableStateOf(Ride.prefs.sosSeen) }
+    val sosTexted by Ride.sosTexted.collectAsStateWithLifecycle()
+    val helpFor by Ride.helpFor.collectAsStateWithLifecycle()
 
     // Phoning friends: on the number they share, or else one picked from this phone's contacts.
     var pickedNumbers by remember { mutableStateOf(FriendNumbers.parse(Ride.prefs.friendNumbers)) }
@@ -581,7 +616,10 @@ fun RideScreen(code: String) {
             override fun endRide() = RideService.stop(context)
             override fun halt(reason: Reason) = Ride.sendHalt(reason)
             override fun call(kind: RoadCall) = Ride.sendCall(kind)
-            override fun cancelHalt(id: String) = Ride.cancelHalt(id)
+            override fun cancelHalt(id: String) {
+                Ride.cancelHalt(id)
+                if (!Ride.rideActive.value) Ride.textSosCancelled(context, id)
+            }
             override fun setPlace(kind: PlaceKind, place: Place) = Ride.setPlace(kind, place)
             override fun removePlace(place: RoutePlace) = Ride.removePlace(place)
             override fun orderStops(ids: List<String>) = Ride.orderStops(ids)
@@ -666,8 +704,20 @@ fun RideScreen(code: String) {
                 myPhone = phone
                 Ride.setPhone(phone)
             }
-            override fun phone(uid: String) {
-                val number = numbersNow[uid]?.number ?: return
+            override fun phone(uid: String) { numbersNow[uid]?.let { phoneNumber(it.number) } }
+            override fun callEmergency() = PhoneCalls.dialEmergency(context)
+            override fun sosSeen(id: String) {
+                // Only those that could still come back.
+                sosSeen = sosSeen.intersect(Ride.halts.value.map { it.id }.toSet()) + id
+                Ride.prefs.sosSeen = sosSeen
+                Notifs.clearSos(context, id)
+            }
+            override fun helpHandled() { Ride.helpFor.value = null }
+            override fun setMedical(medical: Medical) = saveMedical(medical)
+            override fun pickHomeContact() {
+                bestEffort { homePicker.launch(Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE)) }
+            }
+            override fun phoneNumber(number: String) {
                 Usage.count(Use.PHONE)
                 if (PhoneCalls.allowed(context)) return PhoneCalls.call(context, number)
                 callWhenAnswered = number
@@ -767,7 +817,7 @@ fun RideScreen(code: String) {
             fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
-            numbers = numbers,
+            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor,
         ),
         settings = SettingsUiState(
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
@@ -778,7 +828,7 @@ fun RideScreen(code: String) {
             breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
             savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
             crashDetection = crashDetection, strongestJoltG = Ride.prefs.lastRideStrongestG.toDouble(), crashThresholdG = crashThresholdG,
-            sosTexts = sosTexts,
+            sosTexts = sosTexts, medical = medical,
             phone = myPhone, sosContacts = sosContacts, canSendSms = smsAllowed,
             friendsWithNumbers = riders.values.filter { it.uid != myId && it.phone != null }.map { it.name }.sorted(),
             loudHalts = loudHalts, intercomHalt = intercomHalt, mediaAccess = mediaAccess, intercomLatest = Ride.prefs.intercomLatest,
@@ -891,9 +941,19 @@ fun RideContent(
     val now = state.now
     val ids = state.riders.keys.sorted()
     val friends = state.riders.values.filter { it.uid != state.myId }.sortedBy { it.name }
-    // Halt cards and pins belong to a ride in progress; an old call shouldn't linger after it ends.
-    val activeHalts = if (!state.rideActive) emptyList()
-    else state.halts.filter { !it.cancelled && now - it.ts < Thresholds.HALT_VISIBLE_MS }
+    // Halt cards and pins belong to a ride in progress; an old call shouldn't linger after it ends. An SOS does stay,
+    // ride or no ride, until it's cancelled or dismissed, and comes first.
+    val activeHalts = state.halts.filter {
+        val age = now - it.ts
+        !it.cancelled && (state.rideActive && age < Thresholds.HALT_VISIBLE_MS ||
+            it.reason == Reason.SOS && age < Thresholds.SOS_VISIBLE_MS && it.id !in state.sosSeen)
+    }.sortedByDescending { it.reason == Reason.SOS }
+    /** Someone who taps SOS again has one emergency, not two: one card, and what's done to it goes for all of them. */
+    fun same(h: Halt) = if (h.reason == Reason.SOS) activeHalts.filter { it.reason == Reason.SOS && it.uid == h.uid } else listOf(h)
+    fun dismiss(h: Halt) = same(h).forEach {
+        dismissed += it.id
+        if (it.reason == Reason.SOS) actions.sosSeen(it.id)
+    }
     val riderPoints = buildList {
         for (r in friends) {
             if (r.lat == null || r.lng == null) continue
@@ -941,6 +1001,12 @@ fun RideContent(
         dialog = RideDialog.Fuel
         actions.fuelHandled()
     }
+    LaunchedEffect(state.helpFor) {
+        val uid = state.helpFor ?: return@LaunchedEffect
+        page = RidePage.MAP
+        dialog = RideDialog.Helping(uid) // shows as soon as the group is here, if Convoy was closed
+        actions.helpHandled()
+    }
 
     val myId = state.myId ?: "me"
     val route = remember(state.dest, state.regroup, state.stops, state.visits, now) {
@@ -981,14 +1047,19 @@ fun RideContent(
     // Where the place on the card is, until it's decided what it's for.
     val picked = (dialog as? RideDialog.Pin)?.place?.let { MapPoint("pin", it.lat, it.lng, it.label, PIN_COLOR, icon = Ic.place) }
 
+    val cards = activeHalts.filter { it.id !in dismissed && it.id !in state.sosSeen }
+        .distinctBy { if (it.reason == Reason.SOS) it.uid else it.id }.take(2)
+
     Box(Modifier.fillMaxSize()) {
-        map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
-            dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
-            aim = Aim(lat, lng, null)
-        }) { id ->
-            // A friend, or one of the group's places: the same as tapping them in the panels.
-            if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
-            else friends.firstOrNull { it.uid == id }?.let { dialog = RideDialog.Rider(it.uid) }
+        Box(Modifier.fillMaxSize().zIndex(-2f)) {
+            map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->
+                dialog = RideDialog.Pin(Place(lat, lng, DROPPED_PIN))
+                aim = Aim(lat, lng, null)
+            }) { id ->
+                // A friend, or one of the group's places: the same as tapping them in the panels.
+                if (route.find(id) != null) dialog = RideDialog.PlaceMenu(id)
+                else friends.firstOrNull { it.uid == id }?.let { dialog = RideDialog.Rider(it.uid) }
+            }
         }
 
         // --- top: group bar, notices, friends, halt cards ---
@@ -1032,19 +1103,25 @@ fun RideContent(
                 }
             }
             state.haltSecondsLeft?.let { HaltCountdownCard(it, onCancel = actions::cancelHaltCountdown) }
-            for (h in activeHalts.filter { it.id !in dismissed }.take(2)) {
+            for (h in cards) {
                 if (h.uid == state.myId) {
+                    val got = same(h).flatMap { state.acks[it.id].orEmpty().keys }.toSet()
                     MyHaltCard(
                         h = h,
-                        friends = friends.filter { it.riding },
-                        ackedBy = state.acks[h.id].orEmpty().keys,
-                        onCancel = { actions.cancelHalt(h.id) },
-                        onHide = { dismissed += h.id },
+                        // An SOS also reaches phones without a ride running: those show once they have it.
+                        friends = friends.filter { it.riding || h.reason == Reason.SOS && it.uid in got },
+                        ackedBy = got,
+                        texts = if (h.reason != Reason.SOS) null
+                        else state.sosTexted[h.id] ?: SosText.soon(h, settings.sosTexts && settings.canSendSms, settings.sosContacts, now),
+                        onEmergency = if (h.reason == Reason.SOS) actions::callEmergency else null,
+                        onCancel = { same(h).forEach { actions.cancelHalt(it.id) } },
+                        onHide = { dismiss(h) },
                     )
                 } else {
                     HaltCard(
                         h = h, me = me, now = now,
-                        onDismiss = { dismissed += h.id },
+                        onDismiss = { dismiss(h) },
+                        onHelp = if (h.reason == Reason.SOS) { -> dialog = RideDialog.Helping(h.uid) } else null,
                         onCall = if (h.uid in state.numbers) { -> actions.phone(h.uid) } else null,
                         onNavigate = { if (h.lat != null && h.lng != null) actions.navigate(h.lat, h.lng) },
                     )
@@ -1061,7 +1138,8 @@ fun RideContent(
         // --- bottom: map buttons, then the panel. Out of the way while a card is there: the panel can be taller. ---
         val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
+            // On a small phone the two meet: a halt or an SOS then goes in front of this, not behind it.
+            Modifier.align(Alignment.BottomCenter).zIndex(if (cards.isEmpty()) 0f else -1f).fillMaxWidth().graphicsLayer { alpha = panelAlpha },
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1166,6 +1244,7 @@ fun RideContent(
             RideDialog.Odometer -> d.takeIf { state.rideActive }
             RideDialog.Fuel -> d
             RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
+            is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
             else -> null
         }
         BottomCard(
@@ -1179,6 +1258,7 @@ fun RideContent(
                     RideDialog.Odometer -> "Odometer"
                     RideDialog.Fuel -> "Fuel"
                     RideDialog.SpeedDial -> "Call a friend"
+                    is RideDialog.Helping -> "Help for a friend"
                     else -> null
                 }.orEmpty()
             },
@@ -1231,6 +1311,19 @@ fun RideContent(
                             dialog = null
                             if (r.lat != null && r.lng != null) actions.navigate(r.lat, r.lng)
                         },
+                        onHelp = { dialog = RideDialog.Helping(r.uid) },
+                        onClose = { dialog = null },
+                    )
+                }
+                // Stays open: you may need the next thing on it after the call.
+                is RideDialog.Helping -> Help.of(d.uid, state.riders, state.halts, now)?.let { help ->
+                    HelpCard(
+                        help = help, me = me, now = now, number = state.numbers[d.uid],
+                        placeName = actions::placeName,
+                        onCall = { actions.phone(d.uid) },
+                        onEmergency = actions::callEmergency,
+                        onHome = actions::phoneNumber,
+                        onNavigate = { if (help.lat != null && help.lng != null) actions.navigate(help.lat, help.lng) },
                         onClose = { dialog = null },
                     )
                 }
@@ -1587,7 +1680,14 @@ internal fun Avatar(name: String, color: Color, size: Dp, faded: Boolean = false
 }
 
 @Composable
-private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, /** Null: no number for them. */ onCall: (() -> Unit)?, onNavigate: () -> Unit) {
+private fun HaltCard(
+    h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit,
+    /** An SOS: 112, medical details and the rest. */
+    onHelp: (() -> Unit)?,
+    /** Null: no number for them. */
+    onCall: (() -> Unit)?,
+    onNavigate: () -> Unit,
+) {
     val signals = LocalSignals.current
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -1639,6 +1739,14 @@ private fun HaltCard(h: Halt, me: Fix?, now: Long, onDismiss: () -> Unit, /** Nu
                         Text("Navigate")
                     }
                 }
+            }
+            if (onHelp != null) {
+                Button(
+                    onClick = onHelp,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(containerColor = signals.onHaltContainer, contentColor = signals.haltContainer),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, end = 4.dp).height(52.dp).testTag("halt_help"),
+                ) { Text("112 and medical details", style = MaterialTheme.typography.titleMedium) }
             }
         }
     }
@@ -1740,7 +1848,14 @@ private fun HaltCountdownCard(secondsLeft: Int, onCancel: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCancel: () -> Unit, onHide: () -> Unit) {
+private fun MyHaltCard(
+    h: Halt, friends: List<Rider>, ackedBy: Set<String>,
+    /** An SOS: who it's being texted to, or will be. */
+    texts: String?,
+    /** An SOS: call 112. */
+    onEmergency: (() -> Unit)?,
+    onCancel: () -> Unit, onHide: () -> Unit,
+) {
     val signals = LocalSignals.current
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -1759,14 +1874,19 @@ private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCa
                 Column {
                     Text(h.mine(), style = MaterialTheme.typography.titleMedium)
                     val got = friends.count { it.uid in ackedBy }
+                    val riding = friends.count { it.riding }
                     Text(
                         when {
+                            friends.isEmpty() && h.reason == Reason.SOS -> "No friend's phone has it yet"
+                            // Only phones that have it are listed then: "everyone" would be a guess.
+                            riding == 0 && got > 0 -> if (got == 1) "1 phone has it" else "$got phones have it"
                             friends.isEmpty() -> "No one else is riding right now"
                             got == friends.size -> "Everyone got it"
                             else -> "$got of ${friends.size} phones got it"
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    texts?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("sos_texts")) }
                 }
             }
             if (friends.isNotEmpty()) {
@@ -1789,6 +1909,18 @@ private fun MyHaltCard(h: Halt, friends: List<Rider>, ackedBy: Set<String>, onCa
                             }
                         }
                     }
+                }
+            }
+            if (onEmergency != null) {
+                Button(
+                    onClick = onEmergency,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 4.dp).height(56.dp).testTag("halt_112"),
+                ) {
+                    Icon(painterResource(Ic.call), null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Call 112", style = MaterialTheme.typography.titleMedium)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {

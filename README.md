@@ -12,6 +12,8 @@ A small Android app for riding in a group of 2–3 friends:
   each one and leads you on to the next.
 - **Arrival times**: how long you still need, and when each friend gets there.
 - **Speed dial**: call a friend with two taps, without leaving for the phone app.
+- **An SOS that reaches everyone**: friends who aren't riding too, with Convoy closed, and your family by text. It opens a card
+  with 112, where you are, and what a doctor would ask.
 - **Automatic alerts**: a friend has been stopped for 3+ minutes while you're riding (breakdown? fall?),
   or a friend who was near you is now 2+ km away.
 
@@ -47,11 +49,11 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
    and save it as `app\google-services.json` in this folder. Skip the remaining wizard steps.
 
    Do step 3 before step 4: the file has to include the database URL.
-5. **Ride invites (optional).** When someone taps Start ride, everyone else gets "*Asha started a ride*"
-   with a **Join** button, even with Convoy closed. That needs a small server function
-   ([`functions/index.js`](functions/index.js)), which needs the Blaze plan:
+5. **Ride invites, and SOS for friends who aren't riding (optional).** When someone taps Start ride, everyone else gets
+   "*Asha started a ride*" with a **Join** button, even with Convoy closed. An SOS reaches them the same way. That needs two
+   small server functions ([`functions/index.js`](functions/index.js)), which need the Blaze plan:
    - In the Firebase console, **Upgrade** the project to **Blaze** and set a budget alert (e.g. $1).
-     Cloud Functions' free tier is 2 million calls a month; a ride start is one call, and the
+     Cloud Functions' free tier is 2 million calls a month; a ride start or a halt is one call, and the
      notifications themselves (Firebase Cloud Messaging) are free.
    - Install [Node.js](https://nodejs.org) and the Firebase CLI (`npm install -g firebase-tools`),
      run `firebase login`, then from this folder:
@@ -64,7 +66,8 @@ pay-as-you-go "Blaze" plan, which stays free at this scale.
      run it again. If it fails with "*billing account … disabled in state absent*", Google hasn't
      accepted the billing account for Cloud Storage yet; Google Cloud billing support can fix that.
 
-   Without this step everything else works; friends just start their rides themselves.
+   Without this step everything else works; friends just start their rides themselves, and an SOS only reaches phones with a
+   ride running (and the people you have it texted to).
 6. **Group links (optional).** Share sends a link like `https://<project-id>.web.app/join/K7QX2M`.
    Tapping it opens Convoy with the code filled in. On a phone without Convoy, the link is a page with the
    code and a download button. The page is in [`hosting/`](hosting) and is free on Firebase Hosting:
@@ -267,12 +270,21 @@ pauses, but with media volume at zero you won't hear the words, not even for an 
     only the contact you pick. Once they add their own, that one is used.
   - Android asks once whether Convoy may make calls. If not, the phone app opens with the number filled in, one tap more.
   - It's an ordinary call from your SIM, so it needs mobile network and goes to your helmet like any other.
-- **SOS by text (opt-in: ⚙️ → SOS texts)**: if an SOS (yours, or from crash detection) hasn't reached any
-  friend's phone after 30 seconds, because there's no data on either side or nobody else is riding, Convoy texts it from your
-  SIM to the friends in the group who added their phone number (⚙️ → You)
-  and to any extra numbers you added (kept on your phone only). The text says when the SOS was sent and
+- **SOS**: everyone in the group gets it, riding or not. On a phone without a ride running it sounds like an alarm for half a
+  minute, also on silent, even with Convoy closed. (That friend needs 0.29.0, and notifications allowed. Other halts only go to
+  whoever is riding.) You hear "*Ravi's phone got it.*"
+  - Their SOS stays on your screen until they cancel it or you dismiss it. **112 and medical details** on it opens a card with
+    everything that helps: 112, their number, who to ring at home, directions, where they are to read out, and what a doctor
+    would ask. The same card is behind **Emergency** on any friend's card, in case their phone couldn't send an SOS.
+  - **Call 112** opens the phone app with the number filled in: Android doesn't let apps place an emergency call themselves.
+  - **Medical details** (⚙️ → SOS): blood group, allergies and who to ring at home. Fill in only what you want to share:
+    **anyone with the group code can see it**. Emptying a field takes it back.
+- **SOS by text (opt-in: ⚙️ → SOS → Text your SOS)**: Convoy texts your SOS (yours, or from crash detection) from your SIM.
+  The people you added yourself, family say, always get it: 30 seconds after you send it, so you can still cancel a tap by
+  mistake, or at once after a crash, which has had its own countdown. Their numbers are kept on your phone only. Friends in the
+  group who added their number (⚙️ → You) get it if their phone hasn't confirmed the SOS in those 30 seconds. The text says when the SOS was sent and
   where you are: "*SOS from Asha (Convoy) at 5:38 PM, 7 Dec: needs help. Location: https://maps.google.com/?q=…*".
-  Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes;
+  Without mobile network Android doesn't queue texts, so Convoy retries every minute for up to 30 minutes (while your ride runs);
   the time in the text tells the reader how old it is when it finally arrives. Cancelling a texted SOS
   texts the same people that it's cancelled. Normal SMS charges apply.
 - **Regrouping**: long-press a spot, then **Regroup here**. Everyone gets an alert with the distance.
@@ -327,8 +339,8 @@ friends turn it on, and you can switch it during a ride:
 
 - **It needs mobile data.** In dead zones, friends show as "no signal". A halt you call there is queued
   and sent when you're back online (you'll hear "No signal").
-- **Alerts only reach phones with a ride running.** Ride invites are the exception: they arrive even
-  with Convoy closed (as long as notifications are allowed for it).
+- **Alerts only reach phones with a ride running.** Ride invites and an SOS are the exceptions: they arrive even
+  with Convoy closed (as long as notifications are allowed for it). Android holds them back from a Convoy that was force-stopped.
 - **Updates** (from 0.6.0): when a newer version is on the repo's **Releases** page, Convoy shows
   "*Convoy 0.7.0 is out*" on the map. Tap it, then **Update**: Convoy downloads it and Android asks
   "*Do you want to update this app?*". The first time, Android first asks to allow installs from Convoy
@@ -356,7 +368,7 @@ friends turn it on, and you can switch it during a ride:
   - Reinstalling Convoy makes a new ID, so that person is listed twice from then on. People aren't put together by name, as
     two can have the same one. Lookups are counted when asked for, so Google's own total can differ a little.
   - It needs the `usage` part of `database.rules.json`. Until that's deployed, the counts wait on the phones.
-- **Services used**: Firebase (positions, halts and past rides; Cloud Functions and Cloud Messaging for ride invites), Google Maps (map and navigation), OpenFreeMap (fallback
+- **Services used**: Firebase (positions, halts and past rides; Cloud Functions and Cloud Messaging for ride invites and SOS), Google Maps (map and navigation), OpenFreeMap (fallback
   map tiles), Google Places and Geocoding (search and pin names), and Photon by Komoot (fallback search and pin
   names), GitHub Releases (updates), and Firebase Hosting (the group link page). All are free at this scale.
 - **Building on another computer**: its signing key has a different SHA-1. Add that fingerprint to the Maps
@@ -370,8 +382,9 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
+| Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
 | Screen renders | `gradlew recordRoborazziDebug` | Draws every screen/state to `app/build/screenshots/` on the PC, with fake data and a placeholder map |
 | Real app on virtual phones | `tools\emulators.cmd`, then the helpers in `tools/device.sh` | Install, tap through, fake GPS, a halt between two phones over real Firebase, logs, crashes |
 
@@ -398,7 +411,9 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `CrashDetector.kt`, `CrashOverlay.kt` | Crash detection: jolt at speed then no movement (pure logic, unit-tested), and its countdown over other apps |
 | `IntercomHalt.kt`, `IntercomButtons.kt` | Halt from the intercom: spotting pause-then-play (pure logic, unit-tested), and watching the music, silencing it and taking the button for the countdown |
 | `PhoneCalls.kt` | Speed dial: whose number is known, placing the call, and the card for it |
-| `SosTexts.kt`, `SmsOutbox.kt` | SOS by text: when an SOS needs texting, what it says and who gets it (pure logic, unit-tested), and sending with retries |
+| `SosTexts.kt`, `SmsOutbox.kt` | SOS by text: when an SOS is texted, what it says and who gets it (pure logic, unit-tested), and sending with retries |
+| `SosPush.kt`, `SosAlarm.kt` | A friend's SOS on a phone that isn't riding: who it's for, and the siren (its sound is made by `tools/siren.js`) |
+| `HelpCard.kt`, `Medical.kt` | The card with 112, where a friend is and their medical details; filling in your own |
 | `RideScreen.kt` | Main screen: `RideScreen` wires live data to `RideContent`, the pure UI the screenshot tests draw |
 | `SettingsScreen.kt`, `SearchScreen.kt` | Full-page settings and place search, drawn over the map |
 | `Theme.kt` | Material 3 light/dark colours, signal colours (halt/go/regroup), shapes, type, icon list |
@@ -421,8 +436,8 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `Usage.kt` | Counts how often each rider uses what, and gets that to the server in the background (unit-tested) |
 | `tools/usage.js` | Prints those counts per person |
-| `ConvoyMessagingService.kt` | Receives the invite push (even with Convoy closed) and shows the Join notification |
+| `ConvoyMessagingService.kt` | Receives the pushes (even with Convoy closed) and shows the Join or SOS notification |
 | `JoinLinks.kt` | Group links: what Share sends, and reading a link that opened Convoy |
-| `functions/index.js` | The only server code: turns "ride started" in the database into a push to the group |
+| `functions/index.js`, `functions/messages.js` | The only server code: turns "ride started" and an SOS in the database into a push to the group |
 | `hosting/` | The group link page and `assetlinks.json` (`firebase deploy --only hosting`) |
 | `database.rules.json` | Firebase security rules (`firebase deploy --only database`, or paste into the console) |

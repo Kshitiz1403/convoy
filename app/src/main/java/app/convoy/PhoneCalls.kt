@@ -80,15 +80,32 @@ object FriendNumbers {
 }
 
 object PhoneCalls {
+    /** India's one emergency number, which mobile phones elsewhere connect too. */
+    const val EMERGENCY = "112"
+
     fun allowed(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+
+    /** Opens the phone app with 112 filled in. Android doesn't let apps place an emergency call themselves. */
+    fun dialEmergency(context: Context) {
+        Diag.log("opening the phone app for 112")
+        try {
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", EMERGENCY, null)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "This phone can't make calls.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The same as [call], for a notification's button. */
+    fun intent(context: Context, number: String): Intent =
+        Intent(if (allowed(context)) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
 
     /** Calls [number] straight away. Without Android's permission, the phone app opens with it filled in. */
     fun call(context: Context, number: String) {
         val straightAway = allowed(context)
         val tel = Uri.fromParts("tel", number, null)
         try {
-            context.startActivity(Intent(if (straightAway) Intent.ACTION_CALL else Intent.ACTION_DIAL, tel))
+            context.startActivity(intent(context, number))
             Diag.log(if (straightAway) "phoning a friend" else "phoning a friend, by way of the phone app") // never the number
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "This phone can't make calls.", Toast.LENGTH_LONG).show()

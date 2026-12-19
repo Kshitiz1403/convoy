@@ -429,7 +429,9 @@ private fun ArrivalList(rows: List<ArrivalRow>, color: (String) -> Color, /** So
 @Composable
 internal fun ColumnScope.FriendCard(
     r: Rider, color: Color, me: Fix?, now: Long, route: Route, myVersion: String, number: FriendNumber?,
-    onCall: () -> Unit, /** Choose their number from the contacts. */ onPickNumber: () -> Unit, onNavigate: () -> Unit, onClose: () -> Unit,
+    onCall: () -> Unit, /** Choose their number from the contacts. */ onPickNumber: () -> Unit, onNavigate: () -> Unit,
+    /** 112, medical details and the rest, also without an SOS: their phone may not have been able to send one. */
+    onHelp: () -> Unit, onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val status = friendStatus(r, me, now, route)
@@ -474,6 +476,10 @@ internal fun ColumnScope.FriendCard(
             Text("Calls $it from your contacts. Change", textAlign = TextAlign.Center)
         }
     }
+    TextButton(
+        onClick = onHelp, colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("rider_help"),
+    ) { Text("Emergency: 112 and medical details") }
     note?.let {
         Text(
             it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,

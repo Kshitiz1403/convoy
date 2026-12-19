@@ -144,7 +144,17 @@ class Prefs(context: Context) {
         get() = sp.getString("intercomLatest", "") ?: ""
         set(v) = sp.edit().putString("intercomLatest", v).apply()
 
-    /** SOS texts (opt-in): text an SOS nobody's phone confirms. */
+    /** SOS calls I've dismissed (their ids): they don't come back when Convoy is opened again. */
+    var sosSeen: Set<String>
+        get() = sp.getStringSet("sosSeen", null).orEmpty().toSet()
+        set(v) = sp.edit().putStringSet("sosSeen", v).apply()
+
+    /** For a doctor, and who to ring at home. Shared with the group. */
+    var medical: Medical
+        get() = Medical.parse(sp.getString("medical", null))
+        set(v) = sp.edit().putString("medical", v.toJson()).apply()
+
+    /** SOS texts (opt-in): text my SOS to my contacts, and to friends whose phone doesn't get it. */
     var sosTexts: Boolean
         get() = sp.getBoolean("sosTexts", false)
         set(v) = sp.edit().putBoolean("sosTexts", v).apply()
@@ -169,7 +179,15 @@ class Prefs(context: Context) {
         get() = sp.getString("friendNumbers", null)
         set(v) = sp.edit().putString("friendNumbers", v).apply()
 
-    /** Extra numbers to text on an SOS that doesn't get through: a [SosContacts] JSON array, kept on this phone. */
+    /**
+     * Who each of my SOS calls was texted to, until they've been told it's cancelled: kept, so that they are also when
+     * Convoy was closed or the ride ended in between.
+     */
+    var sosTextedTo: Map<String, List<SosContact>>
+        get() = SosContacts.parseTexted(sp.getString("sosTextedTo", null))
+        set(v) = sp.edit().putString("sosTextedTo", SosContacts.textedToJson(v)).apply()
+
+    /** Who else gets my SOS by text (family): a [SosContacts] JSON array, kept on this phone. */
     var sosContacts: String?
         get() = sp.getString("sosContacts", null)
         set(v) = sp.edit().putString("sosContacts", v).apply()
