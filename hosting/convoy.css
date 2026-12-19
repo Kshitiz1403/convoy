@@ -1,0 +1,58 @@
+/* Convoy's web pages, in the app's own look ("Ink"): black, white, one red that means trouble, Geist, and words rather
+   than icons. 1rem is 16px unless the reader has larger text; the large sizes follow both the screen and that. */
+@font-face { font-family: Geist; src: url(/geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root { color-scheme: light dark; --land: #fff; --ink: #000; --grey: #6B6B6B; --button: #F1F1F1; --on-call: #C91D16; --side: 1.5rem; }
+.sos { --land: #D3221A; --ink: #fff; --grey: #fff; --button: #A91B15; }
+@media (prefers-color-scheme: dark) {
+  :root { --land: #000; --ink: #fff; --grey: #9C9C9C; --button: #1E1E1E; --on-call: #A01710; }
+  .sos { --land: #A01710; --ink: #fff; --grey: #fff; --button: #80120D; }
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--land); color: var(--ink); font: 450 1.0625rem/1.4375rem Geist, system-ui, sans-serif; overflow-wrap: break-word; }
+.hidden { display: none !important; }
+main { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 27.5rem; padding: 2.5rem var(--side) calc(2.5rem + env(safe-area-inset-bottom)); }
+
+/* the one big thing */
+.big { font-size: min(2rem + 19.5vw, 7rem); line-height: .86; font-weight: 450; letter-spacing: -.06em; margin-left: -.035em; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; }
+.big small { font-size: 1.75rem; line-height: 1; font-weight: 500; letter-spacing: -.02em; }
+.big.clock { font-size: min(2rem + 15.6vw, 6rem); line-height: .9; }
+.big.code { font-size: min(1.5rem + 14.6vw, 20.4vw, 5.25rem); line-height: 1; letter-spacing: 0; white-space: nowrap; }
+h1 { font-size: min(1rem + 10.7vw, 3.75rem); line-height: .98; font-weight: 500; letter-spacing: -.055em; margin-left: -.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.name { font-size: 1.75rem; line-height: 1.11; font-weight: 500; letter-spacing: -.04em; margin-top: 1.25rem; overflow-wrap: anywhere; }
+p { color: var(--grey); margin-top: .4375rem; }
+p, footer { text-wrap: pretty; }
+p + p { margin-top: 0; }
+h1 + p { margin-top: 1rem; }
+
+/* what there is to do */
+.act { display: grid; gap: .625rem; margin-top: 1.5rem; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 1rem; min-height: 4.75rem; padding: .75rem min(1.5rem, 6vw); border: 0; border-radius: 1.375rem; background: var(--button); color: var(--ink); font: 550 1.25rem/1.625rem Geist, system-ui, sans-serif; letter-spacing: -.02em; text-align: center; text-decoration: none; cursor: pointer; }
+.bar.main { background: var(--ink); color: var(--land); }
+.bar.two { justify-content: space-between; text-align: left; }
+.bar.two:has(span:empty) { justify-content: center; } /* the version isn't known yet */
+.bar span { font-size: 1.0625rem; font-weight: 450; letter-spacing: 0; }
+.bar.call { background: #fff; color: var(--on-call); font-size: 1.75rem; line-height: 2rem; font-weight: 600; letter-spacing: -.03em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 1.375rem; }
+
+ol { list-style: none; padding: 0; counter-reset: n; margin-top: 2rem; display: grid; gap: .75rem; }
+li.step { counter-increment: n; display: grid; grid-template-columns: 1.75rem 1fr; color: var(--grey); }
+li.step::before { content: counter(n); color: var(--ink); font-weight: 550; }
+li.step b { color: var(--ink); font-weight: 550; }
+
+footer { margin-top: auto; padding-top: 2.5rem; color: var(--grey); }
+footer a { color: inherit; text-underline-offset: .2em; }
+
+@media (min-width: 60rem) {
+  main.words { max-width: 80rem; padding: 4rem 6rem; }
+  main.words > :is(.act, p) { max-width: 24rem; }
+  main.words > .name { max-width: 34rem; }
+  main.join { display: grid; grid-template-columns: 1fr 24rem; grid-template-rows: auto auto 1fr auto; column-gap: 6rem; }
+  main.join > p { max-width: none; }
+  .join .big.code { font-size: 11rem; grid-column: 1 / 3; margin-bottom: 1.5rem; }
+  .join .intro { grid-column: 1; }
+  .join .side { grid-column: 2; grid-row: 2 / 5; align-self: end; }
+  .join .side .act { margin-top: 0; }
+  .join footer { grid-column: 1; grid-row: 4; }
+}

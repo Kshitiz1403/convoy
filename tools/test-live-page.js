@@ -25,7 +25,12 @@ function open(hash, answer = [200, null]) {
   page.EventSource.CLOSED = 2;
   vm.createContext(page);
   vm.runInContext(`${script}\n;globalThis.words = words; globalThis.groupWords = groupWords;`, page);
-  return { page, elements, asked, streams, says: () => [elements.title.textContent, elements.sub.textContent, ...(elements.facts?.children ?? []).map((c) => c.textContent)] };
+  const shown = (id) => elements[id] && !elements[id].classList.contains("hidden");
+  const big = () => (shown("big") ? `${elements.number.textContent} ${elements.unit.textContent}` : null);
+  // What the page says, in the order it says it: the big thing, the heading, the lines, and the notices.
+  const says = () => [big(), elements.title.textContent, ...(elements.lines?.children ?? []).map((c) => c.textContent),
+    ...(elements.notices?.children ?? []).map((n) => n.children.map((c) => c.textContent).join(" "))].filter((t) => t !== null);
+  return { page, elements, asked, streams, says };
 }
 
 let failed = 0;
@@ -37,27 +42,36 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 const KEY = "#abcdefghijklmnopqrstuvwx";
 const MIN = 60000;
 const NOW = new Date(2026, 11, 19, 17, 0).getTime();
+/** As of now, for the tests that watch the page follow along: the page goes by the clock. */
+const fresh = (more = {}) => ride({ at: Date.now(), stillSince: Date.now() - 5000, ...more });
 const ride = (more = {}) => ({ uid: "u", name: "Asha", lat: 18.5, lng: 73.8, speed: 14, stillSince: NOW - 5000, battery: 80, at: NOW - 4000, until: NOW + 1e7, ...more });
 const { words } = open(KEY).page;
-const text = (r, now = NOW) => { const w = words(r, now); return [w.title, w.sub, ...w.facts.map((f) => f.text)].join(" | "); };
+/** One rider's page as one line: "50 km/h | Asha is riding | Updated just now." */
+const flat = (w) => [w.big && w.big.join(" "), w.title, ...(w.lines || []), ...(w.notices || []).map((n) => n.join(" ")),
+  ...(w.who || []).map((p) => `${p.name}: ${p.about}${p.value ? " " + p.value : ""}`)].filter(Boolean).join(" | ");
+const text = (r, now = NOW) => flat(words(r, now));
 
 (async () => {
-  await check("riding", () => assert.equal(text(ride()), "Asha is riding | 50 km/h · updated just now"));
-  await check("with a destination and when they get there", () => {
+  await check("riding: how fast is the big thing", () => assert.equal(text(ride()), "50 km/h | Asha is riding | Updated just now."));
+  await check("with a destination and a time: when they get there is", () => {
     const t = text(ride({ dest: { label: "Lonavala", lat: 18.75, lng: 73.41 }, eta: new Date(2026, 11, 19, 18, 12).getTime() }));
-    assert.match(t, /On the way to Lonavala: 50 km to go in a straight line, there around 6:12.PM/i);
+    assert.match(t, /^6:12 PM \| is around when Asha reaches Lonavala \| 50 km to go in a straight line\. \| 50 km\/h, updated just now\.$/i);
   });
-  await check("...but no arrival time that's past", () => assert.doesNotMatch(text(ride({ dest: { label: "X", lat: 18.75, lng: 73.41 }, eta: NOW - 1 })), /there around/));
-  await check("...nor one days away, worked out from somewhere else", () => assert.doesNotMatch(text(ride({ dest: { label: "X", lat: 18.75, lng: 73.41 }, eta: NOW + 8 * 24 * 60 * MIN })), /there around/));
-  await check("at the destination", () => assert.match(text(ride({ dest: { label: "Lonavala", lat: 18.5, lng: 73.8 } })), /\| At Lonavala$/));
-  await check("a traffic light isn't a stop", () => assert.match(text(ride({ speed: 0, stillSince: NOW - MIN })), /^Asha is riding \| Standing still/));
-  await check("stopped for a while", () => assert.match(text(ride({ speed: 0, stillSince: NOW - 12 * MIN - 4000 })), /^Asha has stopped \| For 12 min · updated just now/));
+  await check("...without a time, how far it is", () => assert.equal(text(ride({ dest: { label: "X", lat: 18.75, lng: 73.41 }, eta: NOW - 1 })),
+    "50 km | Asha is on the way to X | In a straight line. | 50 km/h, updated just now."));
+  await check("...nor one days away, worked out from somewhere else", () => assert.match(text(ride({ dest: { label: "X", lat: 18.75, lng: 73.41 }, eta: NOW + 8 * 24 * 60 * MIN })), /^50 km \|/));
+  await check("...a long address, short", () => assert.match(text(ride({ dest: { label: "Karla Caves, Ekvira Devi Road, Karla, Lonavala", lat: 18.75, lng: 73.41 } })), /on the way to Karla Caves \|/));
+  await check("at the destination", () => assert.equal(text(ride({ dest: { label: "Lonavala", lat: 18.5, lng: 73.8 } })), "Asha is at Lonavala | 50 km/h, updated just now."));
+  await check("a traffic light isn't a stop", () => assert.equal(text(ride({ speed: 0, stillSince: NOW - MIN })), "Asha is standing still | Updated just now."));
+  await check("stopped for a while: how long is the big thing", () => assert.equal(text(ride({ speed: 0, stillSince: NOW - 12 * MIN - 4000 })), "12 min | Asha has stopped | Updated just now."));
+  await check("...and where they were going", () => assert.match(text(ride({ speed: 0, stillSince: NOW - 12 * MIN - 4000, dest: { label: "Lonavala", lat: 18.75, lng: 73.41 } })),
+    /^12 min \| Asha has stopped \| On the way to Lonavala, 50 km to go in a straight line\. \| Updated just now\.$/));
   await check("no news: says what it usually is, and nothing about riding on", () => {
     const t = text(ride({ at: NOW - 9 * MIN, stillSince: NOW - 9 * MIN - 1000 }));
-    assert.match(t, /^Asha is riding \| Last seen 9 min ago \| No news for 9 min\. That's usually just a stretch without network/);
+    assert.equal(t, "Asha is riding | Last seen 9 min ago. | No news for 9 min That's usually just a stretch without network. It carries on by itself.");
   });
   await check("a low battery, as that would end the updates", () => {
-    assert.match(text(ride({ battery: 9 })), /phone is at 9%/);
+    assert.match(text(ride({ battery: 9 })), /Asha's phone is at 9% This may stop before the ride does\.$/);
     assert.doesNotMatch(text(ride({ battery: 40 })), /phone is at/);
   });
   await check("before the ride, and after", () => {
@@ -66,27 +80,27 @@ const text = (r, now = NOW) => { const w = words(r, now); return [w.title, w.sub
   });
 
   await check("asks for that ride only, without the key in the page's own address", async () => {
-    const p = open(KEY, [200, ride({ at: Date.now() })]);
+    const p = open(KEY, [200, fresh()]);
     await settle();
     assert.equal(p.asked.length, 1);
     assert.match(p.asked[0], /^https:\/\/convoy-57bb8-default-rtdb\.[a-z0-9.-]+\/live\/abcdefghijklmnopqrstuvwx\.json$/);
-    assert.equal(p.says()[0], "Asha is riding");
+    assert.equal(p.says()[1], "Asha is riding");
     assert.equal(p.streams.length, 1);
   });
   await check("follows along", async () => {
-    const p = open(KEY, [200, ride({ at: Date.now() })]);
+    const p = open(KEY, [200, fresh()]);
     await settle();
-    p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: ride({ at: Date.now() }) }) });
-    p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: ride({ name: "Asha", speed: 20, at: Date.now() }) }) });
-    assert.match(p.says()[1], /^72 km\/h/);
+    p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: fresh() }) });
+    p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: fresh({ speed: 20 }) }) });
+    assert.equal(p.says()[0], "72 km/h");
     p.streams[0].on.put({ data: JSON.stringify({ path: "/speed", data: 10 }) });
-    assert.match(p.says()[1], /^36 km\/h/);
+    assert.equal(p.says()[0], "36 km/h");
     p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: { name: "Asha", ended: Date.now(), until: 1 } }) });
-    assert.equal(p.says()[0], "Asha's ride is over");
+    assert.deepEqual(p.says().slice(0, 1), ["Asha's ride is over"]);
     assert.ok(p.streams[0].closed);
   });
   await check("switched off while watching", async () => {
-    const p = open(KEY, [200, ride({ at: Date.now() })]);
+    const p = open(KEY, [200, fresh()]);
     await settle();
     p.streams[0].on.put({ data: JSON.stringify({ path: "/", data: null }) });
     assert.equal(p.says()[0], "This link has ended");
@@ -112,26 +126,36 @@ const text = (r, now = NOW) => { const w = words(r, now); return [w.title, w.sub
     await settle();
     assert.equal(p.says()[0], "Can't reach Convoy");
   });
-  await check("an SOS stands out, with 112", async () => {
-    const p = open(KEY, [200, ride({ at: Date.now(), sos: NOW })]);
+  await check("an SOS turns the page red, with 112 first", async () => {
+    const p = open(KEY, [200, fresh({ sos: NOW })]);
     await settle();
-    assert.ok(!p.elements.sos.classList.contains("hidden"));
-    assert.match(p.elements.sosText.textContent, /^Asha sent an SOS at 5:00.PM$/i);
+    assert.ok(p.page.document.body.classList.contains("sos"));
+    assert.equal(p.elements.alarmTitle.textContent, "Asha sent an SOS");
+    assert.match(p.elements.alarmText.textContent, /^At 5:00.PM\. Their friends have been alerted\.$/i);
+    assert.ok(!p.elements.callNow.classList.contains("hidden"));
+    assert.deepEqual(p.says(), ["50 km/h", "Updated just now."], "how they're doing, as a line");
+  });
+  await check("...and not without one", async () => {
+    const p = open(KEY, [200, fresh()]);
+    await settle();
+    assert.ok(!p.page.document.body.classList.contains("sos"));
+    assert.ok(p.elements.callNow.classList.contains("hidden"));
   });
   // --- the group's link ---
 
   const GKEY = "#g-abcdefghijklmnopqrstuvwx";
   const { groupWords } = open(GKEY).page;
-  const gtext = (riders, now = NOW) => { const w = groupWords(riders, now); return [w.title, w.sub, ...w.facts.map((f) => (f.rider ? `${f.rider.name}: ` : "") + f.text)].join(" | "); };
+  const gtext = (riders, now = NOW) => flat(groupWords(riders, now));
   const to = { dest: { label: "Lonavala", lat: 18.75, lng: 73.41 } };
   await check("a group: everyone who's out, by name", () => assert.equal(
     gtext({ b: ride({ name: "Ravi", ...to }), a: ride({ name: "Asha", speed: 0, stillSince: NOW - 12 * MIN - 4000, ...to }), c: { name: "Meera", ended: NOW - 5, until: 1 } }),
-    "Asha and Ravi are riding | On the way to Lonavala | Asha: Stopped. For 12 min · updated just now | Ravi: 50 km/h · updated just now",
+    "2 riding | On the way to Lonavala | Tap a name to follow them on the map. | Asha: Stopped, updated just now 12 min | Ravi: Updated just now 50 km/h",
   ));
-  await check("...alone, it's like the link for one ride", () => assert.match(gtext({ a: ride(to) }), /^Asha is riding \| 50 km\/h · updated just now \| On the way to Lonavala/));
+  await check("...not all to the same place: their names", () => assert.match(gtext({ a: ride(), b: ride({ name: "Ravi", ...to }) }), /^2 riding \| Asha and Ravi \|/));
+  await check("...alone, it's like the link for one ride", () => assert.match(gtext({ a: ride(to) }), /^50 km \| Asha is on the way to Lonavala/));
   await check("...one who lost the network is still out, one from yesterday isn't", () => {
     assert.match(gtext({ a: ride(), b: ride({ name: "Ravi", at: NOW - 40 * MIN }) }), /Ravi: Last seen 40 min ago$/);
-    assert.match(gtext({ a: ride(), b: ride({ name: "Ravi", at: NOW - 20 * 60 * MIN }) }), /^Asha is riding/);
+    assert.match(gtext({ a: ride(), b: ride({ name: "Ravi", at: NOW - 20 * 60 * MIN }) }), /^50 km\/h \| Asha is riding/);
   });
   await check("between rides: says so, and to keep the link", () => {
     assert.match(gtext({}), /^Nobody is riding right now \| Keep this link/);
@@ -145,12 +169,13 @@ const text = (r, now = NOW) => { const w = words(r, now); return [w.title, w.sub
     assert.equal(p.says()[0], "Nobody is riding right now");
     const put = (path, data) => p.streams[0].on.put({ data: JSON.stringify({ path, data }) });
     put("/", null);
-    put("/riders/a", ride({ at: Date.now() }));
-    assert.equal(p.says()[0], "Asha is riding");
-    put("/riders/b", ride({ name: "Ravi", at: Date.now() }));
-    assert.equal(p.says()[0], "Asha and Ravi are riding");
+    put("/riders/a", fresh());
+    assert.equal(p.says()[1], "Asha is riding");
+    put("/riders/b", fresh({ name: "Ravi" }));
+    assert.deepEqual(p.says().slice(0, 2), ["2 riding", "Asha and Ravi"]);
+    assert.equal(p.elements.who.children.length, 2);
     put("/riders/a", { name: "Asha", ended: Date.now(), until: 1 });
-    assert.equal(p.says()[0], "Ravi is riding");
+    assert.equal(p.says()[1], "Ravi is riding");
     put("/riders/b", { name: "Ravi", ended: Date.now(), until: 1 });
     assert.equal(p.says()[0], "Nobody is riding right now");
     assert.ok(!p.streams[0].closed, "the next ride shows up by itself");
