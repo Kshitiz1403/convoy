@@ -6,11 +6,12 @@ import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.graphics.Bitmap
 import android.content.pm.PackageManager
-import android.os.Build
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.Build
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import android.view.WindowManager
@@ -20,14 +21,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,14 +42,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -65,16 +70,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import android.graphics.Color as AndroidColor
 
 internal val PALETTE = listOf("#1E88E5", "#E53935", "#43A047", "#8E24AA", "#FB8C00", "#00897B", "#6D4C41", "#D81B60")
 private const val DEST_COLOR = "#263238"
@@ -195,6 +199,8 @@ data class SettingsUiState(
     val arrivalTimes: Boolean = true,
     /** Stops are dragged into order, instead of moved with arrows. */
     val dragStops: Boolean = false,
+    /** The panel during a ride is folded, for more of the map. */
+    val panelFolded: Boolean = false,
 
     /** Minutes on the road after which Convoy reminds me to take a break; 0: it doesn't. */
     val breakEveryMin: Int = BreakText.DEFAULT_MIN,
@@ -335,6 +341,8 @@ interface RideActions {
     fun setBreakEvery(minutes: Int)
     /** Hold to talk on or off: the button, and hearing friends. */
     fun setTalk(on: Boolean)
+    /** Folds the panel during a ride, or brings it all back. */
+    fun foldPanel(folded: Boolean)
     /** Turning the phone up for halts on or off. */
     fun setLoudHalts(on: Boolean)
     /** Halt from the intercom on or off (opt-in). */
@@ -472,6 +480,7 @@ fun RideScreen(code: String) {
     // Arrival times: yours while Convoy is on screen, everyone's while their card is open.
     var arrivalTimes by remember { mutableStateOf(Ride.prefs.arrivalTimes) }
     var dragStops by remember { mutableStateOf(Ride.prefs.dragStops) }
+    var panelFolded by remember { mutableStateOf(Ride.prefs.panelFolded) }
     var versionsShown by remember {
         mutableStateOf(Ride.prefs.versionsShown.takeIf { System.currentTimeMillis() - Ride.prefs.versionsShownAt < VERSIONS_AGAIN_MS })
     }
@@ -836,6 +845,10 @@ fun RideScreen(code: String) {
                 Ride.prefs.breakEveryMin = minutes
             }
             override fun setTalk(on: Boolean) = Ride.setTalk(on)
+            override fun foldPanel(folded: Boolean) {
+                panelFolded = folded
+                Ride.prefs.panelFolded = folded
+            }
             override fun setLoudHalts(on: Boolean) {
                 loudHalts = on
                 Ride.prefs.loudHalts = on
@@ -918,7 +931,7 @@ fun RideScreen(code: String) {
             name = Ride.prefs.name, theme = themeMode, twoWheeler = twoWheeler, bubble = bubble, preferredMap = preferredMap,
             googleAvailable = MapChoice.googleAvailable, googleFailed = googleFailed,
             canOverlay = canOverlay, batteryOk = batteryOk,
-            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops,
+            showTrails = showTrails, arrivalTimes = arrivalTimes, dragStops = dragStops, panelFolded = panelFolded,
 
             breakEveryMin = breakEveryMin, odometer = odometerOn, fuel = fuelOn,
             savePower = savePower, lastRideBattery = Ride.prefs.lastRideBattery,
@@ -1255,6 +1268,7 @@ fun RideContent(
         }
 
         // --- bottom: map buttons, then the panel. Out of the way while a card is there: the panel can be taller. ---
+        val folded = state.rideActive && settings.panelFolded
         val panelAlpha by animateFloatAsState(if (dialog.isCard) 0f else 1f, label = "panel")
         Column(
             // On a small phone the two meet: a halt, an SOS or what a friend said then goes in front of this, not behind it.
@@ -1268,18 +1282,7 @@ fun RideContent(
                     // Google Maps draws its own logo; OpenFreeMap's attribution goes here.
                     if (state.mapProvider == MapProvider.OPENFREEMAP) MapCredit()
                 }
-                // Beside the others, not on top of them: on a small phone that would reach the buttons at the top.
-                if (state.rideActive && settings.talk && friends.isNotEmpty()) {
-                    TalkButton(
-                        talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
-                        onRelease = { send -> talkAway = false; actions.talked(send) },
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
-                if (friends.isNotEmpty()) {
-                    RoundButton(Ic.call, "Call a friend", "speed_dial", size = 56.dp) { dialog = RideDialog.SpeedDial }
-                    Spacer(Modifier.width(10.dp))
-                }
+                // Only what's about the map itself. Everything else is in the panel: the map needs the room.
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(Ic.fitAll, "Show everyone", "fit_all") { mapHandle.fit(riderPoints + placePoints) }
                     RoundButton(Ic.myLocation, "Centre on me", "center_me") {
@@ -1293,25 +1296,36 @@ fun RideContent(
             }
             // Only the panel counts as covering the map: the round buttons above it are small and on the
             // right, and counting them pushed the Google logo halfway up the screen.
-            BottomPanel(Modifier.onSizeChanged { bottomPanelPx = it.height }) {
-                PlacesSection(
-                    route = route,
-                    myId = myId,
-                    line = { placeLine(it, route, state, settings.arrivalTimes) },
-                    onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
-                    onNavigate = { actions.navigate(it.lat, it.lng) },
-                    onRoute = { page = RidePage.ROUTE },
-                    onSetDestination = { search() },
-                )
+            BottomPanel(foldable = state.rideActive, onHeight = { bottomPanelPx = it }) {
+                val places: @Composable () -> Unit = {
+                    PlacesSection(
+                        route = route,
+                        myId = myId,
+                        line = { placeLine(it, route, state, settings.arrivalTimes) },
+                        onOpen = { dialog = RideDialog.PlaceMenu(it.id) },
+                        onNavigate = { actions.navigate(it.lat, it.lng) },
+                        onRoute = { page = RidePage.ROUTE },
+                        onSetDestination = { search() },
+                        short = folded,
+                    )
+                }
+                if (state.rideActive) FoldingTop(folded, actions::foldPanel) { places() } else places()
+                val phone: (() -> Unit)? = if (friends.isNotEmpty()) ({ dialog = RideDialog.SpeedDial }) else null
                 val fuelChip: (@Composable () -> Unit)? =
                     if (settings.fuel) { -> FuelChip(state.fuelLeftKm) { dialog = RideDialog.Fuel } } else null
                 if (state.rideActive) {
                     HaltControls(
-                        connected = state.connected, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
-                        fuel = fuelChip,
+                        folded = folded, onHalt = actions::halt, onCall = actions::call, onEnd = { dialog = RideDialog.EndRide },
+                        talk = if (!settings.talk || friends.isEmpty()) null else { m ->
+                            TalkButton(
+                                talking = state.talk != TalkState.Idle, onPress = actions::talk, onAway = { talkAway = it },
+                                onRelease = { send -> talkAway = false; actions.talked(send) }, modifier = m,
+                            )
+                        },
+                        onPhone = phone, fuel = fuelChip,
                     )
                 } else {
-                    StartRide(onStart = { start() }, onPastRides = ::showPastRides, fuel = fuelChip)
+                    StartRide(onStart = { start() }, onPastRides = ::showPastRides, onPhone = phone, fuel = fuelChip)
                 }
             }
         }
@@ -1319,7 +1333,8 @@ fun RideContent(
             val (hearing, deaf) = TalkRules.hearing(friends, state.myId)
             TalkPanel(
                 state.talk, hearing, deaf, away = talkAway,
-                minHeight = with(density) { bottomPanelPx.toDp() }, modifier = Modifier.align(Alignment.BottomCenter),
+                // Taller than the folded panel: what it says is above the finger, not under it.
+                minHeight = with(density) { bottomPanelPx.toDp() } + if (folded) 88.dp else 0.dp, modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
@@ -2099,30 +2114,43 @@ private fun MyHaltCard(
 // --- bottom ---
 
 @Composable
-internal fun BottomPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomPanel(
+    modifier: Modifier = Modifier, foldable: Boolean = false, onHeight: (Int) -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(
-        modifier = modifier,
+        // It slides; the map is told the new height once, at the start, not at every step.
+        modifier = if (foldable) modifier.animateContentSize() else modifier,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 12.dp,
     ) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            Modifier.onSizeChanged { onHeight(it.height) }.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = if (foldable) 0.dp else 14.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }
 }
 
+/** The narrowest they get, and apart enough for a glove: the mic and SOS never sit next to each other, as an SOS sets off everyone's siren. */
+private val BESIDE_HALT = 80.dp
+private val APART = 14.dp
+
+/**
+ * @param folded only what's needed while moving: HALT, SOS and the mic
+ * @param talk hold to talk, if there's anyone to talk to
+ * @param onPhone calls a friend; null if there's none
+ */
 @Composable
 private fun HaltControls(
-    connected: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit, fuel: (@Composable () -> Unit)?,
+    folded: Boolean, onHalt: (Reason) -> Unit, onCall: (RoadCall) -> Unit, onEnd: () -> Unit,
+    talk: (@Composable (Modifier) -> Unit)?, onPhone: (() -> Unit)?, fuel: (@Composable () -> Unit)?,
 ) {
     val signals = LocalSignals.current
-    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Heads-ups first: they're for riding on, the stop calls below are for pulling over.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!folded) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (c in RoadCall.entries) {
                 OutlinedButton(
                     onClick = { onCall(c) },
@@ -2137,59 +2165,108 @@ private fun HaltControls(
                 }
             }
         }
-        Button(
-            onClick = { onHalt(Reason.HALT) },
-            modifier = Modifier.fillMaxWidth().height(80.dp).testTag("halt"),
-            shape = MaterialTheme.shapes.large,
-            colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-        ) {
-            Icon(painterResource(Ic.halt), null, modifier = Modifier.size(34.dp))
-            Spacer(Modifier.width(12.dp))
-            Text("HALT", fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(APART)) {
+            if (folded) ReasonButton(Reason.SOS, Modifier.width(BESIDE_HALT).height(80.dp), MaterialTheme.shapes.large, onHalt)
+            Button(
+                onClick = { onHalt(Reason.HALT) },
+                modifier = Modifier.weight(1f).height(80.dp).testTag("halt"),
+                shape = MaterialTheme.shapes.large,
+                colors = ButtonDefaults.buttonColors(containerColor = signals.halt, contentColor = signals.onHalt),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                contentPadding = PaddingValues(8.dp),
+            ) {
+                Icon(painterResource(Ic.halt), null, modifier = Modifier.size(if (folded) 28.dp else 34.dp))
+                Spacer(Modifier.width(if (folded) 6.dp else 12.dp))
+                // Smaller rather than cut off, on a small phone with large text.
+                Text(
+                    "HALT", fontWeight = FontWeight.Black, letterSpacing = if (folded) 1.sp else 3.sp, maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = if (folded) 26.sp else 30.sp),
+                )
+            }
+            talk?.invoke(Modifier.size(BESIDE_HALT, 80.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
-                val sos = r == Reason.SOS
-                FilledTonalButton(
-                    onClick = { onHalt(r) },
-                    modifier = Modifier.weight(1f).height(64.dp).testTag("reason_${r.name}"),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(4.dp),
-                    colors = if (sos) {
-                        ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    },
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(painterResource(Ic.of(r)), null, modifier = Modifier.size(24.dp))
-                        Text(r.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-                    }
+        if (!folded) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (r in listOf(Reason.FUEL, Reason.BREAK, Reason.ISSUE, Reason.SOS)) {
+                    ReasonButton(r, Modifier.weight(1f).height(64.dp), MaterialTheme.shapes.medium, onHalt)
                 }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(if (connected) signals.go else colors.error, CircleShape))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (connected) "Sharing your location" else "No signal. Halts go out later.",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            fuel?.invoke()
-            TextButton(onClick = onEnd, modifier = Modifier.testTag("end_ride")) {
-                Icon(painterResource(Ic.stop), null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("End ride")
+            // That it's sharing my location, or can't, is at the top of the screen.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                onPhone?.let { PanelChip(Ic.call, "Call a friend", "Call", "speed_dial", onClick = it) }
+                fuel?.invoke()
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onEnd, modifier = Modifier.testTag("end_ride")) {
+                    Icon(painterResource(Ic.stop), null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("End ride")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, fuel: (@Composable () -> Unit)?) {
+private fun ReasonButton(r: Reason, modifier: Modifier, shape: Shape, onHalt: (Reason) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FilledTonalButton(
+        onClick = { onHalt(r) },
+        modifier = modifier.testTag("reason_${r.name}"),
+        shape = shape,
+        contentPadding = PaddingValues(4.dp),
+        colors = if (r == Reason.SOS) {
+            ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)
+        } else {
+            ButtonDefaults.filledTonalButtonColors()
+        },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(Ic.of(r)), null, modifier = Modifier.size(24.dp))
+            Text(r.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/**
+ * The top of the panel during a ride: tap the arrow, or pull anywhere up here, to fold the panel or get it back. Not on the
+ * buttons below: a press on HALT that slips a little is still a press.
+ */
+@Composable
+private fun FoldingTop(folded: Boolean, onFold: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val now by rememberUpdatedState(folded)
+    val fold by rememberUpdatedState(onFold)
+    Column(
+        Modifier.fillMaxWidth().testTag("panel_top").pointerInput(Unit) {
+            val enough = 24.dp.toPx()
+            var pulled = 0f
+            var done = false
+            detectVerticalDragGestures(onDragStart = { pulled = 0f; done = false }) { change, by ->
+                change.consume()
+                pulled += by
+                // Once per pull: the rest of it arrives before the panel has changed.
+                if (!done && abs(pulled) > enough) {
+                    done = true
+                    if (now != pulled > 0) fold(pulled > 0)
+                }
+            }
+        },
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(30.dp).clip(MaterialTheme.shapes.medium)
+                .clickable(onClickLabel = if (folded) "Show all buttons" else "Show more of the map") { onFold(!folded) }.testTag("panel_fold"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (folded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down), if (folded) "Show all buttons" else "Show more of the map",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, onPhone: (() -> Unit)?, fuel: (@Composable () -> Unit)?) {
     val signals = LocalSignals.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2215,13 +2292,14 @@ private fun StartRide(onStart: () -> Unit, onPastRides: () -> Unit, fuel: (@Comp
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "Your location is shared only during a ride.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = if (fuel != null) Modifier.weight(1f) else Modifier,
+                modifier = if (fuel != null || onPhone != null) Modifier.weight(1f) else Modifier,
             )
+            onPhone?.let { PanelChip(Ic.call, "Call a friend", "Call", "speed_dial", onClick = it) }
             fuel?.invoke()
         }
     }

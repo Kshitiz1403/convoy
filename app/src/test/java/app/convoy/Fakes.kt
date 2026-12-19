@@ -74,6 +74,7 @@ internal open class NoActions : RideActions {
     override fun crashSosNow() {}
     override fun setBreakEvery(minutes: Int) {}
     override fun setTalk(on: Boolean) {}
+    override fun foldPanel(folded: Boolean) {}
     override fun setLoudHalts(on: Boolean) {}
     override fun setIntercomHalt(on: Boolean) {}
     override fun allowMediaAccess() {}

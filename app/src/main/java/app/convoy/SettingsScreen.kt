@@ -181,7 +181,7 @@ fun SettingsScreen(
                 }
                 SwitchRow_(
                     Ic.talk, "Hold to talk",
-                    if (settings.talk) "Hold the blue button on the map and say something. It plays in your friends' helmets, and what they say in yours."
+                    if (settings.talk) "Hold the blue button next to HALT and say something. It plays in your friends' helmets, and what they say in yours."
                     else "Off: there's no button, and you don't hear what friends say. They see that.",
                     settings.talk, actions::setTalk,
                 )
