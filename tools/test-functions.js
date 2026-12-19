@@ -70,7 +70,11 @@ async function live() {
   await write("ride", { startedAt: 5, by: "asha", name: "Asha" });
   await write("events/halt", event({ reason: "HALT" }));
   await write("events/sos", event());
+  await new Promise((r) => setTimeout(r, 8000)); // long enough to be sure it has gone out
   await write("events/sos/cancelled", true);
+  // Taken back at once: no SOS may go out after "cancelled".
+  await write("events/quick", event());
+  await write("events/quick/cancelled", true);
   await write("acks/sos/ravi", 2000);
   await new Promise((r) => setTimeout(r, 10000)); // the functions run in their own time
 }

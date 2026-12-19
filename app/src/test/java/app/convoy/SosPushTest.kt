@@ -143,6 +143,13 @@ class SosPushTest {
         assertTrue(shown().isEmpty())
     }
 
+    @Test fun `cancelled before the SOS itself got here - no siren, and no 'got it'`() {
+        Notifs.showSosCancelled(app, push.halt)
+        assertFalse(Notifs.showSos(app, push.halt, push.phone))
+        assertNull(shadowOf(app).nextStartedService)
+        assertEquals("Ravi cancelled the SOS", shown().single().title)
+    }
+
     @Test fun `no 'got it' from a phone that can't show it`() {
         shadowOf(nm).setNotificationsEnabled(false)
         assertFalse(Notifs.showSos(app, push.halt, push.phone))

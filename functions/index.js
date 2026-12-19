@@ -44,6 +44,12 @@ exports.sosSent = onValueWritten("/groups/{code}/events/{id}", async (event) => 
   const after = event.data.after.val();
   const change = messages.sosChange(event.data.before.val(), after);
   if (!change) return;
+  // Sent and taken back right away, or both from a patch without signal: these run side by side, so friends could hear
+  // the siren after "cancelled". The one for the SOS looks again before it goes out.
+  if (change === "sent") {
+    const gone = await event.data.after.ref.child("cancelled").get().then((s) => s.val() === true).catch(() => false);
+    if (gone) return;
+  }
   // Worth having, not worth failing for.
   const phone = await event.data.after.ref.root.child(`groups/${code}/riders/${after.uid}/phone`).get()
     .then((s) => s.val()).catch(() => null);

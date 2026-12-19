@@ -102,8 +102,8 @@ object Notifs {
     fun showSos(context: Context, h: Halt, number: String?): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CH_SOS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
-        // The same push can come twice.
-        if (nm.activeNotifications.any { it.id == sosId(h.id) && it.notification.channelId == CH_SOS }) return true
+        // The same push can come twice, and "cancelled" can overtake the SOS itself: then there's nothing to sound.
+        nm.activeNotifications.firstOrNull { it.id == sosId(h.id) }?.let { return it.notification.channelId == CH_SOS }
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         // One of each per SOS: two friends' mustn't get each other's number.
         fun activity(what: Int, intent: Intent) =
