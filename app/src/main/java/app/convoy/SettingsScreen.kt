@@ -173,7 +173,7 @@ fun SettingsScreen(
                 }
                 SwitchRow_(
                     Ic.map, "Ride trails",
-                    "Each rider's path on the map in their colour, so you can see who took a different road",
+                    "Everyone's path on the map, so you can see who took a different road",
                     settings.showTrails, actions::setShowTrails,
                 )
                 SwitchRow_(
