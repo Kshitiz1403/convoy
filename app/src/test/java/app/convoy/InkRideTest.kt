@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -204,6 +205,19 @@ class InkRideTest {
         tap("halt_call")
         assertEquals(listOf("phone ravi"), did)
         shown("halt_card")
+    }
+
+    @Test fun `put away, it stays away when the phone goes dark`() {
+        val again = StateRestorationTester(compose)
+        state = Fake.onTheWay.copy(halts = listOf(fuel))
+        compose.mainClock.autoAdvance = false
+        again.setContent { ConvoyTheme { RideContent(state, settings, actions, FakeMap) } }
+        settle()
+        tap("halt_ok")
+        again.emulateSavedInstanceStateRestore()
+        settle()
+        shown("arrival")
+        gone("halt_card")
     }
 
     @Test fun `an old one says how long ago`() {

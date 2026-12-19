@@ -1,9 +1,5 @@
 package app.convoy
 
-import androidx.compose.ui.unit.IntSize
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.runtime.SideEffect
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -39,7 +35,10 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,6 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -63,12 +63,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -990,7 +992,8 @@ fun RideContent(
         careFrom = page
         page = RidePage.CARE
     }
-    val dismissed = remember { mutableStateListOf<String>() }
+    // Kept when the phone goes dark or turns: a halt that's been put away shouldn't fill the screen again.
+    val dismissed = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) { mutableStateListOf<String>() }
     /** The finger has slid away from the talk button: letting go cancels. */
     var talkAway by remember { mutableStateOf(false) }
     var searchFor by remember { mutableStateOf("") }
@@ -1143,6 +1146,7 @@ fun RideContent(
     var touched by remember { mutableIntStateOf(0) }
     var screen by remember { mutableStateOf(IntSize.Zero) }
     var shown by remember { mutableStateOf<MapStart?>(null) }
+    var shownIn by remember { mutableStateOf<PaddingValues?>(null) }
     SideEffect { mapHandle.onTouched = { touched++ } }
     LaunchedEffect(touched) {
         if (touched == 0) return@LaunchedEffect
@@ -1158,9 +1162,16 @@ fun RideContent(
         )
     }
     val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
-    LaunchedEffect(view, mapIsFree) {
+    val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
+    LaunchedEffect(view, mapIsFree, mapPadding) {
         if (!mapIsFree) shown = null // wherever it goes now, it won't be what we last set
-        else if (view != null && KeepInView.worthIt(shown, view) && mapHandle.show(view)) shown = view
+        else if (view != null && (shownIn != mapPadding || KeepInView.worthIt(shown, view))) {
+            repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
+            if (mapHandle.show(view)) {
+                shown = view
+                shownIn = mapPadding
+            }
+        }
     }
     fun left(lng: Double) = labelLeft(me, lng, view, with(density) { screen.width.toDp().value.toDouble() }, room = 40 + 125.0 * density.fontScale)
     val placePoints = buildList {
@@ -1207,7 +1218,6 @@ fun RideContent(
     val said = if (!state.rideActive || alarm != null) emptyList()
     else state.heard.filter { it.id !in dismissed && now - it.sentAt < TalkRules.VISIBLE_MS }.take(2)
 
-    val mapPadding = with(density) { PaddingValues(top = clearTop.toDp(), bottom = (if (cardOnMap > 0) cardOnMap else bottomPanelPx).toDp()) }
     Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
             CompositionLocalProvider(LocalMapAlarm provides (alarm != null)) { map(mapHandle, riderPoints, placePoints + listOfNotNull(picked), trailLines, mapPadding, { lat, lng ->

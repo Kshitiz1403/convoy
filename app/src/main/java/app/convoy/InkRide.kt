@@ -15,15 +15,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,8 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -65,7 +67,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,10 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
-import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /*
  * The riding screen: the map, when I'm there, Talk, More and Halt. Everything else is one step away, under More. A friend's
@@ -259,9 +260,12 @@ private fun Arrival(h: Headline, above: String?, sizes: InkSizes, ink: Ink, acti
     ) {
         above?.let { Text(it, style = PLAIN, color = ink.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 14.dp).testTag("above")) }
         BigText(h.big, h.unit, if (h.unit == null) sizes.ask else sizes.number, sizes.unit, ink.ink)
-        Text(h.place ?: "Tap to search", style = PLAIN, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber))
+        Text(h.place ?: "Tap to search", style = PLAIN, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = sizes.underNumber - 2.dp))
     }
 }
+
+/** How high Geist's figures and capitals are, as a share of its size. */
+private const val CAP = 0.72f
 
 /** A number as large as the design has it, or as large as fits. It's big enough not to grow with the phone's text size. */
 @Composable
@@ -272,16 +276,22 @@ internal fun BigText(big: String, unit: String?, size: Dp, unitSize: Dp, color: 
         fun bigStyle(s: Dp) = with(density) {
             TextStyle(
                 fontFamily = Geist, fontWeight = FontWeight(if (unit == null) 500 else 450), fontSize = s.toSp(), letterSpacing = (-0.06).em,
-                lineHeight = (s * if (unit == null) 0.95f else 0.74f).toSp(), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Tight),
             )
         }
         fun unitStyle(s: Dp) = with(density) { TextStyle(fontFamily = Geist, fontWeight = FontWeight(500), fontSize = s.toSp(), letterSpacing = (-0.02).em) }
         val fits = remember(big, unit, size, constraints.maxWidth, density) {
             val wide = measurer.measure(big, bigStyle(size), maxLines = 1, softWrap = false).size.width +
-                (unit?.let { measurer.measure(it, unitStyle(unitSize), maxLines = 1).size.width + with(density) { 8.dp.toPx() } } ?: 0f).toFloat()
+                (unit?.let { measurer.measure(it, unitStyle(unitSize), maxLines = 1).size.width + with(density) { 8.dp.toPx() } } ?: 0f)
             min(1f, constraints.maxWidth / wide * 0.98f)
         }
-        Row {
+        // Exactly as high as the figures: the room a font keeps above and below them is a lot at this size.
+        Row(
+            Modifier.layout { row, room ->
+                val placed = row.measure(room)
+                val figures = (size * fits * CAP).roundToPx()
+                layout(placed.width, figures) { placed.place(0, figures - placed[FirstBaseline]) }
+            },
+        ) {
             Text(big, style = bigStyle(size * fits), color = color, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline().testTag("big"))
             unit?.let {
                 Spacer(Modifier.width(2.dp))
