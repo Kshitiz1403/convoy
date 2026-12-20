@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.os.HandlerCompat
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.asinh
@@ -125,57 +126,77 @@ data class OfflineArea(
 /**
  * Opens Google Maps' page for saving a map, once [Nav.offlineMap] has Google Maps showing the area it's for.
  *
- * Nothing to see: it lies over Google Maps for that moment. Android only lets an app open something while it's on the
- * screen, and by then Convoy itself isn't.
+ * Nothing to see. By the time that page is due Convoy is off the screen, and Android only lets an app open something then if
+ * it has just closed a screen of its own. This is that screen: it lies over Google Maps until that's there, and closes. It
+ * can't stay until the page is due, as Google Maps doesn't move to the area with anything over it.
  */
 class OfflineMapActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
-    private val open = Runnable {
-        bestEffort { startActivity(Nav.offlinePage()) }
-        finish()
+    private val aside = Runnable {
+        OfflinePage.soon(application)
+        finishAndRemoveTask()
     }
 
     /** Convoy goes off the screen when Google Maps is on it. */
-    private val convoy = object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityStopped(a: Activity) { if (a !is OfflineMapActivity) openIn(MOVES_MS) }
-        override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
-        override fun onActivityStarted(a: Activity) = Unit
-        override fun onActivityResumed(a: Activity) = Unit
-        override fun onActivityPaused(a: Activity) = Unit
-        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
-        override fun onActivityDestroyed(a: Activity) = Unit
-    }
-
-    private fun openIn(ms: Long) {
-        main.removeCallbacks(open)
-        main.postDelayed(open, ms)
+    private val convoy = object : ActivityWatch() {
+        override fun onActivityStopped(a: Activity) { if (a !is OfflineMapActivity) main.post(aside) }
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         application.registerActivityLifecycleCallbacks(convoy)
-        openIn(AT_LAST_MS)
+        main.postDelayed(aside, AT_LAST_MS)
     }
 
-    /** Left for something else meanwhile, or back: then not any more. */
+    /** Gone to something else meanwhile: then not any more. */
     override fun onStop() {
         super.onStop()
-        main.removeCallbacks(open)
-        if (!isFinishing) finish()
+        if (!isFinishing) finishAndRemoveTask()
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(open)
+        main.removeCallbacks(aside)
         application.unregisterActivityLifecycleCallbacks(convoy)
         super.onDestroy()
     }
 
     private companion object {
-        /** Google Maps moves to the area in this time; asked sooner, it offers the one it came from. */
-        const val MOVES_MS = 1_500L
         /** If Google Maps doesn't say it's there. */
         const val AT_LAST_MS = 8_000L
     }
+}
+
+/** The second half of it: the page itself, unless Convoy is opened again first. */
+private object OfflinePage {
+    /** Google Maps has moved to the area in this time; asked sooner, it offers the one it came from. */
+    private const val MOVES_MS = 2_000L
+    private val main = Handler(Looper.getMainLooper())
+
+    fun soon(app: Application) {
+        val back = object : ActivityWatch() {
+            override fun onActivityStarted(a: Activity) = stop(app, this)
+        }
+        app.registerActivityLifecycleCallbacks(back)
+        HandlerCompat.postDelayed(main, {
+            stop(app, back)
+            bestEffort { app.startActivity(Nav.offlinePage()) }
+        }, back, MOVES_MS)
+    }
+
+    private fun stop(app: Application, back: ActivityWatch) {
+        main.removeCallbacksAndMessages(back)
+        app.unregisterActivityLifecycleCallbacks(back)
+    }
+}
+
+private open class ActivityWatch : Application.ActivityLifecycleCallbacks {
+    override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
+    override fun onActivityStarted(a: Activity) = Unit
+    override fun onActivityResumed(a: Activity) = Unit
+    override fun onActivityPaused(a: Activity) = Unit
+    override fun onActivityStopped(a: Activity) = Unit
+    override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
+    override fun onActivityDestroyed(a: Activity) = Unit
 }
 
 /** What to tap in Google Maps, as it can't be done from here. */
