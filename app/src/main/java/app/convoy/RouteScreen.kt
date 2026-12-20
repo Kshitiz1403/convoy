@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -164,6 +165,8 @@ internal fun RoutePage(
     online: Boolean,
     /** Friends on a ride now, by name: they're on their way there. */
     riding: List<String>,
+    /** A map to navigate by without a signal; null when there's none to get. */
+    onOffline: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -213,7 +216,7 @@ internal fun RoutePage(
         LazyColumn(Modifier.fillMaxSize().testTag("route_list"), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "top") {
                 Column(Modifier.padding(horizontal = sizes.side)) {
-                    InkBack(onBack)
+                    InkBack(onBack, corner = onOffline?.let { { Box(Modifier.offset(x = 12.dp)) { InkWord("Offline map", "offline_map", modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp), onClick = it) } } })
                     // All the way, as each line is only about its own stretch.
                     val last = lines.lastOrNull()
                     if (last == null) {

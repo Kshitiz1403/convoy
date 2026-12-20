@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -107,6 +108,8 @@ data class RideUiState(
     val update: UpdateState = UpdateState.Unknown,
     /** Whether Android already lets Convoy install apps (else it asks during the first update). */
     val installAllowed: Boolean = true,
+    /** The Google Maps app is on this phone. */
+    val hasGoogleMaps: Boolean = true,
     /** A group code from a link the rider opened (handled once, then cleared with [RideActions.dismissLink]). */
     val linkedCode: String? = null,
     /** A location shared from another app (handled once, then cleared with [RideActions.dismissShared]). */
@@ -246,6 +249,8 @@ interface RideActions {
     /** Leaves a place out of my own way, or puts it back. */
     fun skipPlace(place: RoutePlace, skip: Boolean)
     fun navigate(lat: Double, lng: Double)
+    /** Open Google Maps where [area] can be saved for use without a signal. */
+    fun offlineMap(area: OfflineArea)
     fun shareCode()
     /** Send the link my family can follow this ride on, making one if there's none. */
     fun shareFamilyLink()
@@ -379,6 +384,8 @@ sealed interface RideDialog {
     data class Helping(val uid: String) : RideDialog
     /** Invite a friend to the group, or let family follow the ride. */
     data object Share : RideDialog
+    /** Get a map of the way there for Google Maps to use without a signal. */
+    data object OfflineMap : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -426,6 +433,7 @@ fun RideScreen(code: String) {
     val canOverlay = remember(resumes) { Settings.canDrawOverlays(context) }
     val batteryOk = remember(resumes) { Sys.batteryUnrestricted(context) }
     val installAllowed = remember(resumes) { context.packageManager.canRequestPackageInstalls() }
+    val hasGoogleMaps = remember(resumes) { Nav.hasMaps(context) }
     val mediaAccess = remember(resumes) { MediaAccess.allowed(context) }
 
     // A newer Convoy on GitHub? Looked for each time Convoy comes to the front (at most hourly).
@@ -659,6 +667,7 @@ fun RideScreen(code: String) {
                 Nav.open(context, lat, lng)
                 Usage.count(Use.NAVIGATE)
             }
+            override fun offlineMap(area: OfflineArea) = Nav.offlineMap(context, area)
             override fun shareCode() = shareCode(context, code)
             override fun shareFamilyLink() {
                 scope.launch {
@@ -864,7 +873,7 @@ fun RideScreen(code: String) {
             code = code, myId = myId, me = me?.toFix(), riders = riders, dest = dest, regroup = regroup,
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
-            update = update, installAllowed = installAllowed, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
+            update = update, installAllowed = installAllowed, hasGoogleMaps = hasGoogleMaps, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
             haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, shared = sharedPlace, times = times,
             stops = stops, visits = visits.orEmpty(),
             myVersion = BuildConfig.VERSION_NAME, myName = Ride.prefs.name, versionsShown = versionsShown, joinRequested = joinRequested,
@@ -1061,6 +1070,8 @@ fun RideContent(
     val ridingNow = StopText.others(state.riders, myId, now).map { it.name }.sorted()
     /** Stops somebody on this ride still has to get to: me, or a friend who's riding. */
     val toCome = route.toCome(StopText.others(state.riders, myId, now).map { it.uid } + myId)
+    /** Where a map without a signal could still be of use. Getting one is for before the ride. */
+    val offlineTo = route.places.firstOrNull { it.kind == PlaceKind.DEST && it.aheadOf(myId) }?.takeIf { !state.rideActive && state.hasGoogleMaps }
     // Centre on what the card is about once it's up: in the part of the map it leaves free.
     LaunchedEffect(aim, cardOnMap > 0) {
         val a = aim
@@ -1366,6 +1377,7 @@ fun RideContent(
                 onClear = { page = RidePage.MAP; actions.clearRoute() },
                 online = state.connected,
                 riding = ridingNow,
+                onOffline = if (offlineTo == null) null else ({ dialog = RideDialog.OfflineMap }),
                 onBack = { page = RidePage.MAP },
             )
             RidePage.SETTINGS -> SettingsScreen(
@@ -1401,6 +1413,7 @@ fun RideContent(
             is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
             RideDialog.Share, RideDialog.EndRide -> d
             RideDialog.Update -> d.takeIf { state.update is UpdateState.Available }
+            RideDialog.OfflineMap -> d.takeIf { offlineTo != null }
             null -> null
         }
         BottomCard(
@@ -1418,6 +1431,7 @@ fun RideContent(
                     RideDialog.Share -> "Share"
                     RideDialog.EndRide -> "End the ride?"
                     RideDialog.Update -> "Update"
+                    RideDialog.OfflineMap -> "Offline map"
                 }.orEmpty()
             },
             onDismiss = {
@@ -1544,6 +1558,19 @@ fun RideContent(
                     )
                 }
                 RideDialog.EndRide -> EndRideCard(state.followed, onEnd = { dialog = null; actions.endRide() }, onClose = { dialog = null })
+                RideDialog.OfflineMap -> offlineTo?.let { to ->
+                    val window = LocalWindowInfo.current.containerSize
+                    val (wide, high) = with(LocalDensity.current) { window.width.toDp().value.toInt() to window.height.toDp().value.toInt() }
+                    val way = listOfNotNull(me?.spot()) + route.ahead(myId).map { it.spot }
+                    OfflineMapCard(
+                        to = to.place.label.substringBefore(", "),
+                        area = remember(way, wide, high) { if (me == null) null else OfflineArea.of(way, wide, high) },
+                        online = state.connected,
+                        onOpen = { dialog = null; actions.offlineMap(it) },
+                        onLocate = actions::locateMe,
+                        onClose = { dialog = null },
+                    )
+                }
                 RideDialog.Update -> (state.update as? UpdateState.Available)?.let {
                     UpdateCard(
                         it.release, state.installAllowed, onUpdate = { dialog = null; actions.update() }, onLater = { dialog = null; updateHidden = true },
