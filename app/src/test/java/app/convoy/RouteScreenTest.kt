@@ -543,8 +543,8 @@ class RouteScreenTest {
         none("offline_map")
         change { planning.copy(stops = emptyList()) }
         exists("offline_map")
-        // I've been there.
-        change { planning.copy(visits = mapOf("dest" to mapOf("asha" to Visit(Fake.NOW - 60_000L)))) }
+        // I'm there.
+        change { planning.copy(visits = mapOf(Route.key(PlaceKind.DEST, Fake.dest) to mapOf("asha" to Visit(Fake.NOW - 60_000L)))) }
         none("offline_map")
     }
 
