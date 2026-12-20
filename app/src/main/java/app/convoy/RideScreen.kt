@@ -1563,7 +1563,7 @@ fun RideContent(
                     val (wide, high) = with(LocalDensity.current) { window.width.toDp().value.toInt() to window.height.toDp().value.toInt() }
                     val way = listOfNotNull(me?.spot()) + route.ahead(myId).map { it.spot }
                     OfflineMapCard(
-                        to = to.shortLabel,
+                        to = RoutePlace.short(to.place.label),
                         area = remember(way, wide, high) { if (me == null) null else OfflineArea.of(way, wide, high) },
                         online = state.connected,
                         onOpen = { dialog = null; actions.offlineMap(it) },

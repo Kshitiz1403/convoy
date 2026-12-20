@@ -201,6 +201,14 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
     to it since. Plans and trips that haven't got to their end stay.
   - Without a signal the destination and the route can't be changed. A change that got through an hour later would undo
     what friends did meanwhile.
+- **A map for where there's no signal**: before the ride, **Offline map** at the top of the **Route** page. Convoy says what to tap and
+  opens Google Maps where it saves maps, with everything from where you are to the destination in its box, stops and some
+  room included. There, tap **Select your own map**, then **Download**. It's best done at home, on Wi-Fi: such a map can be a few hundred MB.
+  - Check that the whole route is in the box. Convoy knows your places, not which road you'll take, and Google Maps only
+    navigates without signal if all of the route is on the saved map. You can move and zoom it before you tap **Download**.
+  - **Everyone saves their own**, and it's only for directions in Google Maps. Convoy itself still needs a signal, also for its own map.
+  - One map goes to roughly 240 by 480 km. For a longer ride, Convoy opens it at the first stretch and says so.
+  - Google doesn't let other apps save its maps, so Convoy can't do it for you, or tell whether you already have one.
 - **Stops on the way**: pick a place the same way and tap **Stop** (up to 9). Convoy puts it where it adds the
   least distance, measured in straight lines. Once there's a stop, **Route** lists them all: the arrows change the
   order, for everyone, and **Add a stop** adds more. To drag them, tap **Drag stops instead** on that page; the
@@ -489,6 +497,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
 | `UpdateUi.kt` | The "new version" notice and card (the Settings row is in `SettingsScreen.kt`) |
+| `OfflineMap.kt` | What Google Maps is opened at to save a map of the way (the area is pure logic, unit-tested), the card that says what to tap, and the hand-over |
 | `Platform.kt` | Google Maps hand-off, Photon (OpenStreetMap) search, HTTP, permission/settings helpers |
 | `RideInvites.kt` | Ride invites: who sends one, who sees one, reading the push message; pure logic, unit-tested |
 | `Usage.kt` | Counts how often each rider uses what, and gets that to the server in the background (unit-tested) |
