@@ -43,6 +43,8 @@ class RouteScreenTest {
         override fun removePlace(place: RoutePlace) { did += "remove ${place.id}" }
         override fun newTrip(dest: Place) { did += "new trip to ${dest.label}" }
         override fun clearRoute() { did += "clear" }
+        override fun offlineMap(area: OfflineArea) { did += "offline map, ${if (area.whole) "all" else "part"} of it" }
+        override fun locateMe() { did += "locate me" }
         override fun orderStops(ids: List<String>) { did += "order $ids" }
         override fun setDragStops(on: Boolean) { did += "drag $on" }
         override fun skipPlace(place: RoutePlace, skip: Boolean) { did += "skip ${place.id} $skip" }
@@ -513,5 +515,88 @@ class RouteScreenTest {
         none("place_remove_yes")
         exists("place_remove")
         assertEquals(emptyList<String>(), did)
+    }
+
+    private val planning get() = Fake.onTheWay.copy(rideActive = false, riders = Fake.notRiding.riders)
+
+    @Test fun `a map without a signal, before the ride`() {
+        show(planning, page = RidePage.ROUTE)
+        tap("offline_map")
+        exists("offline_card")
+        compose.onNodeWithText("Google Maps can then guide you to Lonavala without signal. Convoy itself still needs it.").assertExists()
+        compose.onNodeWithText("Check that your whole route is inside the box.", substring = true).assertExists()
+        assertEquals(emptyList<String>(), did) // it says what to tap first
+        tap("offline_open")
+        assertEquals(listOf("offline map, all of it"), did)
+        none("offline_card")
+        exists("route_page")
+    }
+
+    @Test fun `it's only offered when there's one to get`() {
+        show(planning, page = RidePage.ROUTE)
+        exists("offline_map")
+        change { it.copy(rideActive = true) }
+        none("offline_map")
+        change { planning.copy(hasGoogleMaps = false) }
+        none("offline_map")
+        change { planning.copy(dest = null) }
+        none("offline_map")
+        change { planning.copy(stops = emptyList()) }
+        exists("offline_map")
+        // I've been there.
+        change { planning.copy(visits = mapOf("dest" to mapOf("asha" to Visit(Fake.NOW - 60_000L)))) }
+        none("offline_map")
+    }
+
+    @Test fun `too far for one map, it says so`() {
+        show(planning.copy(dest = Place(12.9716, 77.5946, "Bengaluru, Karnataka")), page = RidePage.ROUTE)
+        tap("offline_map")
+        compose.onNodeWithText("Bengaluru is too far for one offline map.", substring = true).assertExists()
+        compose.onNodeWithText("Check that your whole route", substring = true).assertDoesNotExist()
+        tap("offline_open")
+        assertEquals(listOf("offline map, part of it"), did)
+    }
+
+    @Test fun `a map can't be downloaded without a signal`() {
+        show(planning.copy(connected = false), page = RidePage.ROUTE)
+        tap("offline_map")
+        compose.onNodeWithTag("offline_open").assertIsNotEnabled()
+        compose.onNodeWithText("Downloading needs signal.", substring = true).assertExists()
+        change { it.copy(connected = true) }
+        tap("offline_open")
+        assertEquals(listOf("offline map, all of it"), did)
+    }
+
+    @Test fun `a map from where I am needs to know where that is`() {
+        show(planning.copy(me = null), page = RidePage.ROUTE)
+        tap("offline_map")
+        none("offline_open")
+        tap("offline_locate")
+        assertEquals(listOf("locate me"), did)
+        change { it.copy(me = Fake.onTheWay.me) }
+        none("offline_locate")
+        tap("offline_open")
+        assertEquals(listOf("locate me", "offline map, all of it"), did)
+    }
+
+    @Test fun `a friend changes or clears the destination meanwhile`() {
+        show(planning, page = RidePage.ROUTE)
+        tap("offline_map")
+        change { it.copy(dest = Place(17.9237, 73.6586, "Mahabaleshwar, Maharashtra")) }
+        compose.onNodeWithText("Google Maps can then guide you to Mahabaleshwar", substring = true).assertExists()
+        change { it.copy(dest = null) }
+        none("offline_card")
+    }
+
+    @Test fun `a double tap on it doesn't close the card again`() {
+        show(planning, page = RidePage.ROUTE)
+        compose.onNodeWithTag("offline_map").performClick()
+        compose.mainClock.advanceTimeBy(150)
+        compose.onNodeWithTag("card_beside").performTouchInput { down(Offset(width - 60f, 150f)); up() }
+        settle()
+        exists("offline_card")
+        compose.onNodeWithTag("card_beside").performTouchInput { down(Offset(width - 60f, 150f)); up() }
+        settle()
+        none("offline_card")
     }
 }

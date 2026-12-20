@@ -342,6 +342,16 @@ class ScreenshotTest {
     @Test fun changeKeepOrDropSmall() = ride("45k_small_keep_or_drop", Fake.onTheWay, dialog = RideDialog.Pin(elsewhere, asDest = true))
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun changeCardSmall() = ride("45l_small_card", Fake.onTheWay.copy(times = Fake.times), dialog = RideDialog.PlaceMenu("dest"))
+    private val far = planning.copy(dest = Place(12.9716, 77.5946, "Bengaluru, Karnataka, India"), stops = emptyList(), times = Times())
+    @Test fun offlineMap() = ride("46a_offline_map", planning, page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Test fun offlineMapDark() = ride("46a_offline_map_dark", planning, dark = true, page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Test fun offlineMapFar() = ride("46b_offline_map_far", far, page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Test fun offlineMapNoSignal() = ride("46c_offline_map_no_signal", planning.copy(connected = false), page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Test fun offlineMapNoPlace() = ride("46d_offline_map_no_location", planning.copy(me = null), page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun offlineMapSmall() = ride("46e_small_offline_map", planning, page = RidePage.ROUTE) { tapTag("offline_map") }
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun offlineMapFarSmall() = ride("46f_small_offline_map_far", far, page = RidePage.ROUTE) { tapTag("offline_map") }
     private fun tapTag(tag: String) { compose.onNodeWithTag(tag).performClick(); compose.mainClock.advanceTimeBy(700) }
 
     @Test fun stopsMenuAhead() = ride("22f_stops_menu_ahead", Fake.onTheWay, dialog = RideDialog.PlaceMenu("s1"))

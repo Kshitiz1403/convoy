@@ -54,10 +54,24 @@ object Nav {
         }
     }
 
+    fun hasMaps(context: Context) = context.packageManager.getLaunchIntentForPackage(MAPS) != null
+
+    /**
+     * Google Maps' page for saving a map to use without a signal, with the box it offers around [area]. That page takes no
+     * place of its own: it offers what Google Maps was showing. So [area] comes first, and [OfflineMapActivity] opens the page
+     * once it's there.
+     */
+    fun offlineMap(context: Context, area: OfflineArea) = bestEffort {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(area.geo)).setPackage(MAPS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(context, OfflineMapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Not in Google's documentation, but Google Maps says it opens these. If it ever stops, it stays on the area. */
+    fun offlinePage() = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/offline")).setPackage(MAPS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     /** For a notification, which can't try one and then the other. */
     fun intent(context: Context, lat: Double, lng: Double): Intent {
-        val hasMaps = context.packageManager.getLaunchIntentForPackage(MAPS) != null
-        return if (hasMaps) directions(lat, lng) else onAnyMap(lat, lng)
+        return if (hasMaps(context)) directions(lat, lng) else onAnyMap(lat, lng)
     }
 
     private fun directions(lat: Double, lng: Double): Intent {

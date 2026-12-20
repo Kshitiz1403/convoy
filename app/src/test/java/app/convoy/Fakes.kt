@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.flowOf
 
 /** Does nothing; subclass to observe or stub one action. */
 internal open class NoActions : RideActions {
+    override fun offlineMap(area: OfflineArea) {}
     override fun startRide() {}
     override fun joinHandled() {}
     override fun versionsShown(signature: String) {}

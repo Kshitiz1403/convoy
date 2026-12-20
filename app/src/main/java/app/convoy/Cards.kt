@@ -106,9 +106,12 @@ internal fun <T : Any> BottomCard(
         ) {
             val sizes = remember(maxWidth, maxHeight) { InkSizes.of(maxWidth, maxHeight) }
             val fade = if (whole(shown)) 0.dp else if (sizes.small) 54.dp else 86.dp
+            // What opened it may be beside it: the second tap of a double tap doesn't close it again.
+            var settled by remember { mutableStateOf(false) }
+            LaunchedEffect(card == null) { settled = false; if (card != null) { delay(DOUBLE_TAP_MS); settled = true } }
             Box(
                 Modifier.fillMaxSize()
-                    .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { onDismiss(shown) }
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { if (settled) onDismiss(shown) }
                     .testTag("card_beside")
             )
             Column(
@@ -149,6 +152,7 @@ internal fun <T : Any> BottomCard(
 
 private const val FADE_MS = 160
 private const val SLIDE_MS = 220
+private const val DOUBLE_TAP_MS = 400L
 
 /** The top of a card about no place or person: what it's for, in a few large words. */
 @Composable
