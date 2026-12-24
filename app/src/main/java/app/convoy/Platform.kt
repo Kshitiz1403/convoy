@@ -119,7 +119,7 @@ object PlaceSearch {
         val here = "https://photon.komoot.io/reverse?lang=en&limit=1&lat=$lat&lon=$lng"
         val nearest = httpGet(here)
         // In the mountains hardly anything says which village it's in: then whatever has a name nearby, like Sarchu, a few tents.
-        named(nearest, "city") ?: named(httpGet("$here&radius=8" + PLACES.joinToString("") { "&osm_tag=place:$it" }), "name") ?: named(nearest, "county").orEmpty()
+        named(nearest, "city") ?: named(nearest, "district") ?: named(httpGet("$here&radius=8" + PLACES.joinToString("") { "&osm_tag=place:$it" }), "name") ?: named(nearest, "county").orEmpty()
     }
 
     private val PLACES = listOf("city", "town", "village", "hamlet", "suburb", "locality")

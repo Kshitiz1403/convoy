@@ -218,7 +218,8 @@ fun TripPage(
                 }
             }
             TripCard.MORE -> TripMoreCard(
-                trip, rider, whose, now, myName, onRename = { open = TripCard.RENAME }, onChange = onChange, onSplit = { open = TripCard.SPLIT }, onClose = { open = null },
+                trip, rider, whose, now, myName, onRename = { open = TripCard.RENAME }, onChange = { open = null; onChange() },
+                onSplit = { open = TripCard.SPLIT }, onClose = { open = null },
             )
             TripCard.RENAME -> {
                 val own = Tours.name(trip.rides).orEmpty()
