@@ -208,8 +208,8 @@ class OdometerTest {
 
     @Test fun `a friend's is there to see, not to change`() {
         show(withReadings(24_318, 24_360))
-        more()
         tap("trail_Ravi")
+        more()
         compose.onNodeWithText("7,000 to 7,043").assertExists()
         tap("ride_odometer")
         compose.onNodeWithTag("odo_card").assertDoesNotExist()

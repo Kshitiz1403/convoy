@@ -98,7 +98,8 @@ internal fun MapMark(p: MapPoint, shape: MarkShape, ink: Ink, headingStep: Int =
                     Modifier.size(CHOSEN_PLACE + 11.dp).background(ink.land, CircleShape).border(1.5.dp, ink.ink, CircleShape), contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(CHOSEN_PLACE).background(ink.ink, CircleShape)) }
                 p.place -> Box(Modifier.size(PLACE + RING * 2).background(ink.land, CircleShape), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(PLACE).border(4.dp, if (p.faded) ink.muted else ink.ink, CircleShape))
+                    val color = if (p.faded) ink.muted else ink.ink
+                    Box(Modifier.size(PLACE).then(if (p.solid) Modifier.background(color, CircleShape) else Modifier.border(4.dp, color, CircleShape)))
                 }
                 p.calling || p.chosen -> {
                     Box(Modifier.size(shape.round).background(ink.ink.copy(alpha = if (p.calling) 0.2f else 0.1f), CircleShape))

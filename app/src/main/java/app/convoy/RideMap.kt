@@ -49,6 +49,8 @@ data class MapPoint(
     val labelLeft: Boolean = false,
     /** Just a red dot: where a halt was called. */
     val dot: Boolean = false,
+    /** A place that's filled in, not a ring: where someone's trail ends. */
+    val solid: Boolean = false,
 ) {
     /** What's under the name, a line each. */
     val notes: List<String> get() = listOfNotNull(note, if (lowBattery) "Battery low" else null)

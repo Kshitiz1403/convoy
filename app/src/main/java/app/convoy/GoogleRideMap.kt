@@ -194,7 +194,7 @@ private fun PointMarker(p: MapPoint, ink: Ink, mapTurned: Int = 0, onClick: () -
     val shape = markShape(p)
     val heading = headingStep(p, mapTurned.toFloat())
     MarkerComposable(
-        p.label, p.note.orEmpty(), p.isMe, p.place, p.chosen, heading, p.faded, p.lowBattery, p.calling, p.labelLeft, ink,
+        p.label, p.note.orEmpty(), p.isMe, p.place, p.chosen, heading, p.faded, p.lowBattery, p.calling, p.labelLeft, p.solid, ink,
         state = rememberUpdatedMarkerState(LatLng(p.lat, p.lng)),
         anchor = shape.anchor,
         zIndex = when {

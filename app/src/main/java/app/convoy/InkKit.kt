@@ -2,6 +2,7 @@ package app.convoy
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -364,14 +366,26 @@ internal fun InkSwitch(title: String, about: String?, on: Boolean, tag: String, 
 /** A few short words to pick one from; the others are grey. [options]: the word, its tag, and whether it's the one. */
 @Composable
 internal fun InkOptions(options: List<Triple<String, String, Boolean>>, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp)) { Options(options, onPick) }
+}
+
+/** The same on one line that slides sideways, from edge to edge: where a second line would take room from the map. */
+@Composable
+internal fun InkOptionsLine(options: List<Triple<String, String, Boolean>>, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    Row(
+        modifier.selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = LocalInkSizes.current.side),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) { Options(options, onPick) }
+}
+
+@Composable
+private fun Options(options: List<Triple<String, String, Boolean>>, onPick: (Int) -> Unit) {
     val ink = ink()
-    FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        options.forEachIndexed { i, (label, tag, selected) ->
-            Box(
-                Modifier.heightIn(min = 56.dp).selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onPick(i) }.testTag(tag),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = InkText.item.copy(fontWeight = FontWeight(if (selected) 600 else 500)), color = if (selected) ink.ink else ink.muted, maxLines = 1) }
-        }
+    options.forEachIndexed { i, (label, tag, selected) ->
+        Box(
+            Modifier.heightIn(min = 56.dp).selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onPick(i) }.testTag(tag),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, style = InkText.item.copy(fontWeight = FontWeight(if (selected) 600 else 500)), color = if (selected) ink.ink else ink.muted, maxLines = 1) }
     }
 }
 

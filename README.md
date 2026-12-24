@@ -383,7 +383,10 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   stopped time, top and average speed, who rode with you and how many halts there were. **Share** sends it as
   an image. The group's rides are all under **Past rides** (at the top before a ride, or Settings → Rides), also the
   ones you weren't on:
-  - Your trail is black and your friends' are grey. Under **More** you can pick whose is black, and see their numbers.
+  - Your trail is black and your friends' are grey, and each one ends in its rider's name. Tap a name under the map to turn that
+    trail black and see their numbers.
+  - If it's not your trail and numbers, the page says whose they are, also when your phone didn't save yours. So does the
+    picture **Share** sends.
   - A ride is named after the destination if someone got there, else after the last stop they got to, else after the
     day ("*Sunday morning ride*"). **More**, then **Rename**, changes that for everyone.
   - **Odometer**: turn on Settings → Your bike → **Odometer readings** and Convoy asks for it when you start and end a ride. The

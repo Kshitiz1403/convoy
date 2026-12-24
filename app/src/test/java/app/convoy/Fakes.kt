@@ -262,6 +262,18 @@ internal object Fake {
         rides(part("asha", "Asha", 0, 49, 0.0, 42.31), part("meera", "Meera", 16, 40, 0.0004, 20.4), part("ravi", "Ravi", 0, 49, 0.0002, 42.6)).single()
     }
 
+    /** [ride], but Asha's phone never saved her part: only Meera's is there. */
+    val onlyMeera: PastRide by lazy {
+        rides(ride.riders.single { it.uid == "meera" }.parts.single().let { it.copy(summary = it.summary.copy(with = listOf("Asha"))) }).single()
+    }
+
+    /** [ride], and Kabir, who set off a minute earlier, came along for the first half. */
+    val four: PastRide by lazy {
+        val ravi = ride.riders.single { it.uid == "ravi" }.parts.single()
+        val half = ravi.summary.route.take(22)
+        rides(*(ride.riders.flatMap { it.parts } + ravi.copy(uid = "kabir", name = "Kabir", summary = ravi.summary.copy(startedAt = ravi.summary.startedAt - 60_000, route = half, endedAt = half.last().ts, distanceM = 19_100.0))).toTypedArray()).single()
+    }
+
     /** [ride] opened, with Asha's and Meera's mileage; Ravi hasn't filled his in. */
     val withFuelUsed: RideUiState by lazy {
         val mileage = mapOf("asha" to 38.0, "meera" to 45.0)
@@ -283,8 +295,8 @@ internal object Fake {
 
     /** The trails of [ride], or just the routes of another. */
     fun trailsOf(id: String): List<RiderTrail> {
-        val r = pastRides.firstOrNull { it.has(id) } ?: return emptyList()
-        val colors = mapOf("asha" to "#1E88E5", "meera" to "#E53935", "ravi" to "#43A047")
+        val r = (pastRides + onlyMeera + four).firstOrNull { it.id == id } ?: return emptyList()
+        val colors = mapOf("asha" to "#1E88E5", "meera" to "#E53935", "ravi" to "#43A047", "kabir" to "#FB8C00")
         return r.riders.map { RiderTrail(it.uid, it.name, colors.getValue(it.uid), it.me, listOf(it.summary.route)) }
     }
 

@@ -650,7 +650,7 @@ object PastRides {
             val was = if (r.me) recorded.firstOrNull { it.me }?.color else seen[r.uid]?.color
             if (lines.isEmpty()) null else RiderTrail(r.uid, r.name, was ?: color(r.uid), r.me, lines, source)
         }
-        return (saved + seen.values.filter { s -> ride.riders.none { it.uid == s.uid } }).inOrder()
+        return (saved + seen.values.filter { s -> s.trail.any { it.size >= 2 } && ride.riders.none { it.uid == s.uid } }).inOrder()
     }
 
     /**
