@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +41,14 @@ fun SettingsScreen(
     care: List<CareState> = emptyList(),
     onCare: () -> Unit = {},
     initialMedical: Boolean = false,
-    namesake: (String) -> Rider? = { null },
+    namesake: (String) -> Namesake? = { null },
+    groups: List<MyGroup> = emptyList(),
+    /** Who's on a ride in my other groups, by code. */
+    ridingIn: Map<String, List<String>> = emptyMap(),
+    online: Boolean = true,
+    onGroups: () -> Unit = {},
 ) {
+    LaunchedEffect(Unit) { actions.lookAtGroups() }
     var medicalOpen by remember { mutableStateOf(initialMedical) }
     var name by remember { mutableStateOf(settings.name) }
     // Only a new one: whoever has had the same name since before this was checked isn't nagged about it.
@@ -51,7 +58,6 @@ fun SettingsScreen(
     val taken = other != null && !Names.clean(name).equals(thatsMe, ignoreCase = true)
     var phone by remember { mutableStateOf(settings.phone) }
     var newNumber by remember { mutableStateOf("") }
-    var confirmLeave by remember { mutableStateOf(false) }
     /** The setting that was switched last, which explains itself. */
     var switched by remember { mutableStateOf<String?>(null) }
     val ink = ink()
@@ -83,18 +89,25 @@ fun SettingsScreen(
     Box {
         InkColumnPage("settings_page", onBack = ::close) {
             InkHeading("Settings", "settings_title")
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
+            // First, as switching is what brings people here. The rest is set once.
+            GroupsLine(code, groups, ridingIn, rideActive, online, onOpen = onGroups)
+            InkNote("Your location is shared only during a ride.", Modifier.padding(top = 4.dp))
+
+            InkSection("You")
             InkField(
                 name, { name = it.take(Names.MAX) }, "Your name", "my_name", error = taken, empty = "As friends see it",
                 keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             )
             if (taken) {
-                InkNote("There's already a ${other.name} in this group, so your name stays ${settings.name}.", Modifier.padding(top = 8.dp), color = red)
+                InkNote("There's already a ${other.name} in ${other.where}, so your name stays ${settings.name}.", Modifier.padding(top = 8.dp), color = red)
                 InkWord("That was me, on another phone", "name_me") { thatsMe = Names.clean(name) }
             }
             Spacer(Modifier.height(10.dp))
             InkField(phone, { phone = it.take(20) }, "Your phone number", "my_phone", empty = "Add it", keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone))
-            InkNote("Friends can call you, and text you an SOS. Anyone with the group code can see it.", Modifier.padding(top = 10.dp))
+            InkNote(
+                "Friends can call you, and text you an SOS. Anyone ${if (groups.size > 1) "in your groups" else "with the group code"} can see it.", Modifier.padding(top = 10.dp),
+            )
 
             InkSection("Colours")
             InkOptions(ThemeMode.entries.map { Triple(if (it == ThemeMode.SYSTEM) "Phone's own" else it.label, "theme_${it.name}", settings.theme == it) }) { actions.setTheme(ThemeMode.entries[it]) }
@@ -215,11 +228,6 @@ fun SettingsScreen(
                 if (!settings.canSendSms) InkRow("Needs permission", "To send texts", "Allow", "allow_sms", red, onClick = actions::allowSms)
             }
 
-            InkSection("Group")
-            InkRow("Group $code", "Send it so friends can join", "Share", "share_code", onClick = actions::shareCode)
-            InkRow("Leave group", "You can rejoin with the code", "Leave", "leave_group") { confirmLeave = true }
-            InkNote("Your location is shared only during a ride.", Modifier.padding(top = 8.dp))
-
             InkSection("Rides")
             InkRow(
                 "Past rides", if (pastRides.isNullOrEmpty()) "Saved for the group, with everyone's trail" else RideText.total(pastRides), "Open", "settings_past_rides", onClick = onPastRides,
@@ -229,13 +237,6 @@ fun SettingsScreen(
             VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
         }
         if (medicalOpen) MedicalPage(settings.medical, onSave = actions::setMedical, onPickHome = actions::pickHomeContact, onBack = { medicalOpen = false })
-        BottomCard(code.takeIf { confirmLeave }, name = { "Leave the group?" }, onDismiss = { confirmLeave = false }, onHeight = {}) { group ->
-            CardHeader(
-                "Leave group $group?", "leave_card", "You'll stop seeing your friends. Rejoin any time with the code $group.", onClose = { confirmLeave = false }, long = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            InkAnswers("Stay", "stay", { confirmLeave = false }, "Leave", "confirm_leave") { confirmLeave = false; onBack(); actions.leaveGroup() }
-        }
     }
 }
 

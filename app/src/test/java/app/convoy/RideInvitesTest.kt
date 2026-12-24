@@ -37,17 +37,18 @@ class RideInvitesTest {
     private val invite = Invite(code = "AE7CRX", by = "ravi", name = "Ravi", startedAt = now - 60_000)
 
     @Test fun `a friend's invite shows`() {
-        assertTrue(RideInvites.shouldShow(invite, myId = "me", myGroup = "AE7CRX", iAmRiding = false, now = now))
+        assertTrue(RideInvites.shouldShow(invite, myId = "me", myGroups = listOf("AE7CRX"), iAmRiding = false, now = now))
+        assertTrue("whichever group is open", RideInvites.shouldShow(invite, "me", listOf("K7QX2M", "AE7CRX"), false, now))
     }
 
     @Test fun `my own start, a group I left, already riding, or a stale invite don't show`() {
-        assertFalse("mine", RideInvites.shouldShow(invite.copy(by = "me"), "me", "AE7CRX", false, now))
-        assertFalse("left that group", RideInvites.shouldShow(invite, "me", "K7QX2M", false, now))
-        assertFalse("no group", RideInvites.shouldShow(invite, "me", null, false, now))
-        assertFalse("already riding", RideInvites.shouldShow(invite, "me", "AE7CRX", true, now))
+        assertFalse("mine", RideInvites.shouldShow(invite.copy(by = "me"), "me", listOf("AE7CRX"), false, now))
+        assertFalse("left that group", RideInvites.shouldShow(invite, "me", listOf("K7QX2M"), false, now))
+        assertFalse("no group", RideInvites.shouldShow(invite, "me", emptyList(), false, now))
+        assertFalse("already riding", RideInvites.shouldShow(invite, "me", listOf("AE7CRX"), true, now))
         assertFalse(
             "arrived hours late",
-            RideInvites.shouldShow(invite.copy(startedAt = now - RideInvites.MAX_AGE_MS - 1), "me", "AE7CRX", false, now),
+            RideInvites.shouldShow(invite.copy(startedAt = now - RideInvites.MAX_AGE_MS - 1), "me", listOf("AE7CRX"), false, now),
         )
     }
 

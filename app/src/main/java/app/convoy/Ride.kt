@@ -16,12 +16,15 @@ import com.google.firebase.database.ServerValue
 import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +36,9 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+
+/** A friend from a group that isn't open, and what they called there. */
+data class Elsewhere(val code: String, val uid: String, val rider: Rider? = null, val halts: List<Halt> = emptyList())
 
 /**
  * Group state shared by the UI and the ride service, kept in sync with Firebase Realtime Database.
@@ -81,7 +87,14 @@ object Ride {
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
     private val _groupCode = MutableStateFlow<String?>(null)
+    /** The group that's open; everything below is about that one. */
     val groupCode: StateFlow<String?> = _groupCode.asStateFlow()
+    private val _groups = MutableStateFlow<List<MyGroup>>(emptyList())
+    /** Every group I'm in. */
+    val groups: StateFlow<List<MyGroup>> = _groups.asStateFlow()
+    private val _ridingIn = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    /** Who's on a ride in my other groups, by code, as of the last [lookAround]. */
+    val ridingIn: StateFlow<Map<String, List<String>>> = _ridingIn.asStateFlow()
     private val _riders = MutableStateFlow<Map<String, Rider>>(emptyMap())
     val riders: StateFlow<Map<String, Rider>> = _riders.asStateFlow()
     private val _dest = MutableStateFlow<Place?>(null)
@@ -124,6 +137,38 @@ object Ride {
 
     /** A friend whose SOS notification was tapped: show how to help them, until the ride screen has. */
     val helpFor = MutableStateFlow<String?>(null)
+
+    /** An SOS in another of my groups while I'm riding, to be said out loud. The ride service does that. */
+    val sosElsewhere = MutableSharedFlow<Halt>(extraBufferCapacity = 8)
+
+    private val _elsewhere = MutableStateFlow<Elsewhere?>(null)
+    /** The friend from another group I'm helping during a ride with this one. */
+    val elsewhere: StateFlow<Elsewhere?> = _elsewhere.asStateFlow()
+    private val lookedAt = mutableListOf<Pair<Query, ValueEventListener>>()
+
+    /** Shows how to help [uid], from group [code]: that group opens, unless there's a ride going on. Then only they are looked up. */
+    fun helpIn(code: String?, uid: String) {
+        lookAway()
+        if (code != null && !openGroup(code) && _groups.value.any { it.code == code }) {
+            _elsewhere.value = Elsewhere(code, uid)
+            fun look(q: Query, found: Elsewhere.(DataSnapshot) -> Elsewhere) {
+                val l = listener { s -> _elsewhere.value = _elsewhere.value?.takeIf { it.code == code && it.uid == uid }?.found(s) }
+                q.addValueEventListener(l)
+                lookedAt += q to l
+            }
+            val g = db.getReference("groups/$code")
+            look(g.child("riders/$uid")) { copy(rider = if (it.exists()) parseRider(it) else null) } // gone, if they've left since
+            look(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s -> copy(halts = s.children.mapNotNull(::parseHalt).filter { it.uid == uid }) }
+        }
+        helpFor.value = uid
+    }
+
+    /** Done helping them. */
+    fun lookAway() {
+        lookedAt.forEach { (q, l) -> q.removeEventListener(l) }
+        lookedAt.clear()
+        _elsewhere.value = null
+    }
 
     private val _intercomHalt = MutableStateFlow(false)
     val intercomHalt: StateFlow<Boolean> = _intercomHalt.asStateFlow()
@@ -306,14 +351,73 @@ object Ride {
         db.getReference(".info/serverTimeOffset").addValueEventListener(listener {
             serverOffset = (it.value as? Number)?.toLong() ?: 0L
         })
+        _groups.value = prefs.groups
         _groupCode.value = prefs.groupCode
         scope.launch {
             val me = signIn() ?: return@launch
-            prefs.groupCode?.let {
-                attach(it, me)
-                groupRef()?.child("riders/$me")?.updateChildren(presence())
+            prefs.groupCode?.let { attach(it, me) }
+            inEveryGroup { it.updateChildren(presence()) }
+            for (g in _groups.value) subscribe(g.code)
+            lookAround()
+        }
+    }
+
+    private fun setGroups(groups: List<MyGroup>) {
+        if (groups == _groups.value) return
+        prefs.groups = groups
+        _groups.value = groups
+    }
+
+    private fun meIn(code: String): DatabaseReference? = _uid.value?.let { db.getReference("groups/$code/riders/$it") }
+
+    /** My name, my number and the like are the same in every group I'm in. */
+    private fun inEveryGroup(tell: (DatabaseReference) -> Unit) = _groups.value.forEach { g -> meIn(g.code)?.let(tell) }
+
+    /** Ride invites and SOS arrive on a group's topic (idempotent, so fine on every start). */
+    private fun subscribe(code: String) = bestEffort { FirebaseMessaging.getInstance().subscribeToTopic(RideInvites.topic(code)) }
+
+    /** Who's in my other groups, and who's riding there right now. Without a signal, only who's in them. */
+    suspend fun lookAround() {
+        val me = _uid.value ?: return
+        val others = _groups.value.filter { it.code != _groupCode.value }
+        coroutineScope {
+            for (g in others) launch {
+                val riders = try {
+                    withTimeout(15_000) { db.getReference("groups/${g.code}/riders").get().await() }.children.mapNotNull(::parseRider)
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    _ridingIn.value -= g.code // they may be home by now
+                    return@launch
+                }
+                setGroups(Groups.heard(_groups.value, g.code, riders, me))
+                _ridingIn.value += g.code to Groups.riding(riders, me, now())
             }
         }
+    }
+
+    /**
+     * Opens another of my groups. Not during a ride, which belongs to the group it began with: false. Works without a signal;
+     * what's in the group then comes later.
+     */
+    fun openGroup(code: String): Boolean {
+        if (code == _groupCode.value) return true
+        if (rideActive.value || _groups.value.none { it.code == code }) return false
+        // They needn't share every position for me any more.
+        _groupCode.value?.let { meIn(it)?.child("looking")?.setValue(false) }
+        open(code)
+        Usage.count(Use.GROUP_SWITCH)
+        Diag.log("switched to group $code")
+        return true
+    }
+
+    private fun open(code: String) {
+        // A ride that Android cut short isn't carried on with another group.
+        prefs.rideActive = false
+        prefs.groupCode = code
+        _groupCode.value = code
+        setGroups(Groups.opened(_groups.value, code, System.currentTimeMillis()))
+        val me = _uid.value
+        if (me != null) attach(code, me) // or else as soon as I'm signed in
     }
 
     /** What I tell the group whenever Convoy opens. */
@@ -363,14 +467,15 @@ object Ride {
     }
 
     /**
-     * Joins an existing group. Throws with a user-facing message on failure, and [SameName] if someone there has my name:
-     * [thatsMe] joins anyway.
+     * Joins an existing group and opens it; my other groups stay. During a ride it's only joined, as the ride goes on with the
+     * group it began with. Throws with a user-facing message on failure, and [SameName] if someone there has my name: [thatsMe]
+     * joins anyway.
      */
     suspend fun joinGroup(rawCode: String, thatsMe: Boolean = false) {
         val code = rawCode.trim().uppercase()
         val me = signIn() ?: throw IllegalStateException(_authError.value)
         val exists = withNetTimeout { db.getReference("groups/$code/meta").get().await().exists() }
-        if (!exists) throw IllegalArgumentException("There's no group with code $code.")
+        if (!exists) throw IllegalArgumentException("There's no group with code $code. Check it with whoever sent it.")
         if (!thatsMe) {
             val riders = withNetTimeout { db.getReference("groups/$code/riders").get().await() }.children.mapNotNull(::parseRider)
             Names.taken(prefs.name, riders, me)?.let { throw SameName(it) }
@@ -378,34 +483,32 @@ object Ride {
         enter(code, me)
     }
 
+    /** Leaves the open group. Then the one I was in before it opens, if there is one. */
     fun leaveGroup() {
-        val me = _uid.value
-        val g = groupRef()
+        val code = _groupCode.value ?: return
         looking?.cancel()
         FamilyLink.leaving()
-        if (me != null && g != null) {
-            g.child("riders/$me/looking").onDisconnect().cancel() // or it would bring back a nameless me
-            g.child("riders/$me").removeValue()
+        meIn(code)?.let {
+            it.child("looking").onDisconnect().cancel() // or it would bring back a nameless me
+            it.removeValue()
         }
-        prefs.groupCode?.let { code ->
-            bestEffort { FirebaseMessaging.getInstance().unsubscribeFromTopic(RideInvites.topic(code)) }
-        }
+        bestEffort { FirebaseMessaging.getInstance().unsubscribeFromTopic(RideInvites.topic(code)) }
         detach()
-        prefs.groupCode = null
+        prefs.groupCode = null // first: the open group is always on the list
         _groupCode.value = null
+        setGroups(Groups.without(_groups.value, code))
+        Groups.next(_groups.value)?.let { open(it.code) }
     }
 
     fun setName(name: String) {
         prefs.name = name
-        val me = _uid.value ?: return
-        groupRef()?.child("riders/$me/name")?.setValue(name)
+        inEveryGroup { it.child("name").setValue(name) }
     }
 
     /** Your own number, shared with the group so they can call you and their SOS texts reach you. Empty takes it back. */
     fun setPhone(phone: String) {
         prefs.phone = phone
-        val me = _uid.value ?: return
-        groupRef()?.child("riders/$me/phone")?.setValue(sharedPhone())
+        inEveryGroup { it.child("phone").setValue(sharedPhone()) }
     }
 
     private fun sharedPhone(): String? = prefs.phone.takeIf { it.isNotBlank() }
@@ -413,8 +516,7 @@ object Ride {
     /** For a doctor, and who to ring at home: shared with the group. What's empty is taken back. */
     fun setMedical(medical: Medical) {
         prefs.medical = medical
-        val me = _uid.value ?: return
-        groupRef()?.child("riders/$me/medical")?.setValue(medical.toFields())
+        inEveryGroup { it.child("medical").setValue(medical.toFields()) }
     }
 
     fun setCrashDetection(on: Boolean) {
@@ -431,8 +533,7 @@ object Ride {
     fun setTalk(on: Boolean) {
         prefs.talk = on
         _talkOn.value = on
-        val me = _uid.value ?: return
-        groupRef()?.child("riders/$me/talk")?.setValue(on)
+        inEveryGroup { it.child("talk").setValue(on) }
     }
 
     fun setIntercomHalt(on: Boolean) {
@@ -694,11 +795,18 @@ object Ride {
     private fun groupRef(): DatabaseReference? = _groupCode.value?.let { db.getReference("groups/$it") }
 
     private fun enter(code: String, me: String) {
-        prefs.groupCode = code
-        _groupCode.value = code
-        db.getReference("groups/$code/riders/$me")
-            .updateChildren(presence() + ("riding" to rideActive.value))
-        attach(code, me)
+        val stays = rideActive.value && code != _groupCode.value
+        db.getReference("groups/$code/riders/$me").updateChildren(presence() + ("riding" to (rideActive.value && !stays)))
+        subscribe(code)
+        setGroups(Groups.with(_groups.value, code))
+        when {
+            stays -> scope.launch { lookAround() } // who's in it, for the list
+            code == _groupCode.value -> attach(code, me)
+            else -> {
+                _groupCode.value?.let { meIn(it)?.child("looking")?.setValue(false) }
+                open(code)
+            }
+        }
     }
 
     private var looking: Job? = null
@@ -739,6 +847,7 @@ object Ride {
         val g = db.getReference("groups/$code")
         watch(g.child("riders")) { s ->
             _riders.value = s.children.mapNotNull(::parseRider).associateBy { it.uid }
+            setGroups(Groups.heard(_groups.value, code, _riders.value.values, me))
             // Only positions from a ride: a rider who isn't riding doesn't move on the map.
             // Here rather than from [riders], which skips values when a friend's positions arrive in a burst
             // (their phone sends what it queued in a dead zone all at once).
@@ -772,8 +881,6 @@ object Ride {
         }
         tellLooking(g.child("riders/$me"))
         PastRides.start(code, me)
-        // Ride invites for this group arrive on its topic (idempotent, so fine on every app start).
-        bestEffort { FirebaseMessaging.getInstance().subscribeToTopic(RideInvites.topic(code)) }
         Log.i(TAG, "attached to group $code as $me")
     }
 

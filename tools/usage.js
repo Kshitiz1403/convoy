@@ -56,8 +56,8 @@ function report(days) {
       rows("opens", (p, t) => [p.version, p.last, p.days, t("opens"), t("rides"), (t("rideMin") / 60).toFixed(1), t("rideKm"), t("halts"), t("sos"), t("calls")])),
     "",
     "FEATURES (the last three: rides begun with that switch on)",
-    table(["Name", "ID", "Places set", "Navigate", "Past rides", "Fuel", "Odometer", "Phone calls", "Intercom halts", "Crash det.", "Intercom", "Save battery"],
-      rows("opens", (p, t) => ["placesSet", "navigate", "pastRides", "fuel", "odometer", "phoneCalls", "intercomHalts", "ridesCrashOn", "ridesIntercomOn", "ridesSaverOn"].map(t))),
+    table(["Name", "ID", "Places set", "Navigate", "Past rides", "Fuel", "Odometer", "Phone calls", "Group switches", "Intercom halts", "Crash det.", "Intercom", "Save battery"],
+      rows("opens", (p, t) => ["placesSet", "navigate", "pastRides", "fuel", "odometer", "phoneCalls", "groupSwitches", "intercomHalts", "ridesCrashOn", "ridesIntercomOn", "ridesSaverOn"].map(t))),
     "",
     "GOOGLE LOOKUPS (shared daily limits; OpenStreetMap ones are free and not counted)",
     table(["Name", "ID", "Searches", "Places picked", "Pin names", "Arrival times"], [

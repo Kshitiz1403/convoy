@@ -25,9 +25,9 @@ object RideInvites {
         riders.values.none { it.uid != myId && it.riding && now - it.ts < Thresholds.STALE_MS }
 
     /** Should this phone show an invite that just arrived? */
-    fun shouldShow(invite: Invite, myId: String?, myGroup: String?, iAmRiding: Boolean, now: Long): Boolean =
+    fun shouldShow(invite: Invite, myId: String?, myGroups: Collection<String>, iAmRiding: Boolean, now: Long): Boolean =
         invite.by != myId &&             // my own start comes back to me too
-            invite.code == myGroup &&    // left that group since
+            invite.code in myGroups &&   // or I've left that group since
             !iAmRiding &&                // already out
             now - invite.startedAt < MAX_AGE_MS
 

@@ -46,6 +46,8 @@ enum class Use(val key: String) {
     TALK("talks"),
     /** Made a link for family to follow a ride. */
     FAMILY_LINK("familyLinks"),
+    /** Opened another of their groups. */
+    GROUP_SWITCH("groupSwitches"),
     /** Rides begun with one of the beta switches on. */
     RIDE_CRASH_ON("ridesCrashOn"), RIDE_INTERCOM_ON("ridesIntercomOn"), RIDE_SAVER_ON("ridesSaverOn"),
 

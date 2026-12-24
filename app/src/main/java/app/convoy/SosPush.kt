@@ -34,10 +34,13 @@ object SosPushes {
         return SosPush(data["code"] ?: return null, halt, data["phone"])
     }
 
-    /** Is it for this phone? Also asked for one that's been cancelled, so nobody sets out for nothing. */
-    fun shouldShow(push: SosPush, myId: String?, myGroup: String?, iAmRiding: Boolean, now: Long): Boolean =
+    /**
+     * Is it for this phone? Also asked for one that's been cancelled, so nobody sets out for nothing.
+     * [ridingWith]: the group I'm on a ride with, if I am.
+     */
+    fun shouldShow(push: SosPush, myId: String?, myGroups: Collection<String>, ridingWith: String?, now: Long): Boolean =
         push.halt.uid != myId &&         // my own comes back to me too
-            push.code == myGroup &&      // left that group since
-            !iAmRiding &&                // the ride has sounded the alarm already
+            push.code in myGroups &&     // or I've left that group since
+            push.code != ridingWith &&   // the ride has sounded the alarm already
             now - push.halt.ts < Thresholds.SOS_VISIBLE_MS
 }

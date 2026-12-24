@@ -9,9 +9,15 @@ class Prefs(context: Context) {
         get() = sp.getString("name", "") ?: ""
         set(v) = sp.edit().putString("name", v).apply()
 
+    /** The group that's open. */
     var groupCode: String?
         get() = sp.getString("group", null)
         set(v) = sp.edit().putString("group", v).apply()
+
+    /** Every group I'm in, the open one too. */
+    var groups: List<MyGroup>
+        get() = Groups.with(Groups.parse(sp.getString("groups", null)), groupCode)
+        set(v) = sp.edit().putString("groups", Groups.toJson(v)).apply()
 
     /** Whether a ride should be running; lets the service resume if Android restarts it. */
     var rideActive: Boolean

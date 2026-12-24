@@ -103,6 +103,8 @@ data class PastRide(
     /** Me first, then by name. */
     val riders: List<RideRider>,
     val myName: String = "",
+    /** The group it was with; empty if this phone doesn't know. */
+    val group: String? = null,
 ) {
     private val parts get() = riders.flatMap { it.parts }
 
