@@ -237,9 +237,12 @@ class PastRidesTest {
     private val rides get() = PastRides.rides.value.orEmpty()
     private val titles get() = rides.map { it.title }
 
+    /** My bike's, as filled in on the fuel card. */
+    private var mileage: Double? = null
+
     private fun open(group: String? = "K7QX2M", uid: String = "asha") {
         settle() // what was being written
-        PastRides.init(tmp.root, groupNow = group, myName = { "Asha" }, server = server)
+        PastRides.init(tmp.root, groupNow = group, myName = { "Asha" }, server = server, mileage = { mileage })
         if (group != null) PastRides.start(group, uid)
         until("loaded") { group == null || PastRides.rides.value != null }
     }
@@ -650,6 +653,31 @@ class PastRidesTest {
         assertEquals(listOf("Ravi"), ride.others)
         assertNull("done with", RideInProgress(tmp.root).recorder())
         until("and saved") { "K7QX2M/${justNow}_asha" in server.parts }
+    }
+
+    // --- fuel ---
+
+    @Test fun `the mileage goes along with the ride, and a new one later leaves it alone`() {
+        mileage = 38.0
+        open()
+        val at = System.currentTimeMillis() - 60 * 60_000
+        unfinished(at)
+        PastRides.keepUnfinished(::colour)
+        until("saved") { !rides.single().waiting }
+        assertEquals(38.0, server.parts.getValue("K7QX2M/${at}_asha").kmPerLitre!!, 0.0)
+        mileage = 30.0
+        open()
+        settle()
+        assertEquals("2.2 km", 2.22 / 38, rides.single().me!!.fuel!!.litres, 0.001)
+    }
+
+    @Test fun `without a mileage a ride has no fuel, and a friend's comes with theirs`() {
+        open()
+        ended()
+        server.has("K7QX2M", part("ravi", "Ravi").copy(kmPerLitre = 30.0))
+        until("both") { rides.singleOrNull()?.riders?.size == 2 }
+        assertNull(rides.single().me!!.fuel)
+        assertEquals(0.4, rides.single().riders.single { !it.me }.fuel!!.litres, 0.001)
     }
 
     // --- opening the map on a ride ---

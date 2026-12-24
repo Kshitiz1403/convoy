@@ -38,6 +38,7 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await allowed("a group is created", call("PUT", `${G}/meta`, "asha", { createdAt: NOW, createdBy: "asha" }));
 
   await allowed("Asha saves her ride and trail", call("PATCH", G, "asha", ride("1_asha", "asha")));
+  await allowed("...with her bike's mileage", call("PATCH", G, "asha", ride("1_asha", "asha", { kmPerLitre: 37.5 })));
   await allowed("...again, after a lost answer", call("PATCH", G, "asha", ride("1_asha", "asha")));
   await allowed("Ravi saves his", call("PATCH", G, "ravi", ride("3_ravi", "ravi", { name: "Ravi" })));
   await denied("nobody saves a ride in someone else's name", call("PATCH", G, "ravi", ride("9_x", "asha")));

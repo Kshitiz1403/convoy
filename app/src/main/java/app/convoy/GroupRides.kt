@@ -30,6 +30,8 @@ data class RidePart(
     /** What their bike's odometer said before and after, in km, if they noted it. */
     val odoStart: Int? = null,
     val odoEnd: Int? = null,
+    /** Their bike's mileage as Convoy knew it when the ride ended: a better number later doesn't change old rides. */
+    val kmPerLitre: Double? = null,
 ) {
     val id: String get() = id(summary.startedAt, uid)
 
@@ -51,6 +53,7 @@ data class RidePart(
         place?.let { put("place", it) }
         odoStart?.let { put("odoStart", it) }
         odoEnd?.let { put("odoEnd", it) }
+        kmPerLitre?.let { put("kmPerLitre", (it * 10).roundToLong() / 10.0) }
         put("shape", PathCode.encode(listOf(summary.route), summary.startedAt))
     }
 
@@ -77,6 +80,7 @@ data class RidePart(
                 changedAt = number("changedAt")?.toLong() ?: 0,
                 odoStart = number("odoStart")?.toInt(),
                 odoEnd = number("odoEnd")?.toInt(),
+                kmPerLitre = number("kmPerLitre")?.toDouble()?.takeIf { it in FuelUsed.MILEAGES },
             )
         }.getOrNull()
     }
@@ -91,6 +95,7 @@ data class RideRider(
 ) {
     val odoStart: Int? get() = parts.firstNotNullOfOrNull { it.odoStart }
     val odoEnd: Int? get() = parts.asReversed().firstNotNullOfOrNull { it.odoEnd }
+    val fuel: FuelUsed? get() = FuelUsed.of(this)
 }
 
 /** A past ride, put together from everyone's parts. */

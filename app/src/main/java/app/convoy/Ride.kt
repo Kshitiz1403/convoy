@@ -205,6 +205,9 @@ object Ride {
     /** How far my tank still goes; null if that's not known, or it should have run out. */
     fun fuelLeftKm(): Double? = if (!_fuelOn.value) null else _fuel.value?.leftKm(_riddenM.value)
 
+    /** My bike's mileage, in km per litre: kept with my rides, for the group to see. Null with the fuel range off, or not filled in. */
+    fun mileage(): Double? = if (!_fuelOn.value) null else prefs.kmPerLitre.takeIf { it > 0 }?.toDouble()
+
     /** A group code from a join link the rider opened, until the join screen or the ride screen deals with it. */
     val linkedCode = MutableStateFlow<String?>(null)
 

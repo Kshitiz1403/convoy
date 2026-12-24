@@ -245,6 +245,13 @@ internal object Fake {
         rides(part("asha", "Asha", 0, 49, 0.0, 42.31), part("meera", "Meera", 16, 40, 0.0004, 20.4), part("ravi", "Ravi", 0, 49, 0.0002, 42.6)).single()
     }
 
+    /** [ride] opened, with Asha's and Meera's mileage; Ravi hasn't filled his in. */
+    val withFuelUsed: RideUiState by lazy {
+        val mileage = mapOf("asha" to 38.0, "meera" to 45.0)
+        val fueled = rides(*ride.riders.flatMap { it.parts }.map { it.copy(kmPerLitre = mileage[it.uid]) }.toTypedArray()).single()
+        notRiding.copy(pastRides = listOf(fueled) + pastRides.drop(1), openRide = fueled.id)
+    }
+
     /** The trails of [ride], or just the routes of another. */
     fun trailsOf(id: String): List<RiderTrail> {
         val r = pastRides.firstOrNull { it.has(id) } ?: return emptyList()

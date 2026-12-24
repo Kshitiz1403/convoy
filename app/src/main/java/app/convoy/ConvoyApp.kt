@@ -24,7 +24,7 @@ class ConvoyApp : Application() {
         AppVisibility.init()
         MapLibre.getInstance(this)
         PastRides.init( // before [Ride], which starts it
-            filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }, onRidden = { Ride.addRidden(it) },
+            filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }, mileage = Ride::mileage, onRidden = { Ride.addRidden(it) },
         )
         Ride.init(this)
         Usage.init(filesDir)

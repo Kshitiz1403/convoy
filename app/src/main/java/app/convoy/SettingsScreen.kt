@@ -181,7 +181,7 @@ fun SettingsScreen(
             )
             Switch(
                 "Fuel range", "How far your tank still goes", settings.fuel,
-                if (settings.fuel) "Say what's in the tank at the top of the map, or under More during a ride. You hear at 50 and 20 km, and so do friends who have this on." else null, actions::setFuelOn,
+                if (settings.fuel) "Say what's in the tank at the top of the map, or under More during a ride. You hear at 50 and 20 km, and so do friends who have this on. With your mileage filled in, past rides say how much fuel you used, for your group too." else null, actions::setFuelOn,
             )
             Switch(
                 "Odometer readings", "Asked at the start and end of a ride", settings.odometer,

@@ -250,8 +250,11 @@ fun PastRideScreen(
                 }
                 Column(Modifier.navigationBarsPadding().padding(horizontal = sizes.side).padding(top = 36.dp, bottom = sizes.below)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = sizes.aboveHalt), horizontalArrangement = Arrangement.SpaceBetween) {
-                        InkName("${RideText.short(s.movingMs)} riding", "ride_riding")
-                        if (ride.halts > 0) InkName(if (ride.halts == 1) "1 halt" else "${ride.halts} halts", "ride_halts", color = ink.word)
+                        Column(Modifier.weight(1f, fill = false)) {
+                            InkName("${RideText.short(s.movingMs)} riding", "ride_riding")
+                            ride.shown.fuel?.let { InkNote("About ${FuelText.litres(it.litres)} of fuel", Modifier.padding(top = 5.dp).testTag("ride_fuel")) }
+                        }
+                        if (ride.halts > 0) InkName(if (ride.halts == 1) "1 halt" else "${ride.halts} halts", "ride_halts", Modifier.padding(start = 12.dp), color = ink.word)
                     }
                     InkBar("Share", "share_ride") { scope.launch { onShare(card.toImageBitmap()) } }
                 }
@@ -302,6 +305,8 @@ private fun ColumnScope.RideMoreCard(
         InkLine("Average", null, n?.let { RideText.speed(it.averageSpeedMs) } ?: "–", "ride_average")
         InkLine("Top speed", null, n?.let { RideText.speed(it.topSpeedMs) } ?: "–", "ride_top")
         InkLine("Stopped", null, n?.let { RideText.duration(it.stoppedMs) } ?: "–", "ride_stopped")
+        // Nothing for someone who hasn't told Convoy their mileage.
+        rider?.fuel?.let { InkLine("Fuel used", "Worked out at ${FuelText.mileage(it.kmPerLitre)}", FuelText.litres(it.litres), "ride_fuel_used") }
         val mine = rider != null && rider.me && rider.uid == myId
         val range = rider?.let { OdometerText.range(it.odoStart, it.odoEnd) }
         if (range != null || mine) OdometerRow(range, onClick = onOdometer.takeIf { mine })
