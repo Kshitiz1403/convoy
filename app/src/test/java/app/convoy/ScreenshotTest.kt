@@ -224,6 +224,22 @@ class ScreenshotTest {
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun pastRideSmallPhone() = ride("19e_past_ride_small_phone", withRides.copy(openRide = Fake.ride.id))
     @Test fun rideCard() = shoot("19f_ride_card") { SummaryCard(Fake.ride, Fake.NOW) }
+    private fun whose(name: String, ride: PastRide, dark: Boolean = false, then: () -> Unit = {}) =
+        ride(name, withRides.copy(pastRides = listOf(ride) + Fake.pastRides.drop(1), openRide = ride.id), dark, then = then)
+    @Test fun whoseFriend() = whose("50a_whose_trail_only_a_friends", Fake.onlyMeera)
+    @Test fun whoseFriendDark() = whose("50a_whose_trail_only_a_friends_dark", Fake.onlyMeera, dark = true)
+    @Test fun whosePicked() = whose("50b_whose_trail_picked", Fake.ride) { tapTag("trail_Meera") }
+    @Test fun whoseMore() = whose("50c_whose_trail_more", Fake.ride) { tapTag("trail_Meera"); tapTag("ride_more") }
+    @Test fun whoseFour() = whose("50d_whose_trail_four", Fake.four)
+    @Test fun whoseWithout() = whose("50e_whose_trail_without_you", Fake.pastRides[3])
+    @Test fun whoseList() = ride("50f_whose_km_in_the_list", withRides.copy(pastRides = listOf(Fake.onlyMeera) + Fake.pastRides.drop(1)), page = RidePage.PAST_RIDES)
+    @Test fun whoseCard() = shoot("50g_whose_trail_shared") { SummaryCard(Fake.onlyMeera, Fake.NOW) }
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun whoseSmall() = whose("50h_whose_trail_small", Fake.ride)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun whoseSmallLarge() = whose("50i_whose_trail_small_large_text", Fake.onlyMeera)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun whoseSmallFour() = whose("50j_whose_trail_small_large_text_four", Fake.four)
     @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
     @Test fun crashHaltReceived() = ride(
         "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),
@@ -285,7 +301,7 @@ class ScreenshotTest {
     @Test fun fuelUsed() = ride("47a_fuel_used", Fake.withFuelUsed)
     @Test fun fuelUsedDark() = ride("47a_fuel_used_dark", Fake.withFuelUsed, dark = true)
     @Test fun fuelUsedMore() = ride("47b_fuel_used_more", Fake.withFuelUsed) { tapTag("ride_more") }
-    @Test fun fuelUsedFriend() = ride("47c_fuel_used_friend", Fake.withFuelUsed) { tapTag("ride_more"); tapTag("trail_Meera") }
+    @Test fun fuelUsedFriend() = ride("47c_fuel_used_friend", Fake.withFuelUsed) { tapTag("trail_Meera"); tapTag("ride_more") }
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun fuelUsedSmall() = ride("47d_small_fuel_used", Fake.withFuelUsed)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")

@@ -117,14 +117,16 @@ private fun RideRow(ride: PastRide, now: Long, onClick: () -> Unit) {
             Text(ride.title, style = InkText.item, color = ink.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             InkNote(
                 listOfNotNull(
-                    RideText.date(s.startedAt, now), if (ride.withMe) null else "without you", if (ride.waiting) "only on this phone" else null,
+                    RideText.date(s.startedAt, now),
+                    if (ride.me != null) null else if (ride.withMe) "${ride.shown.name}'s km" else "without you",
+                    if (ride.waiting) "only on this phone" else null,
                 ).joinToString(", "),
             )
         }
         // Someone else's kilometres are grey. Without a unit: they're all kilometres, unless it's hardly one.
         val (n, unit) = RideText.distance(s.distanceM).split(' ')
         Text(
-            if (unit == "km") n else "$n $unit", maxLines = 1, color = if (ride.withMe) ink.ink else ink.muted, modifier = Modifier.padding(start = 12.dp),
+            if (unit == "km") n else "$n $unit", maxLines = 1, color = if (ride.me != null) ink.ink else ink.muted, modifier = Modifier.padding(start = 12.dp),
             style = InkText.value.copy(fontSize = if (small) 36.sp else 44.sp, lineHeight = if (small) 40.sp else 48.sp, letterSpacing = (-0.045).em),
         )
     }
@@ -140,6 +142,8 @@ fun PastRideScreen(
     mapProvider: MapProvider,
     /** My id now. After a reinstall I have another one, and my rides from before can't be changed. */
     myId: String?,
+    /** I'm on a ride right now. */
+    riding: Boolean,
     /** It has just ended, and I want to be asked for the odometer. */
     askOdometer: Boolean,
     /** What the odometer should say now. */
@@ -160,8 +164,8 @@ fun PastRideScreen(
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
     var cardPx by remember { mutableIntStateOf(0) }
-    /** Whose trail is black, and whose numbers are under More: mine until I pick someone else's. */
-    var picked by remember { mutableStateOf(ride.shown.uid) }
+    /** Who I tapped, to see their trail in black and their numbers. */
+    var choice by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(if (askOdometer && ride.me?.uid == myId && ride.me?.odoEnd == null) RideCard.ODOMETER else null) }
     var moved by remember { mutableStateOf(false) }
     /** The whole ride back in view, once the map is there. */
@@ -171,6 +175,11 @@ fun PastRideScreen(
     // Null until they've been read. Again when a friend's phone saves its part while this is open.
     val loaded by produceState<RideTrails?>(null, ride.riders.map { r -> r.parts.map { it.id } }) { trails(ride.id).collect { value = it } }
     val everyone = loaded?.riders.orEmpty()
+    val trail = everyone.firstOrNull { it.uid == choice }
+    val picked = trail?.uid ?: ride.shown.uid
+    /** Null if their phone hasn't saved the ride: there's what this phone saw of their trail, but no numbers. */
+    val rider = ride.riders.firstOrNull { it.uid == picked }
+    val whose = RideText.whose(ride, picked, rider?.name ?: trail?.name.orEmpty(), riding)
     // What's around the map may still grow, so let it settle before fitting the map to what's left.
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(loaded != null) {
@@ -193,7 +202,7 @@ fun PastRideScreen(
             Box(
                 Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).clearAndSetSemantics { }
                     .drawWithContent { card.record { this@drawWithContent.drawContent() } },
-            ) { SummaryCard(ride, now) }
+            ) { SummaryCard(ride, now, rider ?: ride.shown) }
 
             // Once the trails and what's around the map are known, so the map opens on the whole ride.
             if (settled) {
@@ -206,7 +215,7 @@ fun PastRideScreen(
                 val padding = with(density) {
                     if (cardPx > 0) PaddingValues(top = 40.dp, bottom = cardPx.toDp()) else PaddingValues(top = topPx.toDp(), bottom = bottomPx.toDp())
                 }
-                map(handle, emptyList(), ends(s.route), lines(everyone, picked, hex(ink.ink)), padding, { _, _ -> }, { })
+                map(handle, emptyList(), marks(ride, everyone, picked), lines(everyone, picked, hex(ink.ink), hex(ink.land)), padding, { _, _ -> }, { })
 
                 fun recentre() {
                     moved = false
@@ -227,20 +236,22 @@ fun PastRideScreen(
             if (open == null) Column(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth()
                     .background(Brush.verticalGradient(0f to ink.land, 0.8f to ink.land.copy(alpha = 0.92f), 1f to ink.land.copy(alpha = 0f)))
-                    .onSizeChanged { topPx = it.height }.statusBarsPadding().padding(horizontal = sizes.side).padding(bottom = 24.dp),
+                    // Not for a line more or less when I pick someone: the map would jump.
+                    .onSizeChanged { if (choice == null) topPx = it.height }.statusBarsPadding().padding(horizontal = sizes.side).padding(bottom = 24.dp),
             ) {
                 InkBack(onClose, "ride_back") { InkWord("More", "ride_more", modifier = Modifier.offset(x = 12.dp).padding(horizontal = 12.dp)) { open = RideCard.MORE } }
-                val (n, unit) = RideText.distance(s.distanceM).split(' ')
+                val (n, unit) = rider?.let { RideText.distance(it.summary.distanceM).split(' ') } ?: listOf("–", "km")
                 Box(Modifier.testTag("ride_distance").semantics(mergeDescendants = true) {}) { InkNumber(n, unit) }
                 InkName(ride.title, "ride_title", Modifier.padding(top = sizes.underNumber))
                 InkNote(RideText.day(s.startedAt, now), Modifier.padding(top = 5.dp))
                 RideText.with(ride)?.let { InkNote(it, Modifier.testTag("ride_about")) }
+                whose?.let { InkNote(it, Modifier.testTag("ride_whose"), ink.ink) }
                 if (waiting) InkNote("Waiting for signal to save this ride for the group and get everyone's trail.", Modifier.testTag("ride_note"))
             }
 
             // --- bottom ---
             if (open == null) Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { if (choice == null) bottomPx = it.height }
                     .background(Brush.verticalGradient(0f to ink.land.copy(alpha = 0f), 0.25f to ink.land)),
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
@@ -248,11 +259,17 @@ fun PastRideScreen(
                     Spacer(Modifier.weight(1f))
                     fitAll?.takeIf { moved }?.let { LocateButton(Locate("Show the whole ride", "ride_fit", it)) }
                 }
-                Column(Modifier.navigationBarsPadding().padding(horizontal = sizes.side).padding(top = 36.dp, bottom = sizes.below)) {
+                Spacer(Modifier.height(36.dp))
+                if (everyone.size > 1) {
+                    InkOptionsLine(everyone.map { Triple(it.called, "trail_${it.called}", it.uid == picked) }, Modifier.padding(bottom = 6.dp).testTag("ride_riders")) {
+                        choice = everyone[it].uid
+                    }
+                }
+                Column(Modifier.navigationBarsPadding().padding(horizontal = sizes.side).padding(bottom = sizes.below)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = sizes.aboveHalt), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f, fill = false)) {
-                            InkName("${RideText.short(s.movingMs)} riding", "ride_riding")
-                            ride.shown.fuel?.let { InkNote("About ${FuelText.litres(it.litres)} of fuel", Modifier.padding(top = 5.dp).testTag("ride_fuel")) }
+                            rider?.let { InkName("${RideText.short(it.summary.movingMs)} riding", "ride_riding") }
+                            rider?.fuel?.let { InkNote("About ${FuelText.litres(it.litres)} of fuel", Modifier.padding(top = 5.dp).testTag("ride_fuel")) }
                         }
                         if (ride.halts > 0) InkName(if (ride.halts == 1) "1 halt" else "${ride.halts} halts", "ride_halts", Modifier.padding(start = 12.dp), color = ink.word)
                     }
@@ -266,8 +283,8 @@ fun PastRideScreen(
             ) { shownCard ->
                 when (shownCard) {
                     RideCard.MORE -> RideMoreCard(
-                        ride, everyone, picked, myId, now, note = loaded?.takeIf { it.complete && !ride.waiting }?.let { note(ride, it.riders) },
-                        onPick = { picked = it }, onOdometer = { open = RideCard.ODOMETER }, onRename = { open = RideCard.RENAME }, onClose = { open = null },
+                        ride, rider, whose, myId, now, note = loaded?.takeIf { it.complete && !ride.waiting }?.let { note(ride, it.riders) },
+                        onOdometer = { open = RideCard.ODOMETER }, onRename = { open = RideCard.RENAME }, onClose = { open = null },
                     )
                     RideCard.ODOMETER -> ride.me?.let { me ->
                         RideOdometerCard(
@@ -287,21 +304,19 @@ fun PastRideScreen(
 
 private enum class RideCard { MORE, ODOMETER, RENAME }
 
-/** The rest of a ride's numbers, whose trail is the black one, and its name. */
+/** The rest of [rider]'s numbers, and the ride's name. [rider] is null if their phone hasn't saved the ride. */
 @Composable
 private fun ColumnScope.RideMoreCard(
-    ride: PastRide, everyone: List<RiderTrail>, picked: String, myId: String?, now: Long, note: String?,
-    onPick: (String) -> Unit, onOdometer: () -> Unit, onRename: () -> Unit, onClose: () -> Unit,
+    ride: PastRide, rider: RideRider?, whose: String?, myId: String?, now: Long, note: String?,
+    onOdometer: () -> Unit, onRename: () -> Unit, onClose: () -> Unit,
 ) {
-    // Null if their phone hasn't saved the ride.
-    val rider = ride.riders.firstOrNull { it.uid == picked }
     val n = rider?.summary
     InkTop(onClose, { InkName(ride.title, "ride_more_title") }) {
         InkNote((n ?: ride.shown.summary).let { "${RideText.day(it.startedAt, now)}, ${RideText.time(it)}" }, Modifier.padding(top = 5.dp))
+        whose?.let { InkNote(it, Modifier.testTag("ride_whose"), ink().ink) }
     }
     Spacer(Modifier.height(LocalInkSizes.current.gap))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-        if (picked != ride.shown.uid || ride.me == null) InkLine("Rode", null, n?.let { RideText.distance(it.distanceM) } ?: "–", "picked_distance")
         InkLine("Average", null, n?.let { RideText.speed(it.averageSpeedMs) } ?: "–", "ride_average")
         InkLine("Top speed", null, n?.let { RideText.speed(it.topSpeedMs) } ?: "–", "ride_top")
         InkLine("Stopped", null, n?.let { RideText.duration(it.stoppedMs) } ?: "–", "ride_stopped")
@@ -310,10 +325,6 @@ private fun ColumnScope.RideMoreCard(
         val mine = rider != null && rider.me && rider.uid == myId
         val range = rider?.let { OdometerText.range(it.odoStart, it.odoEnd) }
         if (range != null || mine) OdometerRow(range, onClick = onOdometer.takeIf { mine })
-        if (everyone.size > 1) {
-            InkNote("Whose trail", Modifier.padding(top = 14.dp))
-            InkOptions(everyone.map { Triple(if (it.me) "You" else it.name, "trail_${if (it.me) "You" else it.name}", it.uid == picked) }) { onPick(everyone[it].uid) }
-        }
         note?.let { InkNote(it, Modifier.padding(top = 8.dp).testTag("ride_note")) }
         InkNote("Saved for your group. Anyone with the group code can see it.", Modifier.padding(top = 8.dp, bottom = LocalInkSizes.current.aboveHalt))
     }
@@ -350,17 +361,55 @@ internal fun note(ride: PastRide, trails: List<RiderTrail>): String? {
 }
 
 /**
- * Everyone's trail for the map: [picked]'s in [color] on top, the others' faint. Stretches this phone missed are joined up
- * with a thin line.
+ * Everyone's trail for the map: [picked]'s in [color] on top, the others' fainter. Each has an edge in the colour of the
+ * [land], so that they don't run into each other or the roads. Stretches this phone missed are joined up with a thin line.
  */
-internal fun lines(riders: List<RiderTrail>, picked: String?, color: String): List<MapTrail> = riders.sortedBy { it.uid == picked }.flatMap { t ->
-    val strength = if (t.uid == picked) 1.0 else 0.3
+internal fun lines(riders: List<RiderTrail>, picked: String?, color: String, land: String): List<MapTrail> = riders.sortedBy { it.uid == picked }.flatMap { t ->
+    val strength = if (t.uid == picked) 1.0 else 0.45
+    val width = if (t.uid == picked) 4f else 3.5f
     val missed = t.trail.zipWithNext { a, b -> listOf(a.last(), b.first()) }
     listOfNotNull(
+        MapTrail("${t.uid}-edge", land, t.trail, opacity = 1.0, widthDp = if (t.uid == picked) 8f else 7f),
         if (missed.isEmpty()) null else MapTrail("${t.uid}-missed", color, missed, opacity = strength * 0.5, widthDp = 2f),
-        MapTrail(t.uid, color, t.trail, opacity = strength, widthDp = if (t.uid == picked) 4f else 3f),
+        MapTrail(t.uid, color, t.trail, opacity = strength, widthDp = width),
     )
 }
+
+/** How a rider is called on the page and the map. */
+private val RiderTrail.called: String get() = if (me) "You" else name
+
+/** Ends closer together than this share a mark. So do ends that would be on top of each other on a map of the whole ride. */
+private const val SAME_END_M = 150.0
+
+/**
+ * Whose trail is whose: a name where each one ends, [picked]'s in black, and a ring where [picked]'s began. Riding alone,
+ * just where it began and ended.
+ */
+internal fun marks(ride: PastRide, riders: List<RiderTrail>, picked: String): List<MapPoint> {
+    if (riders.isEmpty() || (ride.others.isEmpty() && riders.all { it.me })) return ends(ride.shown.summary.route)
+    val points = riders.flatMap { it.trail.flatten() }
+    val (west, east) = points.minOf { it.lng } to points.maxOf { it.lng }
+    val near = maxOf(SAME_END_M, Geo.distanceM(points.minOf { it.lat }, west, points.maxOf { it.lat }, east) / 12)
+    fun close(a: TrailPoint, b: TrailPoint) = Geo.distanceM(a.lat, a.lng, b.lat, b.lng) < near
+    // The picked one first, so a mark it shares is where its own trail ends.
+    val together = mutableListOf<MutableList<RiderTrail>>()
+    for (r in riders.sortedByDescending { it.uid == picked }) {
+        together.firstOrNull { close(it.first().end, r.end) }?.add(r) ?: together.add(mutableListOf(r))
+    }
+    val start = riders.firstOrNull { it.uid == picked }?.takeUnless { close(it.start, it.end) }?.start
+    return listOfNotNull(start?.let { MapPoint("start", it.lat, it.lng, "", place = true) }) + together.map { t ->
+        val end = t.first().end
+        val names = riders.filter { it in t }.map { it.called }
+        MapPoint(
+            "end_${t.first().uid}", end.lat, end.lng, RideText.names(if (names.size > 3) names.take(2) + "${names.size - 2} more" else names),
+            // The name points inwards, or it would be off the edge.
+            place = true, solid = true, faded = t.none { it.uid == picked }, labelLeft = end.lng > (west + east) / 2,
+        )
+    }
+}
+
+private val RiderTrail.start: TrailPoint get() = trail.first().first()
+private val RiderTrail.end: TrailPoint get() = trail.last().last()
 
 /** Where my ride began and ended; one mark without a name when it came back to where it started. */
 private fun ends(route: List<TrailPoint>): List<MapPoint> {

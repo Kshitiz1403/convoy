@@ -27,17 +27,21 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** A ride as a picture to share: black on white whatever the phone is set to, so that it looks the same everywhere it's sent. */
+/**
+ * A ride as a picture to share, with [rider]'s trail and numbers: black on white whatever the phone is set to, so that it
+ * looks the same everywhere it's sent.
+ */
 @Composable
-fun SummaryCard(ride: PastRide, now: Long) = ConvoyTheme(dark = false) {
+fun SummaryCard(ride: PastRide, now: Long, rider: RideRider = ride.shown) = ConvoyTheme(dark = false) {
     val ink = ink()
-    val s = ride.shown.summary
+    val s = rider.summary
     Column(Modifier.fillMaxWidth().background(ink.land).padding(horizontal = 28.dp, vertical = 36.dp)) {
         val (n, unit) = RideText.distance(s.distanceM).split(' ')
         BigText(n, unit, 112.dp, 28.dp, ink.ink)
         InkName(ride.title, "card_title", Modifier.padding(top = 20.dp))
         InkNote(RideText.day(s.startedAt, now), Modifier.padding(top = 5.dp))
         RideText.with(ride)?.let { InkNote(it) }
+        if (!rider.me) InkNote(RideText.whose(rider), color = ink.ink)
         if (s.route.size >= 2) RouteShape(s.route, Modifier.fillMaxWidth().padding(vertical = 20.dp).aspectRatio(1.1f))
         else InkNote("No route recorded", Modifier.padding(vertical = 40.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -138,5 +142,15 @@ object RideText {
         ride.others.isEmpty() -> null
         !ride.withMe -> "${names(ride.others)}, without you"
         else -> "With ${names(ride.others)}"
+    }
+
+    fun whose(rider: RideRider) = "${rider.name}'s trail and numbers"
+
+    /** On a ride's page: that it's [uid]'s trail and numbers, not mine, and why mine aren't there. Null if they're mine. */
+    fun whose(ride: PastRide, uid: String, name: String, riding: Boolean): String? {
+        if (uid == ride.me?.uid) return null
+        val rider = ride.riders.firstOrNull { it.uid == uid } ?: return "$name's trail, as your phone saw it. $name's phone hasn't saved this ride."
+        // While I'm still riding, mine may well be on its way.
+        return whose(rider) + if (ride.me == null && ride.withMe && !riding) ". Your phone didn't save yours." else ""
     }
 }

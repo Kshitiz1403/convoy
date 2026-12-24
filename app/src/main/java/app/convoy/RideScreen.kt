@@ -1719,6 +1719,7 @@ fun RideContent(
                 PastRideScreen(
                     ride, now, actions::rideTrails, map, state.mapProvider,
                     myId = state.myId,
+                    riding = state.rideActive,
                     askOdometer = settings.odometer && state.endedRide?.let(ride::has) == true,
                     odometerNow = state.odometerNow,
                     asking = settings.odometer,

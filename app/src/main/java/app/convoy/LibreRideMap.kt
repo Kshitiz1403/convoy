@@ -237,10 +237,10 @@ private fun addLayers(s: Style, ink: Ink) {
             PropertyFactory.circleColor(
                 Expression.switchCase(
                     Expression.toBool(Expression.get("dot")), Expression.literal(hex(ink.halt)),
-                    Expression.toBool(Expression.get("solid")), Expression.literal(black), Expression.literal(land),
+                    Expression.toBool(Expression.get("solid")), shade("faded"), Expression.literal(land),
                 )
             ),
-            PropertyFactory.circleStrokeColor(Expression.switchCase(Expression.toBool(Expression.get("dot")), Expression.literal(land), Expression.literal(black))),
+            PropertyFactory.circleStrokeColor(Expression.switchCase(Expression.toBool(Expression.get("edged")), Expression.literal(land), Expression.literal(black))),
             PropertyFactory.circleStrokeWidth(4f),
         )
     )
@@ -280,9 +280,10 @@ private fun List<MapPoint>.toFeatures(): FeatureCollection = FeatureCollection.f
             addStringProperty("initial", if (p.isMe || p.dot || p.place) "" else p.label.take(1).uppercase())
             addBooleanProperty("faded", p.faded)
             addBooleanProperty("dot", p.dot)
-            addBooleanProperty("solid", p.place && p.chosen)
+            addBooleanProperty("solid", p.place && (p.chosen || p.solid))
+            addBooleanProperty("edged", p.dot || p.solid)
             addBooleanProperty("left", p.labelLeft)
-            addNumberProperty("radius", if (p.place) (if (p.chosen) 9.0 else 5.0) else if (p.calling || p.chosen) 24.0 else if (p.dot) 6.0 else if (p.isMe) 11.0 else 16.0)
+            addNumberProperty("radius", if (p.place) (if (p.chosen) 9.0 else if (p.solid) 8.0 else 5.0) else if (p.calling || p.chosen) 24.0 else if (p.dot) 6.0 else if (p.isMe) 11.0 else 16.0)
         }
     }
 )
