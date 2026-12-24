@@ -349,7 +349,10 @@ internal fun InkExplained(label: String, about: String, tag: String, color: Colo
 
 /** On or Off, as a word at the end of the line. All of the line switches it. */
 @Composable
-internal fun InkSwitch(title: String, about: String?, on: Boolean, tag: String, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+internal fun InkSwitch(
+    title: String, about: String?, on: Boolean, tag: String, modifier: Modifier = Modifier, /** Or whatever else it can be. */ words: Pair<String, String> = "On" to "Off",
+    onChange: (Boolean) -> Unit,
+) {
     val ink = ink()
     Row(
         modifier.fillMaxWidth().line(Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange).testTag(tag)).heightIn(min = 68.dp),
@@ -359,7 +362,7 @@ internal fun InkSwitch(title: String, about: String?, on: Boolean, tag: String, 
             Text(title, style = InkText.item, color = ink.ink)
             about?.let { InkNote(it) }
         }
-        Text(if (on) "On" else "Off", style = InkText.item.copy(fontWeight = FontWeight(500)), color = if (on) ink.ink else ink.muted, modifier = Modifier.padding(start = 16.dp))
+        Text(if (on) words.first else words.second, style = InkText.item.copy(fontWeight = FontWeight(500)), color = if (on) ink.ink else ink.muted, modifier = Modifier.padding(start = 16.dp))
     }
 }
 

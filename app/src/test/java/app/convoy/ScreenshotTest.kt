@@ -240,6 +240,44 @@ class ScreenshotTest {
     @Test fun whoseSmallLarge() = whose("50i_whose_trail_small_large_text", Fake.onlyMeera)
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
     @Test fun whoseSmallFour() = whose("50j_whose_trail_small_large_text_four", Fake.four)
+    private val untied = Fake.notRiding.copy(pastRides = Fake.pastRides + Fake.ladakh)
+    private val thirdDay = Fake.ladakh.sortedBy { it.startedAt }[3].id
+    private fun makeTrip(name: String, dark: Boolean = false, then: () -> Unit = {}) =
+        ride(name, untied.copy(openRide = thirdDay), dark) { tapTag("ride_more"); tapTag("make_trip"); then() }
+    @Test fun tripList() = ride("52a_trip_in_the_list", Fake.onTrip.copy(openTrip = null), page = RidePage.PAST_RIDES)
+    @Test fun tripMake() = ride("52b_trip_make", untied.copy(openRide = thirdDay)) { tapTag("ride_more") }
+    @Test fun tripPick() = makeTrip("52c_trip_pick")
+    @Test fun tripName() = makeTrip("52d_trip_name") { tapTag("trip_next") }
+    @Test fun tripPage() = ride("52e_trip", Fake.onTrip)
+    @Test fun tripPageDark() = ride("52e_trip_dark", Fake.onTrip, dark = true)
+    @Test fun tripDays() = ride("52f_trip_days", Fake.onTrip) { tapTag("trip_days") }
+    @Test fun tripDay() = ride("52g_trip_a_day", Fake.onTrip.copy(openRide = Fake.ladakh.sortedBy { it.startedAt }[3].id))
+    private val wholeTrip by lazy {
+        Tours.of(Fake.inTrip()).single().let { t -> t.copy(rides = t.rides.map { r -> r.copy(towns = r.start!!.let { Fake.town(it.lat, it.lng) } to r.end!!.let { Fake.town(it.lat, it.lng) }) }) }
+    }
+    @Test fun tripShared() = shoot("52h_trip_shared") { TripPicture(wholeTrip, wholeTrip.shown, Fake.NOW) }
+    @Test fun tripKabir() = ride("52i_trip_kabir", Fake.onTrip) { tapTag("trail_Kabir") }
+    @Test fun tripMore() = ride("52j_trip_more", Fake.onTrip) { tapTag("ride_more") }
+    @Test fun tripSplit() = ride("52k_trip_split", Fake.onTrip) { tapTag("ride_more"); tapTag("trip_split") }
+    @Test fun tripMissing() = ride(
+        "52l_trip_day_missing",
+        Fake.onTrip.copy(
+            pastRides = Fake.inTrip().map { r ->
+                if (r.id != Fake.ladakh.sortedBy { it.startedAt }[2].id) r
+                else PastRide(r.riders.filter { !it.me }.map { m -> m.copy(summary = m.summary.copy(with = listOf("Asha"))) }, "Asha", r.group)
+            },
+        ),
+    )
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun tripSmall() = ride("52m_trip_small", Fake.onTrip)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun tripSmallLarge() = ride("52n_trip_small_large_text", Fake.onTrip)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun tripPickSmallLarge() = makeTrip("52o_trip_pick_small_large_text")
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun tripNameSmallLarge() = makeTrip("52p_trip_name_small_large_text") { tapTag("trip_next") }
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun tripMoreSmallLarge() = ride("52q_trip_more_small_large_text", Fake.onTrip) { tapTag("ride_more") }
     @Test fun crashCountdown() = ride("17_crash_countdown", Fake.riding.copy(crashSecondsLeft = 23))
     @Test fun crashHaltReceived() = ride(
         "17b_crash_sos_received", Fake.riding.copy(halts = listOf(Fake.haltFromRavi.copy(reason = Reason.SOS, crash = true))),

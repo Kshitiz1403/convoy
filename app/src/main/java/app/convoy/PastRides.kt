@@ -151,7 +151,13 @@ private fun JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associat
 }
 
 private fun RidePart.toJson(): JSONObject = JSONObject(fields()).put("changedAt", changedAt)
-    .apply { title?.let { put("title", JSONObject().put("text", it.text).put("ts", it.ts)) } }
+    .apply {
+        if (title != null || trip != null) put(
+            "title", JSONObject().put("text", title?.text.orEmpty()).put("ts", title?.ts ?: 0).putOpt("trip", trip?.toJson()),
+        )
+    }
+
+private fun TripTag.toJson() = JSONObject().put("id", id).put("name", name).put("by", by).put("ts", ts)
 
 /**
  * The rides recorded on this phone, as files: for each, `<id>.json` (my part) and `<id>.trails` (everyone's
@@ -222,8 +228,12 @@ class RideStore(private val dir: File) {
 
 /** What's known of the group's rides, kept on the phone: for opening them without signal, and only asking for what's new. */
 class GroupStore(private val dir: File) {
-    /** [names]: names given to rides that the server doesn't have yet, by part. */
-    data class Known(val parts: List<RidePart> = emptyList(), val names: Map<String, RideTitle> = emptyMap())
+    /** [names] and [trips]: names given to rides, and trips they were put in, that the server doesn't have yet, by part. */
+    data class Known(
+        val parts: List<RidePart> = emptyList(), val names: Map<String, RideTitle> = emptyMap(), val trips: Map<String, TripTag> = emptyMap(),
+        /** Written by a version that didn't know about trips, so [parts] may be in one without saying so. */
+        val beforeTrips: Boolean = false,
+    )
 
     fun read(group: String): Known = runCatching {
         val o = JSONObject(File(dir, "$group.json").readText())
@@ -232,6 +242,12 @@ class GroupStore(private val dir: File) {
         Known(
             (0 until parts.length()).mapNotNull { RidePart.from(parts.getJSONObject(it).toMap()) },
             names.keys().asSequence().associateWith { id -> names.getJSONObject(id).let { RideTitle(it.getString("text"), it.getLong("ts")) } },
+            o.optJSONObject("trips")?.let { trips ->
+                trips.keys().asSequence().associateWith { id ->
+                    trips.getJSONObject(id).let { TripTag(it.getString("id"), it.getString("name"), it.getString("by"), it.getLong("ts")) }
+                }
+            }.orEmpty(),
+            beforeTrips = !o.has("trips") || o.optBoolean("beforeTrips"),
         )
     }.getOrDefault(Known())
 
@@ -239,6 +255,8 @@ class GroupStore(private val dir: File) {
         JSONObject()
             .put("parts", JSONArray().apply { known.parts.forEach { put(it.toJson()) } })
             .put("names", JSONObject().apply { known.names.forEach { (id, t) -> put(id, JSONObject().put("text", t.text).put("ts", t.ts)) } })
+            .put("trips", JSONObject().apply { known.trips.forEach { (id, t) -> put(id, t.toJson()) } })
+            .put("beforeTrips", known.beforeTrips)
             .toString()
     )
 
@@ -292,6 +310,8 @@ object PastRides {
     private var myName: () -> String = { "" }
     private var parts: Map<String, RidePart> = emptyMap()
     private var names: Map<String, RideTitle> = emptyMap()
+    private var trips: Map<String, TripTag> = emptyMap()
+    private var beforeTrips = false
     /** The rides of groups that aren't open, as this phone last saw them. */
     private var others: Map<String, GroupStore.Known> = emptyMap()
     private var sending = mutableSetOf<String>()
@@ -303,6 +323,9 @@ object PastRides {
 
     /** The ride being looked at, by one of its parts: one picked from the list, or the one that just ended. */
     val open = MutableStateFlow<String?>(null)
+
+    /** The trip being looked at. One of its rides may be open on top of it. */
+    val openTrip = MutableStateFlow<String?>(null)
 
     /** The ride that just ended, until the rider has been asked for the odometer or closed it. */
     val ended = MutableStateFlow<String?>(null)
@@ -362,11 +385,13 @@ object PastRides {
             }
             parts = known.parts.associateBy { it.id }
             names = known.names
+            trips = known.trips
+            beforeTrips = known.beforeTrips
             others = away
             publish()
-            stopWatching = server.watch(code, since = ((parts.values.maxOfOrNull { it.changedAt } ?: 0) - OVERLAP_MS).coerceAtLeast(0)) { changed ->
-                if (group == code) onChanged(code, changed)
-            }
+            // Updated from a version without trips: what it left out of the rides it kept has to be asked for once.
+            val since = if (beforeTrips) 0 else ((parts.values.maxOfOrNull { it.changedAt } ?: 0) - OVERLAP_MS).coerceAtLeast(0)
+            stopWatching = server.watch(code, since) { changed -> if (group == code) onChanged(code, changed) }
             send()
         }
     }
@@ -377,10 +402,16 @@ object PastRides {
         group = null
         parts = emptyMap()
         names = emptyMap()
+        trips = emptyMap()
+        beforeTrips = false
         others = emptyMap()
     }
 
     private fun onChanged(code: String, changed: List<RidePart>) {
+        if (beforeTrips && changed.isNotEmpty()) {
+            beforeTrips = false
+            keepKnown(code)
+        }
         // Firebase also reports my own writes before the server has them: those aren't there yet.
         val news = changed.filter { it.id !in sending && it != parts[it.id] && it.changedAt >= (parts[it.id]?.changedAt ?: 0) }
         if (news.isEmpty()) return
@@ -391,21 +422,23 @@ object PastRides {
     }
 
     private fun keepKnown(code: String) {
-        val known = GroupStore.Known(parts.values.toList(), names)
+        val known = GroupStore.Known(parts.values.toList(), names, trips, beforeTrips)
         scope.launch(disk) { bestEffort { groups.write(code, known) } }
     }
 
     /**
      * What everyone in this group saved, plus my own that aren't there yet. The rides I was on with another group are mine too:
-     * they stay on the list, with everyone this phone knows was there.
+     * they stay on the list, with everyone this phone knows was there, and with the days I missed of a trip I was on.
      */
     private fun publish() {
         val ours = mine.associateBy { it.part.id }
-        fun ridesOf(code: String, saved: Map<String, RidePart>, names: Map<String, RideTitle>): List<PastRide> {
+        fun ridesOf(code: String, saved: Map<String, RidePart>, names: Map<String, RideTitle>, trips: Map<String, TripTag>): List<PastRide> {
             // With no group to send it to, it isn't waiting for anything.
             val unsent = mine.filter { it.part.id !in saved && it.group.orEmpty() == code }.map { if (code.isEmpty()) it.part.copy(saved = true) else it.part }
             val known = (saved.values + unsent).map { p ->
                 names[p.id]?.takeIf { it.ts >= (p.title?.ts ?: 0) }?.let { p.copy(title = it) } ?: p
+            }.map { p ->
+                trips[p.id]?.takeIf { it.ts >= (p.trip?.ts ?: 0) }?.let { p.copy(trip = it) } ?: p
             }.map { p ->
                 // Only this phone changes my readings, so it's the one to ask.
                 ours[p.id]?.let { p.copy(odoStart = it.part.odoStart, odoEnd = it.part.odoEnd) } ?: p
@@ -415,9 +448,11 @@ object PastRides {
         val here = group.orEmpty()
         val elsewhere = (others.keys + mine.map { it.group.orEmpty() }) - here
         _rides.value = (
-            ridesOf(here, parts, names) + elsewhere.flatMap { g ->
+            ridesOf(here, parts, names, trips) + elsewhere.flatMap { g ->
                 val known = others[g] ?: GroupStore.Known()
-                ridesOf(g, known.parts.associateBy { it.id }, known.names).filter { it.me != null }
+                val theirs = ridesOf(g, known.parts.associateBy { it.id }, known.names, known.trips)
+                val myTrips = theirs.filter { it.me != null }.mapNotNull { it.trip?.id }.toSet()
+                theirs.filter { it.me != null || it.trip?.id in myTrips }
             }
             ).sortedByDescending { it.startedAt }
     }
@@ -464,10 +499,12 @@ object PastRides {
                 }
                 if (group != null) publish()
                 sendNames()
+                sendTrips(to)
                 sendReadings()
             }
         }
         sendNames()
+        sendTrips()
         sendReadings()
     }
 
@@ -568,7 +605,7 @@ object PastRides {
             }
             // They have it, so it mustn't be sent again: somebody may have found a better name by then.
             val then = others[code]?.takeIf { it.names[part.id] == title } ?: return@launch
-            val told = GroupStore.Known(then.parts.map { if (it.id == part.id) it.copy(title = title) else it }, then.names - part.id)
+            val told = then.copy(parts = then.parts.map { if (it.id == part.id) it.copy(title = title) else it }, names = then.names - part.id)
             others = others + (code to told)
             withContext(disk) { bestEffort { groups.write(code, told) } }
         }
@@ -600,6 +637,80 @@ object PastRides {
                 keepKnown(code)
                 publish()
             }
+        }
+    }
+
+    /**
+     * Makes trip [id] (null: a new one) out of these rides, for everyone: the ones that aren't among them any more are taken out of
+     * it, so none at all splits it up. Returns its id. The rides themselves don't change.
+     */
+    fun saveTrip(id: String?, rideIds: List<String>, name: String): String {
+        val all = _rides.value.orEmpty()
+        val was = all.filter { id != null && it.trip?.id == id }
+        val into = all.filter { r -> rideIds.any(r::has) }
+        val trip = id ?: "${Ride.now()}_${me.orEmpty()}"
+        val ts = Ride.now().coerceAtLeast(((was + into).maxOfOrNull { it.trip?.ts ?: 0 } ?: 0) + 1)
+        val tag = TripTag(trip, name.trim(), was.firstNotNullOfOrNull { it.trip?.by } ?: myName(), ts)
+        val tags = into.filter { r -> r.trip?.let { it.id == trip && it.name == tag.name } != true }.map { it to tag } +
+            was.filter { r -> r !in into }.map { it to TripTag("", "", "", ts) }
+        // On every part of a ride: a friend's older Convoy takes it off the one it renames.
+        for ((code, rides) in tags.groupBy { (ride, _) -> ride.group.orEmpty() }) {
+            val theirs = rides.flatMap { (ride, t) -> ride.riders.flatMap { it.parts }.map { it.id to t } }.toMap()
+            if (code == group) {
+                trips = trips + theirs
+                keepKnown(code)
+            } else {
+                others = others + (code to (others[code] ?: GroupStore.Known()).let { it.copy(trips = it.trips + theirs) })
+                keepOther(code)
+            }
+        }
+        publish()
+        tags.map { it.first.group.orEmpty() }.distinct().forEach(::sendTrips)
+        return trip
+    }
+
+    private fun keepOther(code: String) {
+        val known = others[code] ?: return
+        scope.launch(disk) { bestEffort { groups.write(code, known) } }
+    }
+
+    /** Tells a group which trips its rides are in, all at once. Without signal it waits, or until that group is opened again. */
+    private fun sendTrips(code: String? = group) {
+        val by = me ?: return
+        if (code.isNullOrEmpty()) return // nobody to tell
+        val sending = sending
+        val known = if (code == group) parts else others[code]?.parts.orEmpty().associateBy { it.id }
+        val all = if (code == group) trips else others[code]?.trips.orEmpty()
+        val there = all.filterKeys { id -> id in known || mine.any { it.part.id == id && it.part.saved } }
+        if (there.isEmpty() || !sending.add("trips $code")) return
+        // Also a name that's still on its way there: it gets there first.
+        val waiting = if (code == group) names else others[code]?.names.orEmpty()
+        val named = there.keys.filter { id -> known[id]?.title != null || id in waiting || mine.any { it.part.id == id && it.part.title != null } }.toSet()
+        scope.launch {
+            var sent = false
+            try {
+                server.trips(code, by, there, named)
+                sent = true
+                Diag.log("past rides: ${there.size} parts told their trip")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.error("couldn't save the trip", e)
+            } finally {
+                sending -= "trips $code"
+            }
+            if (!sent) return@launch
+            fun told(p: RidePart) = there[p.id]?.takeIf { it.ts > (p.trip?.ts ?: 0) }?.let { p.copy(trip = it) } ?: p
+            if (code == group) {
+                parts = parts.mapValues { (_, p) -> told(p) }
+                trips = trips.filter { (id, t) -> there[id] != t } // changed again meanwhile
+                keepKnown(code)
+            } else others[code]?.let { k ->
+                others = others + (code to k.copy(parts = k.parts.map(::told), trips = k.trips.filter { (id, t) -> there[id] != t }))
+                keepOther(code)
+            }
+            if (group != null) publish()
+            if ((if (code == group) trips else others[code]?.trips.orEmpty()).any { it.key in there }) sendTrips(code)
         }
     }
 

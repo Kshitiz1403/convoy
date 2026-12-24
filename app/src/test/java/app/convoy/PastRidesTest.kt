@@ -180,6 +180,7 @@ class PastRidesTest {
         val calls = mutableListOf<String>()
         var refuse = false
         var refuseNames = false
+        var refuseTrips = false
         var clock = 1_800_000_000_000L
         var watchedSince = -1L
         private var signal = CompletableDeferred(Unit)
@@ -212,7 +213,7 @@ class PastRidesTest {
             signal.await()
             if (refuse) throw IOException("permission denied")
             val title = part.title?.copy(ts = clock + 1) ?: parts["$group/${part.id}"]?.title
-            has(group, RidePart.from(part.fields())!!.copy(title = title), trail)
+            has(group, RidePart.from(part.fields())!!.copy(title = title, trip = parts["$group/${part.id}"]?.trip), trail)
         }
 
         override suspend fun rename(group: String, partId: String, by: String, text: String) {
@@ -221,6 +222,21 @@ class PastRidesTest {
             signal.await()
             has(group, parts.getValue("$group/$partId").copy(title = RideTitle(text, clock + 1)))
         }
+
+        override suspend fun trips(group: String, by: String, trips: Map<String, TripTag>, named: Set<String>) {
+            if (refuseTrips) throw IOException("no")
+            calls += "trips ${trips.size}"
+            signal.await()
+            // The rules want the name there if it isn't sent along; else it's gone.
+            if (named.any { parts.getValue("$group/$it").title == null }) throw IOException("permission denied")
+            val ts = clock + 1
+            for ((id, tag) in trips) parts.getValue("$group/$id").let { parts["$group/$id"] = it.copy(title = it.title.takeIf { id in named }, trip = tag.copy(ts = ts), changedAt = ++clock) }
+            tell(group)
+        }
+
+        /** As a Convoy from before there were trips does it. */
+        fun oldRename(group: String, partId: String, text: String) =
+            has(group, parts.getValue("$group/$partId").copy(title = RideTitle(text, clock + 1), trip = null))
 
         override suspend fun odometer(group: String, partId: String, start: Int?, end: Int?) {
             calls += "odometer $start $end"
@@ -651,6 +667,219 @@ class PastRidesTest {
         server.refuseNames = false
         open()
         until("told them") { named("Monsoon run") }
+    }
+
+    // --- trips ---
+
+    private val trips get() = Tours.of(rides)
+    private val dayMs = 86_400_000L
+
+    /** Three days with Ravi, who also rode a fourth without me. */
+    private fun tour() {
+        for (d in 0..2) {
+            server.has("K7QX2M", part("asha", "Asha", t0 + d * dayMs, with = listOf("Ravi")))
+            server.has("K7QX2M", part("ravi", "Ravi", t0 + d * dayMs + 60_000))
+        }
+        server.has("K7QX2M", part("ravi", "Ravi", t0 + 3 * dayMs))
+    }
+
+    @Test fun `a trip is there at once, and then for everyone, on every part of its rides`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        val id = PastRides.saveTrip(null, rides.takeLast(3).map { it.id }, " Ladakh ")
+        assertEquals("at once", listOf("Ladakh"), trips.map { it.name })
+        assertEquals(id, trips.single().id)
+        assertEquals("Asha", trips.single().by)
+        until("sent") { server.parts.values.count { it.trip?.name == "Ladakh" } == 6 }
+        settle()
+        assertEquals(listOf("trips 6"), server.calls)
+        assertEquals("the names of its rides stay", 0, server.parts.values.count { it.title != null })
+        open(uid = "ravi") // a friend's phone, or mine another day
+        assertEquals(3, trips.single().rides.size)
+        settle()
+        assertEquals("not sent again", listOf("trips 6"), server.calls)
+    }
+
+    @Test fun `a ride with a name keeps it in a trip, and a new name leaves the trip alone`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        val named = rides.last()
+        PastRides.rename(named.id, "To Jispa")
+        until("sent") { server.parts.values.any { it.title?.text == "To Jispa" } }
+        PastRides.saveTrip(null, rides.takeLast(3).map { it.id }, "Ladakh")
+        until("a trip") { server.parts.values.count { it.trip != null } == 6 }
+        settle()
+        assertEquals("To Jispa", rides.last().title)
+        PastRides.rename(named.id, "To Jispa in the rain")
+        until("renamed") { server.parts.values.any { it.title?.text == "To Jispa in the rain" } }
+        settle()
+        assertEquals(3, trips.single().rides.size)
+        assertEquals("To Jispa in the rain", trips.single().rides.first().title)
+    }
+
+    @Test fun `named and put in a trip without signal, both get there`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        server.signal(false)
+        PastRides.rename(rides.last().id, "To Jispa")
+        PastRides.saveTrip(null, rides.takeLast(3).map { it.id }, "Ladakh")
+        settle()
+        assertEquals("To Jispa", trips.single().rides.first().title)
+        server.signal(true)
+        until("sent") { server.parts.values.count { it.trip != null } == 6 && server.parts.values.any { it.title?.text == "To Jispa" } }
+        settle()
+        assertEquals("To Jispa", trips.single().rides.first().title)
+    }
+
+    @Test fun `a trip made without signal survives closing Convoy, and takes a ride along that isn't saved yet`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        server.signal(false)
+        val last = part("asha", "Asha", t0 + 4 * dayMs).copy(saved = false)
+        PastRides.add(MyRide(last, "K7QX2M"), emptyList())
+        PastRides.saveTrip(null, rides.map { it.id }, "Ladakh")
+        settle()
+        open()
+        assertEquals(5, trips.single().rides.size)
+        server.signal(true)
+        until("everything there") { server.parts.values.count { it.trip?.name == "Ladakh" } == 8 }
+        settle()
+        assertEquals(5, trips.single().rides.size)
+    }
+
+    @Test fun `if the server refuses a trip, it's tried again next time`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        server.refuseTrips = true
+        PastRides.saveTrip(null, rides.map { it.id }, "Ladakh")
+        settle()
+        assertEquals(1, trips.size)
+        server.refuseTrips = false
+        open()
+        until("sent") { server.parts.values.count { it.trip != null } == 7 }
+    }
+
+    @Test fun `other days, another name, and split up again`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        val days = rides.map { it.id }.reversed()
+        val id = PastRides.saveTrip(null, days.take(3), "Ladakh")
+        until("sent") { server.parts.values.count { it.trip != null } == 6 }
+        server.calls.clear()
+        assertEquals("the same one", id, PastRides.saveTrip(id, days.drop(1), "Ladakh"))
+        assertEquals(days.drop(1), trips.single().rides.map { it.id })
+        until("only what changed") { server.calls == listOf("trips 3") }
+        settle()
+        PastRides.saveTrip(id, days.drop(1), "Ladakh 2025")
+        assertEquals("Ladakh 2025", trips.single().name)
+        assertEquals("made by whoever made it", "Asha", trips.single().by)
+        settle()
+        PastRides.saveTrip(id, emptyList(), "")
+        assertEquals(emptyList<Trip>(), trips)
+        until("for everyone") { server.parts.values.none { it.trip?.id == id } }
+        settle()
+        assertEquals("the rides are still there", 4, rides.size)
+    }
+
+    @Test fun `changed again while it's being sent, the last trip counts`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        server.signal(false)
+        val id = PastRides.saveTrip(null, rides.map { it.id }, "Ladakh")
+        settle()
+        PastRides.saveTrip(id, rides.map { it.id }, "Leh and back")
+        settle()
+        server.signal(true)
+        until("the last name") { server.parts.values.all { it.trip?.name == "Leh and back" } }
+        settle()
+        assertEquals("Leh and back", trips.single().name)
+    }
+
+    @Test fun `a friend's trip shows up, and their later changes`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        fun tell(tag: TripTag, days: IntRange) = server.parts.toList().filter { (_, p) -> ((p.summary.startedAt - t0) / dayMs).toInt() in days }
+            .forEach { (_, p) -> server.has("K7QX2M", p.copy(trip = tag)) }
+        tell(TripTag("x", "Ravi's trip", "Ravi", server.clock + 1), 0..3)
+        until("his trip") { trips.map { it.name } == listOf("Ravi's trip") }
+        tell(TripTag("", "", "", server.clock + 1), 3..3)
+        until("a day less") { trips.single().rides.size == 3 }
+    }
+
+    @Test fun `a friend's older Convoy renames a ride of a trip, and it stays in it`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        PastRides.saveTrip(null, rides.takeLast(3).map { it.id }, "Ladakh")
+        until("sent") { server.parts.values.count { it.trip != null } == 6 }
+        settle()
+        val ravis = rides.last().riders.last().parts.single().id
+        server.oldRename("K7QX2M", ravis, "Rohtang")
+        until("his name") { rides.last().title == "Rohtang" }
+        assertEquals(3, trips.single().rides.size)
+    }
+
+    @Test fun `a trip with my other group, with the days I missed, and changed from here`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        val id = PastRides.saveTrip(null, rides.map { it.id }, "Ladakh")
+        until("sent") { server.parts.values.count { it.trip != null } == 7 }
+        settle()
+        open(group = "P4WN8Q")
+        assertEquals("also the one without me", 4, trips.single().rides.size)
+        assertEquals("K7QX2M", trips.single().group)
+        PastRides.saveTrip(id, trips.single().rides.map { it.id }, "Leh")
+        until("told them") { server.parts.values.all { it.trip?.name == "Leh" } }
+        settle()
+        server.calls.clear()
+        open(group = "P4WN8Q")
+        assertEquals("Leh", trips.single().name)
+        open()
+        settle()
+        assertEquals("not sent again", emptyList<String>(), server.calls)
+        assertEquals("nothing went to the wrong group", emptyList<String>(), server.parts.keys.filter { it.startsWith("P4WN8Q") })
+    }
+
+    @Test fun `rides with no group can be a trip too, kept on this phone`() {
+        for (d in 0..1) RideStore(File(tmp.root, "rides")).save(MyRide(part("asha", "Asha", t0 + d * dayMs).copy(saved = false), ""), emptyList())
+        open()
+        assertEquals(2, rides.size)
+        PastRides.saveTrip(null, rides.map { it.id }, "Goa")
+        settle()
+        open()
+        assertEquals("Goa", trips.single().name)
+        assertEquals("nobody's told", emptyList<String>(), server.calls)
+    }
+
+    @Test fun `after updating from a version without trips, everything is asked for once more`() {
+        tour()
+        open()
+        until("their rides") { rides.size == 4 }
+        settle()
+        // What 0.48 kept: the rides, without a word about trips.
+        val file = File(tmp.root, "groups/K7QX2M.json")
+        file.writeText(org.json.JSONObject(file.readText()).apply { remove("trips"); remove("beforeTrips") }.toString())
+        server.parts.keys.toList().forEach { k -> server.parts[k] = server.parts.getValue(k).copy(trip = TripTag("x", "Ravi's trip", "Ravi", 5)) }
+        server.signal(false)
+        open()
+        assertEquals("the rest is there meanwhile", 4, rides.size)
+        settle()
+        server.signal(true)
+        until("his trip") { trips.map { it.name } == listOf("Ravi's trip") }
+        assertEquals(0L, server.watchedSince)
+        settle()
+        open()
+        assertTrue("only the once", server.watchedSince > 0)
+        assertEquals(1, trips.size)
     }
 
     @Test fun `the one ride kept before 0_19_0 comes along, unless it went nowhere`() {

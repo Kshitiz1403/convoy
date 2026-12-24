@@ -24,6 +24,7 @@ class ConvoyApp : Application() {
         Notifs.createChannels(this)
         AppVisibility.init()
         MapLibre.getInstance(this)
+        Towns.init(filesDir)
         PastRides.init( // before [Ride], which starts it
             filesDir, groupNow = Prefs(this).groupCode, myName = { Ride.prefs.name }, mileage = Ride::mileage, onRidden = { Ride.addRidden(it) },
         )

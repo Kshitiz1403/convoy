@@ -16,6 +16,7 @@ import kotlin.math.atan
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.tan
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +77,12 @@ data class MapTrail(val id: String, val color: String, val segments: Trail, val 
 
 /** Where a map opens. [zoom] is Google's scale (MapLibre's is one less for the same view). */
 data class MapStart(val lat: Double, val lng: Double, val zoom: Double) {
+    /** How far right of the middle and below it a spot is on the map, in dp. */
+    fun offset(lat: Double, lng: Double): Pair<Double, Double> {
+        val world = 256 * 2.0.pow(zoom)
+        return (lng - this.lng) / 360 * world to (mercator(this.lat) - mercator(lat)) * world
+    }
+
     companion object {
         /** Shows all of [points] in a map of [widthDp] by [heightDp], not closer than street level. */
         fun around(points: List<TrailPoint>, widthDp: Double, heightDp: Double): MapStart? {

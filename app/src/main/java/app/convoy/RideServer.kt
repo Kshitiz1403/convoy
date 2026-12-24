@@ -20,6 +20,12 @@ interface RideServer {
     /** Names a ride for everyone, through one of its parts. Comes back once the server has it. */
     suspend fun rename(group: String, partId: String, by: String, text: String)
 
+    /**
+     * Puts rides in a trip for everyone, all of these or none: which part gets which, and which of them have a name already
+     * ([named]). Comes back once the server has it.
+     */
+    suspend fun trips(group: String, by: String, trips: Map<String, TripTag>, named: Set<String>)
+
     /** My odometer readings for a ride that's there already; null takes one away. Comes back once the server has it. */
     suspend fun odometer(group: String, partId: String, start: Int?, end: Int?)
 
@@ -30,6 +36,8 @@ interface RideServer {
 /**
  * Past rides in the group's part of the Realtime Database, next to its riders and halts:
  *   groups/{code}/rides/{startedAt}_{uid}   one rider's part ([RidePart.fields]), {title}, changedAt
+ *                                           title: {text, by, ts, trip: {id, name, by, ts}}. A trip is kept with the name, as the
+ *                                           rules let everyone in the group write that, and not the rest of someone else's part.
  *   groups/{code}/trails/{startedAt}_{uid}  {uid, path}: their full trail, read only when the ride is opened
  * Anyone with the group code can read them. Nobody can delete them (see database.rules.json).
  */
@@ -53,14 +61,29 @@ object FirebaseRides : RideServer {
     override suspend fun save(group: String, part: RidePart, trail: String) {
         // Field by field, so saving again (the answer got lost) leaves a name the group gave it alone.
         val fields = part.fields() + ("changedAt" to ServerValue.TIMESTAMP)
-        val title = part.title?.let { mapOf("rides/${part.id}/title" to title(part.uid, it.text)) }.orEmpty()
+        val title = part.title?.let { title("rides/${part.id}/", part.uid, it.text) }.orEmpty()
         group(group).updateChildren(
             fields.mapKeys { "rides/${part.id}/${it.key}" } + title + ("trails/${part.id}" to mapOf("uid" to part.uid, "path" to trail))
         ).await()
     }
 
     override suspend fun rename(group: String, partId: String, by: String, text: String) {
-        group(group).child("rides/$partId").updateChildren(mapOf("title" to title(by, text), "changedAt" to ServerValue.TIMESTAMP)).await()
+        group(group).child("rides/$partId").updateChildren(title("", by, text) + ("changedAt" to ServerValue.TIMESTAMP)).await()
+    }
+
+    override suspend fun trips(group: String, by: String, trips: Map<String, TripTag>, named: Set<String>) {
+        group(group).child("rides").updateChildren(
+            buildMap {
+                for ((id, t) in trips) {
+                    val trip = mapOf("id" to t.id, "name" to t.name, "by" to t.by, "ts" to ServerValue.TIMESTAMP)
+                    if (id in named) {
+                        put("$id/title/by", by) // who changed it last: the rules want to know
+                        put("$id/title/trip", trip)
+                    } else put("$id/title", mapOf("text" to "", "by" to by, "ts" to 0, "trip" to trip))
+                    put("$id/changedAt", ServerValue.TIMESTAMP)
+                }
+            },
+        ).await()
     }
 
     override suspend fun odometer(group: String, partId: String, start: Int?, end: Int?) {
@@ -71,5 +94,7 @@ object FirebaseRides : RideServer {
     override suspend fun trail(group: String, partId: String): String? =
         group(group).child("trails/$partId/path").get().await().value as? String
 
-    private fun title(by: String, text: String) = mapOf("text" to text, "by" to by, "ts" to ServerValue.TIMESTAMP)
+    /** A name, field by field: the trip next to it stays. */
+    private fun title(ride: String, by: String, text: String) =
+        mapOf("${ride}title/text" to text, "${ride}title/by" to by, "${ride}title/ts" to ServerValue.TIMESTAMP)
 }

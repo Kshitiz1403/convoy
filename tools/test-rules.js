@@ -55,6 +55,14 @@ const title = (text, by) => ({ "title": { text, by, ts: NOW }, "changedAt": NOW 
   await denied("not in someone else's name", call("PATCH", `${G}/rides/1_asha`, "ravi", title("x", "asha")));
   await denied("not to an endless name", call("PATCH", `${G}/rides/1_asha`, "ravi", title("x".repeat(61), "ravi")));
   await denied("not a ride that isn't there", call("PATCH", `${G}/rides/404_x`, "ravi", title("x", "ravi")));
+  // A trip is kept next to the name: with it if there's one, else with an empty one.
+  const trip = { id: "1_ravi", name: "Ladakh", by: "Ravi", ts: NOW };
+  const tag = (by) => ({ "1_asha/title/by": by, "1_asha/title/trip": trip, "1_asha/changedAt": NOW });
+  await allowed("anyone in the group puts a ride in a trip", call("PATCH", `${G}/rides`, "ravi", tag("ravi")));
+  await denied("not in someone else's name", call("PATCH", `${G}/rides`, "ravi", tag("asha")));
+  await allowed("a new name leaves the trip", call("PATCH", `${G}/rides/1_asha`, "asha", { "title/text": "", "title/by": "asha", "title/ts": NOW, "changedAt": NOW }));
+  check("   (the trip)", (await call("GET", `${G}/rides/1_asha/title/trip/name`, "asha")).json === "Ladakh");
+  await denied("a trip can't make up a ride", call("PATCH", `${G}/rides`, "ravi", { "404_x/title": { text: "", by: "ravi", ts: 0, trip }, "404_x/changedAt": NOW }));
   await denied("the change time can't be made up", call("PUT", `${G}/rides/1_asha/changedAt`, "ravi", 99));
   await allowed("saving again keeps the new name", call("PATCH", `${G}/rides/1_asha`, "ravi", title("Monsoon run", "ravi")));
   await allowed("   (saving)", call("PATCH", G, "asha", ride("1_asha", "asha")));
