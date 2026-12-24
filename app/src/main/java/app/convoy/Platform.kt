@@ -116,13 +116,17 @@ object PlaceSearch {
 
     /** The town a spot is in, or what's nearest to one: "Leh". Blank if there's no name. Throws without signal. */
     suspend fun town(lat: Double, lng: Double): String = withContext(Dispatchers.IO) {
-        townIn(httpGet("https://photon.komoot.io/reverse?lang=en&limit=1&lat=$lat&lon=$lng"))
+        val here = "https://photon.komoot.io/reverse?lang=en&limit=1&lat=$lat&lon=$lng"
+        val nearest = httpGet(here)
+        // In the mountains hardly anything says which village it's in: then whatever has a name nearby, like Sarchu, a few tents.
+        named(nearest, "city") ?: named(httpGet("$here&radius=8" + PLACES.joinToString("") { "&osm_tag=place:$it" }), "name") ?: named(nearest, "county").orEmpty()
     }
 
-    internal fun townIn(json: String): String {
-        val p = JSONObject(json).getJSONArray("features").optJSONObject(0)?.optJSONObject("properties") ?: return ""
-        return listOf("city", "district", "locality", "county").firstNotNullOfOrNull { p.optString(it).ifBlank { null } }.orEmpty()
-    }
+    private val PLACES = listOf("city", "town", "village", "hamlet", "suburb", "locality")
+
+    /** What the first result says about [key]. */
+    internal fun named(json: String, key: String): String? =
+        JSONObject(json).getJSONArray("features").optJSONObject(0)?.optJSONObject("properties")?.optString(key)?.ifBlank { null }
 
     private fun parse(json: String): List<Place> {
         val features = JSONObject(json).getJSONArray("features")

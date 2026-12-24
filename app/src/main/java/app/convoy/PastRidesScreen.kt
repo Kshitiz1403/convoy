@@ -323,28 +323,31 @@ internal fun <C : Any> TrailsPage(
 
             // Once the trails and what's around the map are known, so the map opens on the whole ride.
             if (settled && points != null) {
-                val edge = 36.0 // room for the marks
-                val handle = remember {
-                    val height = maxHeight.value - with(density) { (topPx + bottomPx).toDp().value }
-                    // Names are next to the marks, so a small phone can do with less above and below.
-                    MapHandle(MapStart.around(points, maxWidth.value - 2 * edge, height - 2 * (if (height < 240) 14.0 else edge)))
-                }
-                SideEffect { handle.onTouched = { moved = true } }
-                val padding = with(density) {
-                    if (cardPx > 0) PaddingValues(top = 40.dp, bottom = cardPx.toDp()) else PaddingValues(top = topPx.toDp(), bottom = bottomPx.toDp())
-                }
-                map(handle, emptyList(), marks(handle.start, maxWidth), trails, padding, { _, _ -> }, { })
-
                 val all by rememberUpdatedState(points)
+                val (above, below) = with(density) { if (cardPx > 0) 40.dp to cardPx.toDp() else topPx.toDp() to bottomPx.toDp() }
+                /** All of it, in what's free of the map. */
+                fun whole(): MapStart? {
+                    val edge = 36.0 // room for the marks
+                    val height = (maxHeight - above - below).value
+                    // Names are next to the marks, so where there isn't much room, less will do above and below.
+                    return MapStart.around(all, maxWidth.value - 2 * edge, height - 2 * (if (height < 240) 14.0 else edge))
+                }
+                val handle = remember { MapHandle(whole()) }
+                /** What it was last told to show: which names fit depends on it. */
+                var view by remember { mutableStateOf(handle.start) }
+                SideEffect { handle.onTouched = { moved = true } }
+                map(handle, emptyList(), marks(view, maxWidth), trails, PaddingValues(top = above, bottom = below), { _, _ -> }, { })
+
                 fun recentre() {
                     moved = false
-                    handle.fit(corners(all))
+                    whole()?.let { view = it; handle.show(it) }
                 }
+                val again by rememberUpdatedState(::recentre)
                 var first by remember { mutableStateOf(true) }
                 LaunchedEffect(cardPx > 0) {
                     if (!first) {
                         repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
-                        recentre()
+                        again()
                     }
                     first = false
                 }
@@ -516,11 +519,3 @@ internal fun hex(c: Color) = String.format(Locale.US, "#%06X", c.toArgb() and 0x
 /** Everything the map should show. The route too: trails can be patchy, and where it began and ended belongs to it. */
 private fun whole(riders: List<RiderTrail>, route: List<TrailPoint>): List<TrailPoint> = riders.flatMap { it.trail.flatten() } + route
 
-/** The south-west and north-east corners around these, to fit the map to. */
-private fun corners(points: List<TrailPoint>): List<MapPoint> {
-    if (points.isEmpty()) return emptyList()
-    return listOf(
-        MapPoint("sw", points.minOf { it.lat }, points.minOf { it.lng }, ""),
-        MapPoint("ne", points.maxOf { it.lat }, points.maxOf { it.lng }, ""),
-    )
-}

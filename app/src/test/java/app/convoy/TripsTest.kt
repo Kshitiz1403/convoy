@@ -329,13 +329,10 @@ class TripsTest {
         assertEquals("Leh", Towns.name(34.15, 77.57))
     }
 
-    @Test fun `the town in what the map service answers`() {
-        fun town(vararg p: Pair<String, String>) =
-            PlaceSearch.townIn("""{"features":[{"properties":{${p.joinToString { (k, v) -> "\"$k\":\"$v\"" }}}}]}""")
-        assertEquals("Leh", town("name" to "NH3", "city" to "Leh", "county" to "Leh Tehsil"))
-        assertEquals("Spangmik", town("district" to "Spangmik", "county" to "Durbuk"))
-        assertEquals("Lahaul", town("county" to "Lahaul", "state" to "Himachal Pradesh"))
-        assertEquals("", town("state" to "Ladakh"))
-        assertEquals("", PlaceSearch.townIn("""{"features":[]}"""))
+    @Test fun `what the map service says about a spot`() {
+        val leh = """{"features":[{"properties":{"name":"Indian Oil","city":"Leh","county":"Leh district"}},{"properties":{"city":"Choglamsar"}}]}"""
+        assertEquals("Leh", PlaceSearch.named(leh, "city"))
+        assertNull(PlaceSearch.named("""{"features":[{"properties":{"name":"Sarchu","county":"Lahaul"}}]}""", "city"))
+        assertNull(PlaceSearch.named("""{"features":[]}""", "name"))
     }
 }
