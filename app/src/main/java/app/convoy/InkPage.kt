@@ -90,15 +90,15 @@ internal fun InkBack(onBack: () -> Unit, tag: String = "back", corner: (@Composa
     }
 }
 
-/** What the lines under it are about. */
+/** What the lines under it are about. [first]: right under the page's heading. */
 @Composable
-internal fun InkSection(title: String) = InkNote(title, Modifier.padding(top = 30.dp, bottom = 6.dp))
+internal fun InkSection(title: String, first: Boolean = false) = InkNote(title, Modifier.padding(top = if (first) 0.dp else 30.dp, bottom = 6.dp))
 
 /** A line with a word at its end that says what tapping it does: "Open", "Fix". All of the line reacts. */
 @Composable
 internal fun InkRow(
     title: String, about: String?, word: String? = null, tag: String = "", wordColor: Color = ink().ink, aboutColor: Color = ink().muted, enabled: Boolean = true,
-    onClick: (() -> Unit)? = null,
+    /** How [about] starts, in black. */ aboutStart: String? = null, onClick: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().line((if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier).testTag(tag)).heightIn(min = 68.dp),
@@ -106,7 +106,7 @@ internal fun InkRow(
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, style = InkText.item, color = ink().ink)
-            about?.let { InkNote(it, color = aboutColor) }
+            about?.let { if (aboutStart != null) InkNote(startingWith(aboutStart, ink().ink, it)) else InkNote(it, color = aboutColor) }
         }
         word?.let { Text(it, style = InkText.item.copy(fontWeight = FontWeight(500)), color = if (enabled) wordColor else ink().muted) }
     }

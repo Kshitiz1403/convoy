@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
         /** From a friend's SOS: show how to help them ([EXTRA_UID]). */
         const val ACTION_HELP = "app.convoy.action.HELP"
         const val EXTRA_UID = "uid"
+        /** From an invite: open its group ([EXTRA_CODE]). */
+        const val ACTION_GROUP = "app.convoy.action.GROUP"
+        const val EXTRA_CODE = "code"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,12 +98,16 @@ class MainActivity : ComponentActivity() {
                 // A group link: the join screen fills in the code, or the ride screen offers to switch groups.
                 else JoinLinks.codeFrom(intent.dataString)?.let { Ride.linkedCode.value = it }
             Intent.ACTION_SEND -> openShared(intent, intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
-            ACTION_JOIN_RIDE -> joinRide()
+            // Not when reopened from the recent apps either: a ride mustn't start by itself.
+            ACTION_JOIN_RIDE -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) joinRide(intent.getStringExtra(EXTRA_CODE))
+            ACTION_GROUP -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                intent.getStringExtra(EXTRA_CODE)?.let(::openGroup)
+            }
             // Not when reopened from the recent apps: that one was dealt with long ago.
             ACTION_FUEL -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Ride.fuelRequested.value = true
             ACTION_HELP -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
                 SosSiren.stop()
-                Ride.helpFor.value = intent.getStringExtra(EXTRA_UID)
+                intent.getStringExtra(EXTRA_UID)?.let { Ride.helpIn(intent.getStringExtra(EXTRA_CODE), it) }
             }
         }
     }
@@ -115,8 +122,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun joinRide() {
-        Notifs.clearInvite(this)
+    /** False if it can't be opened now, and why has been said. */
+    private fun openGroup(code: String): Boolean {
+        if (Ride.openGroup(code)) return true
+        if (Ride.rideActive.value) Toast.makeText(this, "You're riding with another group. End that ride first.", Toast.LENGTH_LONG).show()
+        return false
+    }
+
+    /** [code]: the group that's riding, which isn't always the one that's open. */
+    private fun joinRide(code: String?) {
+        if (code != null && !openGroup(code)) return
+        Notifs.clearInvites(this)
         // The ride screen picks this up and starts the ride through the same path as Start ride,
         // so a friend who has never ridden still gets the location permission prompt.
         Ride.joinRequested.value = true

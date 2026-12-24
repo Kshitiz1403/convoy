@@ -37,6 +37,11 @@ internal open class NoActions : RideActions {
     override fun talked(send: Boolean) {}
     override fun playAgain(id: String) {}
     override fun leaveGroup() {}
+    override fun openGroup(code: String) {}
+    override suspend fun lookAtGroups() {}
+    override suspend fun joinGroup(code: String, thatsMe: Boolean, name: String?): Joining = Joining.Done
+    override suspend fun createGroup(): Joining = Joining.Done
+    override fun helped() {}
     override fun setName(name: String) {}
     override fun setDragStops(on: Boolean) {}
     override fun watchArrivals(id: String?) {}
@@ -212,6 +217,16 @@ internal object Fake {
     val notRiding = riding.copy(
         rideActive = false, dest = null, regroup = null,
         riders = riders.mapValues { it.value.copy(riding = false) },
+    )
+
+    /** In three groups, with friends riding in one that isn't open. */
+    val inGroups: RideUiState = notRiding.copy(
+        groups = listOf(
+            MyGroup("K7QX2M", listOf("Meera", "Ravi"), rodeAt = NOW - 86_400_000L, openedAt = 9),
+            MyGroup("P4WN8Q", listOf("Dev", "Ishaan", "Kabir", "Zoya"), rodeAt = NOW, openedAt = 5),
+            MyGroup("AE7CRX", listOf("Kabir", "Meera"), rodeAt = NOW - 12 * 86_400_000L, openedAt = 7),
+        ),
+        ridingIn = mapOf("P4WN8Q" to listOf("Dev", "Kabir")),
     )
 
     val settings = SettingsUiState(

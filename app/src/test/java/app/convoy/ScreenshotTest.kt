@@ -178,7 +178,23 @@ class ScreenshotTest {
     @Test fun stopsMenuDark() = ride("22h_stops_menu_dark", Fake.onTheWay, dark = true, dialog = RideDialog.PlaceMenu("s1"))
     @Test fun riderCardStopped() = ride("14b_rider_card_stopped", dialog = RideDialog.Rider("meera"))
     @Test fun riderCardNotRiding() = ride("14c_rider_card_not_riding_dark", Fake.notRiding, dark = true, dialog = RideDialog.Rider("ravi"))
-    @Test fun switchGroup() = ride("15_switch_group", Fake.riding.copy(linkedCode = "P4WN8Q"))
+    /** Being in several groups. */
+    private fun grouped(name: String, state: RideUiState = Fake.inGroups, dark: Boolean = false, then: () -> Unit = {}) = ride(name, state, dark = dark, page = RidePage.SETTINGS, then = then)
+    @Test fun groupLink() = ride("51a_group_link", Fake.inGroups.copy(linkedCode = "P4WN8Q"))
+    @Test fun groupLinkRiding() = ride("51b_group_link_riding", Fake.riding.copy(linkedCode = "P4WN8Q"))
+    @Test fun groups() = grouped("51c_groups")
+    @Test fun groupsDark() = grouped("51c_groups_dark", dark = true)
+    @Test fun groupsOne() = grouped("51d_one_group", Fake.notRiding)
+    @Test fun groupsRiding() = grouped("51e_groups_riding", Fake.riding.copy(groups = Fake.inGroups.groups, ridingIn = Fake.inGroups.ridingIn))
+    @Test fun groupsNoSignal() = grouped("51f_groups_no_signal", Fake.inGroups.copy(connected = false))
+    @Test fun groupsJoin() = grouped("51g_join_a_group") { tapTag("add_group") }
+    @Test fun groupsLeave() = grouped("51h_leave_a_group") { tapTag("leave_group") }
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun groupsSmall() = grouped("51i_small_groups")
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.3f)
+    @Test fun groupsLarge() = grouped("51j_small_groups_large_text")
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun groupLinkSmall() = ride("51k_small_group_link_riding", Fake.riding.copy(linkedCode = "P4WN8Q"))
     // Taller than a phone, to show the SOS texts part of Settings without scrolling.
     @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
     @Test fun sosTexts() = ride(

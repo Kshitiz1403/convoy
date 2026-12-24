@@ -60,12 +60,13 @@ class SosPushTest {
     }
 
     @Test fun `for friends in the group without a ride running, for six hours`() {
-        fun shows(p: SosPush = push, me: String? = "asha", group: String? = "K7QX2M", riding: Boolean = false) =
-            SosPushes.shouldShow(p, me, group, riding, now)
+        fun shows(p: SosPush = push, me: String? = "asha", groups: List<String> = listOf("AE7CRX", "K7QX2M"), ridingWith: String? = null) =
+            SosPushes.shouldShow(p, me, groups, ridingWith, now)
         assertTrue(shows())
         assertFalse("my own", shows(me = "ravi"))
-        assertFalse("left that group", shows(group = "P4WN8Q"))
-        assertFalse("the ride has it", shows(riding = true))
+        assertFalse("left that group", shows(groups = listOf("P4WN8Q")))
+        assertFalse("the ride has it", shows(ridingWith = "K7QX2M"))
+        assertTrue("a ride with another group doesn't", shows(ridingWith = "AE7CRX"))
         assertFalse("long ago", shows(push.copy(halt = push.halt.copy(ts = now - Thresholds.SOS_VISIBLE_MS))))
         assertTrue("cancelled: they should know", shows(push.copy(halt = push.halt.copy(cancelled = true))))
     }
@@ -93,6 +94,36 @@ class SosPushTest {
         assertEquals("stays until it's dealt with", 0L, n.timeoutAfter)
         assertEquals("red, as a halt is", 0xFFD3221A.toInt(), n.color)
         assertNull("Android may mute a notification's own sound", nm.getNotificationChannel(n.channelId).sound)
+    }
+
+    @Test fun `on a ride with another group it's said instead, once, and opens in its own group`() {
+        var said = 0
+        repeat(2) { assertTrue(Notifs.showSos(app, push.halt, push.phone, push.code, "your group with Meera", say = { said++ })) }
+        assertEquals(1, said)
+        assertNull("no siren over it", shadowOf(app).nextStartedService)
+        val n = shown().single()
+        assertEquals("In your group with Meera. Tap for where Ravi is, 112 and medical details.", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("K7QX2M", intentOf(n.contentIntent).getStringExtra(MainActivity.EXTRA_CODE))
+        assertEquals(listOf("Call Ravi", "Navigate"), n.actions.map { it.title.toString() })
+    }
+
+    @Test fun `invites from two groups each join their own`() {
+        Notifs.showInvite(app, Invite("K7QX2M", "ravi", "Ravi", now), "your group with Meera")
+        Notifs.showInvite(app, Invite("P4WN8Q", "kabir", "Kabir", now), "your group with Zoya")
+        assertEquals("In your group with Zoya. Join to share your location.", shown().first { it.title.startsWith("Kabir") }.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(setOf("Ravi started a ride", "Kabir started a ride"), shown().map { it.title }.toSet())
+        for (n in shown()) {
+            val code = if (n.title.startsWith("Ravi")) "K7QX2M" else "P4WN8Q"
+            val join = intentOf(n.actions.single().actionIntent)
+            assertEquals(MainActivity.ACTION_JOIN_RIDE to code, join.action to join.getStringExtra(MainActivity.EXTRA_CODE))
+            val open = intentOf(n.contentIntent)
+            assertEquals(MainActivity.ACTION_GROUP to code, open.action to open.getStringExtra(MainActivity.EXTRA_CODE))
+        }
+        // A second start in the same group takes the first one's place.
+        Notifs.showInvite(app, Invite("K7QX2M", "meera", "Meera", now), "your group with Ravi")
+        assertEquals(setOf("Meera started a ride", "Kabir started a ride"), shown().map { it.title }.toSet())
+        Notifs.clearInvites(app)
+        assertEquals(emptyList<Notification>(), shown())
     }
 
     @Test fun `the same push twice sounds once`() {

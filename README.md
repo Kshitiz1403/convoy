@@ -186,6 +186,13 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
 
 - **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
+- **Several groups**: you can be in more than one. **Settings** opens with them: **Switch** opens another one, and **Another group** joins
+  one with its code or starts one. A group link adds that group too; you stay in the others.
+  - You ride with one group at a time, the open one. Only they see you on the map and hear your halts. Switching waits until the ride is over.
+  - **Invites and SOS come from all your groups**, and say which one. **Join** opens that group and starts your ride. An SOS reaches
+    you even while you ride with another group: it's said out loud, and tapping it shows how to help.
+  - Your name, your number and your medical details are the same in all of them. Change one, and every group has it.
+  - Past rides shows the open group's rides, and every ride you were on with the others.
 - **The same Convoy for everyone**: if not all of you have the same version, **Start ride** first shows who needs to update,
   as phones only understand what their version knows. **Ask them to update** sends a message with the link. You can start
   anyway; it isn't brought up again for 12 hours unless someone's version changes. Friends who haven't opened Convoy for
@@ -332,8 +339,8 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   The threshold is a first guess: Settings shows the strongest jolt of your latest ride, to tune it from real rides.
 - **Calling a friend**: tap **Call** (during a ride it's under **More**), then their name. There's also a **Call** button on a friend's
   card and on their halt or SOS. With directions in front, tap the floating HALT button to get back to Convoy.
-  - Each rider adds their own number once, in Settings → You → **Your phone number**. It's shared with the group, so **anyone with
-    the group code can see it**; emptying the field takes it back.
+  - Each rider adds their own number once, in Settings → You → **Your phone number**. It's shared with your groups, so **anyone with
+    their code can see it**; emptying the field takes it back.
   - For a friend who hasn't, tap **Add number** and pick them from your contacts. That number stays on your phone, and Convoy sees
     only the contact you pick. Once they add their own, that one is used.
   - Android asks once whether Convoy may make calls. If not, the phone app opens with the number filled in, one tap more.
@@ -461,7 +468,7 @@ Three layers, fastest first:
 
 | What | Command | Checks |
 |---|---|---|
-| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); when the bike needs something (`CareTest`); adding up a year of rides (`YearInRidesTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
+| Logic tests | `gradlew testDebugUnitTest` | Alert rules: halts, acknowledgements, road calls, stopped riders, gaps (`AlertEngineTest`, `RoadCallsTest`); being in several groups (`GroupsTest`, `SwitchGroupTest`); telling a crash from a pothole (`CrashDetectorTest`, `CrashCountdownTest`); when and what an SOS text says (`SosTextsTest`, `SosSettingsTest`); an SOS on a phone that isn't riding, and the help card (`SosPushTest`, `HelpCardTest`); what family gets to see of a ride (`FamilyLinkTest`); hold to talk: what's played, who hears it, and the button (`TalkTest`); when the bike needs something (`CareTest`); adding up a year of rides (`YearInRidesTest`); which number a friend is phoned on (`PhoneCallsTest`); telling a halt on the intercom from skipped songs and interruptions (`IntercomHaltTest`, `IntercomSettingsTest`); ride trails (`TrailsTest`); adding up a ride from noisy GPS (`RideSummaryTest`); recording past rides, getting them to the server with and without signal, and making one ride of everyone's parts (`PastRidesTest`, `GroupRidesTest`, `PastRidesScreenTest`); turning the volume up for a halt and back, and the switch for it (`LoudnessTest`, `LoudHaltsSettingTest`); who gets a ride invite (`RideInvitesTest`); pin names (`PlaceNamesTest`); reading releases and when to offer an update (`UpdatesTest`, `UpdateBannerTest`); recent places (`SearchHistoryTest`); locations shared from Google Maps and WhatsApp (`MapLinksTest`, `SharedPlaceTest`); group links (`JoinLinksTest`, `SwitchGroupTest`); counting what's used, and sending it without getting in the way of a ride (`UsageTest`) |
 | Database rules | `firebase emulators:exec --only database --project demo-convoy "node tools/test-rules.js"` | Who may read and write what in `database.rules.json`, on a database running on the PC. Run it before deploying the rules |
 | Family's web page | `node tools/test-live-page.js` | What `hosting/live.html` says during, before and after a ride, for one rider and for a group |
 | Cloud Functions | `node tools/test-functions.js`, or `firebase emulators:exec --only database,functions --project demo-convoy "node tools/test-functions.js live"` | What gets pushed to phones, and when. The second also runs the functions on the PC, which then print what they'd push |
@@ -513,6 +520,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
 | `MapLinks.kt` | Reads a location shared from another app: Google Maps links, `geo:` links, coordinates (pure logic, unit-tested) |
 | `SearchHistory.kt` | Recent places picked from search, kept on the phone (Google ones for 30 days) |
+| `Groups.kt`, `GroupCards.kt` | The groups I'm in: the list on this phone and what each is called (pure logic, unit-tested); their lines in Settings, and the cards for joining another |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
 | `UpdateUi.kt` | The "new version" notice and card (the Settings row is in `SettingsScreen.kt`) |

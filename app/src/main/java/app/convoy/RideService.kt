@@ -231,7 +231,7 @@ class RideService : Service() {
             Diag.log("ride invite sent to the group")
         }
         Ride.setRiding(true)
-        Notifs.clearInvite(this) // riding now: any invite is answered
+        Notifs.clearInvites(this) // riding now: any invite is answered
         requestLocationUpdates()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Convoy:ride")
@@ -270,6 +270,16 @@ class RideService : Service() {
         s.launch { Talk.state.collect { intercom?.notAPress() } }
         s.launch {
             Ride.halts.collect { perform(e.onHalts(it, Ride.uid.value, myFix(), Ride.connected.value)) }
+        }
+        s.launch {
+            // Loud in the helmet, like one from this ride's group. What to do about it is on the notification.
+            Ride.sosElsewhere.collect { h ->
+                if (h.cancelled) alerts?.say("${h.name} cancelled the SOS.")
+                else {
+                    voices?.interrupt()
+                    alerts?.alarm("${h.spoken()} That's in another group.", urgent = true)
+                }
+            }
         }
         s.launch {
             Ride.calls.collect { perform(e.onCalls(it, Ride.uid.value, myFix(), Ride.connected.value, Ride.now())) }
@@ -434,7 +444,7 @@ class RideService : Service() {
         val files = RideInProgress(filesDir)
         val unfinished = files.recorder()?.takeIf {
             now - it.lastAt < PastRides.SAME_RIDE_MS || (!userStarted && now - it.startedAt < 12 * 60 * 60_000L)
-        }
+        }?.takeIf { files.log(it.startedAt).group.let { g -> g == null || g == Ride.groupCode.value } } // that one was with another group
         if (unfinished == null) {
             PastRides.keepUnfinished(::colorOf, force = true)
             files.clear()

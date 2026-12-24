@@ -71,6 +71,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,6 +169,11 @@ data class RideUiState(
     val familyOn: Boolean = false,
     /** The link for family to follow every ride of the group, if someone made one. */
     val groupLink: GroupLink? = null,
+    /** Every group I'm in, with [code] the open one, and who's on a ride in the others. */
+    val groups: List<MyGroup> = emptyList(),
+    val ridingIn: Map<String, List<String>> = emptyMap(),
+    /** The friend from another group I'm helping during a ride with this one. */
+    val elsewhere: Elsewhere? = null,
     /** Hold to talk: what I'm doing, and what friends said lately, newest first. */
     val talk: TalkState = TalkState.Idle,
     val heard: List<Said> = emptyList(),
@@ -180,6 +186,12 @@ data class RideUiState(
 ) {
     /** Someone outside the group can see where I am on this ride. */
     val followed: Boolean get() = familyOn || groupLink != null
+
+    /** How to help [uid], who may be in the group I'm not riding with. */
+    fun help(uid: String): Help? {
+        val away = elsewhere?.takeIf { it.uid == uid } ?: return Help.of(uid, riders, halts, now)
+        return Help.of(uid, away.rider?.let { mapOf(uid to it) }.orEmpty(), away.halts, now)
+    }
 }
 
 /** What the settings page shows. */
@@ -267,7 +279,15 @@ interface RideActions {
     fun talked(send: Boolean)
     /** Play what a friend said ([Said.id]) once more. */
     fun playAgain(id: String)
+    /** Leaves the open group; another one I'm in opens. */
     fun leaveGroup()
+    /** Opens another of my groups. Not during a ride. */
+    fun openGroup(code: String)
+    /** Asks who's in my other groups and who's riding there now ([RideUiState.groups], [RideUiState.ridingIn]). */
+    suspend fun lookAtGroups()
+    /** Joins the group with this code. [thatsMe]: the friend there with my name is me. [name]: a new one I picked. */
+    suspend fun joinGroup(code: String, thatsMe: Boolean = false, name: String? = null): Joining
+    suspend fun createGroup(): Joining
     fun setName(name: String)
     /** Dragging stops into order on the route page, or the arrows (the default). */
     fun setDragStops(on: Boolean)
@@ -315,6 +335,8 @@ interface RideActions {
     fun callEmergency()
     /** Done with this SOS (its id): it doesn't come back. */
     fun sosSeen(id: String)
+    /** The card about helping a friend is gone. */
+    fun helped()
     /** Done with [RideUiState.helpFor]. */
     fun helpHandled()
     fun setMedical(medical: Medical)
@@ -397,6 +419,8 @@ sealed interface RideDialog {
     data object Share : RideDialog
     /** Get a map of the way there for Google Maps to use without a signal. */
     data object OfflineMap : RideDialog
+    /** Join another group, or start one. */
+    data object JoinGroup : RideDialog
 }
 
 /** Where the map should go. [zoom] null: as it is. */
@@ -537,6 +561,10 @@ fun RideScreen(code: String) {
     val helpFor by Ride.helpFor.collectAsStateWithLifecycle()
     val familyKey by FamilyLink.key.collectAsStateWithLifecycle()
     val groupLink by Ride.groupLink.collectAsStateWithLifecycle()
+    val groups by Ride.groups.collectAsStateWithLifecycle()
+    val ridingIn by Ride.ridingIn.collectAsStateWithLifecycle()
+    val elsewhere by Ride.elsewhere.collectAsStateWithLifecycle()
+    val groupScope = rememberCoroutineScope()
     val talk by Talk.state.collectAsStateWithLifecycle()
     val talkOn by Ride.talkOn.collectAsStateWithLifecycle()
     val heard by Talk.heard.collectAsStateWithLifecycle()
@@ -546,7 +574,7 @@ fun RideScreen(code: String) {
 
     // Phoning friends: on the number they share, or else one picked from this phone's contacts.
     var pickedNumbers by remember { mutableStateOf(FriendNumbers.parse(Ride.prefs.friendNumbers)) }
-    val numbers = remember(riders, myId, pickedNumbers) { FriendNumbers.of(riders.values, myId, pickedNumbers) }
+    val numbers = remember(riders, elsewhere, myId, pickedNumbers) { FriendNumbers.of(riders.values + listOfNotNull(elsewhere?.rider), myId, pickedNumbers) }
     val numbersNow by rememberUpdatedState(numbers)
     // Saved, because Android may start the screen afresh while its own is in front (turning the phone does that).
     var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -721,8 +749,34 @@ fun RideScreen(code: String) {
             override fun talked(send: Boolean) = Talk.release(send)
             override fun playAgain(id: String) = Talk.replay(id)
             override fun leaveGroup() {
-                if (Ride.rideActive.value) RideService.stop(context)
-                Ride.leaveGroup()
+                groupScope.launch {
+                    // The ride ends first, with the group it's with: the next one opens right after.
+                    if (Ride.rideActive.value) {
+                        RideService.stop(context)
+                        withTimeoutOrNull(5_000) { Ride.rideActive.first { !it } }
+                    }
+                    Ride.leaveGroup()
+                }
+            }
+            override fun openGroup(code: String) {
+                if (!Ride.openGroup(code)) toast(context, "You're riding with another group. End that ride first.")
+            }
+            override suspend fun lookAtGroups() = Ride.lookAround()
+            override suspend fun joinGroup(code: String, thatsMe: Boolean, name: String?) = joining {
+                name?.let(Ride::setName)
+                Ride.joinGroup(code, thatsMe)
+            }
+            override suspend fun createGroup() = joining { Ride.createGroup() }
+            private suspend fun joining(join: suspend () -> Unit): Joining = try {
+                join()
+                if (Ride.rideActive.value) toast(context, "You're in. You can switch to it in Settings after this ride.")
+                Joining.Done
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SameName) {
+                Joining.Taken(e.other)
+            } catch (e: Exception) {
+                Joining.Problem(e.message ?: e.toString())
             }
             override fun setName(name: String) = Ride.setName(name)
             override fun chooseMap(provider: MapProvider) = MapChoice.choose(provider)
@@ -800,6 +854,7 @@ fun RideScreen(code: String) {
                 Notifs.clearSos(context, id)
             }
             override fun helpHandled() { Ride.helpFor.value = null }
+            override fun helped() = Ride.lookAway()
             override fun setMedical(medical: Medical) = saveMedical(medical)
             override fun pickHomeContact() {
                 bestEffort { homePicker.launch(Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE)) }
@@ -902,7 +957,8 @@ fun RideScreen(code: String) {
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             mileageMeasured = Ride.prefs.mileageMeasured, fillUps = fillUps,
-            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink, talk = talk, heard = heard,
+            numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink,
+            groups = groups, ridingIn = ridingIn, elsewhere = elsewhere, talk = talk, heard = heard,
             care = careStates, careLater = careLater, riddenM = riddenM, odometer = odometer,
         ),
         settings = SettingsUiState(
@@ -1077,6 +1133,18 @@ fun RideContent(
         dialog = RideDialog.Fuel
         actions.fuelHandled()
     }
+    // Another group: what was open is about places and friends of the one before.
+    var shownGroup by remember { mutableStateOf(state.code) }
+    LaunchedEffect(state.code) {
+        if (shownGroup == state.code) return@LaunchedEffect
+        shownGroup = state.code
+        dialog = null
+        aim = null
+        page = RidePage.MAP
+    }
+    LaunchedEffect(state.elsewhere != null && state.helpFor == null && dialog !is RideDialog.Helping) {
+        if (state.elsewhere != null && state.helpFor == null && dialog !is RideDialog.Helping) actions.helped()
+    }
     LaunchedEffect(state.helpFor) {
         val uid = state.helpFor ?: return@LaunchedEffect
         page = RidePage.MAP
@@ -1161,8 +1229,8 @@ fun RideContent(
         RideDialog.Odometer -> d.takeIf { state.rideActive }
         RideDialog.Fuel, RideDialog.FilledUp, is RideDialog.RealMileage -> d
         RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
-        is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
-        RideDialog.Share, RideDialog.EndRide -> d
+        is RideDialog.Helping -> d.takeIf { state.help(it.uid) != null }
+        RideDialog.Share, RideDialog.EndRide, RideDialog.JoinGroup -> d
         RideDialog.Update -> d.takeIf { state.update is UpdateState.Available }
         RideDialog.OfflineMap -> d.takeIf { offlineTo != null }
         null -> null
@@ -1442,7 +1510,10 @@ fun RideContent(
                 onPastRides = ::showPastRides,
                 care = state.care,
                 onCare = ::showCare,
-                namesake = { Names.taken(it, state.riders.values, state.myId) },
+                namesake = { Groups.namesake(it, state.riders.values, state.myId, state.groups.filter { g -> g.code != state.code }) },
+                groups = state.groups, ridingIn = state.ridingIn, online = state.connected, now = now,
+                onSwitched = { page = RidePage.MAP },
+                onAddGroup = { dialog = RideDialog.JoinGroup },
             )
             RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
             RidePage.PAST_RIDES -> PastRidesPage(
@@ -1469,6 +1540,7 @@ fun RideContent(
                     RideDialog.EndRide -> "End the ride?"
                     RideDialog.Update -> "Update"
                     RideDialog.OfflineMap -> "Offline map"
+                    RideDialog.JoinGroup -> "Join a group"
                 }.orEmpty()
             },
             onDismiss = { closeCard() },
@@ -1539,7 +1611,7 @@ fun RideContent(
                     onClose = { dialog = null },
                 )
                 // Stays open: you may need the next thing on it after the call.
-                is RideDialog.Helping -> Help.of(d.uid, state.riders, state.halts, now)?.let { help ->
+                is RideDialog.Helping -> state.help(d.uid)?.let { help ->
                     HelpCard(
                         help = help, me = me, now = now, number = state.numbers[d.uid],
                         placeName = actions::placeName,
@@ -1610,6 +1682,11 @@ fun RideContent(
                         onClose = { dialog = null },
                     )
                 }
+                RideDialog.JoinGroup -> JoinGroupCard(
+                    state.myName, now, join = actions::joinGroup, create = actions::createGroup,
+                    // It's the open one now. During a ride it's only on the list.
+                    onDone = { dialog = null; if (!state.rideActive) page = RidePage.MAP }, onClose = { dialog = null },
+                )
                 RideDialog.EndRide -> EndRideCard(state.followed, onEnd = { dialog = null; actions.endRide() }, onClose = { dialog = null })
                 RideDialog.OfflineMap -> offlineTo?.let { to ->
                     val window = LocalWindowInfo.current.containerSize
@@ -1655,23 +1732,17 @@ fun RideContent(
         state.crashSecondsLeft?.let { CrashCountdown(it, onOk = actions::crashOk, onSosNow = actions::crashSosNow) }
     }
 
-    // Opened a group link while in a group: the same group needs nothing; another one, ask first.
+    // Opened a group link while in a group: one I'm in already just opens; another one, ask first.
     val linked = state.linkedCode
-    LaunchedEffect(linked) { if (linked == state.code) actions.dismissLink() }
-    BottomCard(linked?.takeIf { it != state.code }, name = { "Switch group?" }, onDismiss = { actions.dismissLink() }, onHeight = {}, overHalt = haltThere, alarm = alarm != null) { next ->
-        SwitchGroupCard(current = state.code, next = next, riding = state.rideActive, onSwitch = actions::leaveGroup, onStay = actions::dismissLink)
+    val known = linked == state.code || state.groups.any { it.code == linked }
+    LaunchedEffect(linked) {
+        if (linked == null || !known) return@LaunchedEffect
+        actions.dismissLink()
+        if (linked != state.code) actions.openGroup(linked)
     }
-}
-
-/** Leaving one group to join another, from a link. The join screen then has the new code filled in. */
-@Composable
-private fun ColumnScope.SwitchGroupCard(current: String, next: String, riding: Boolean, onSwitch: () -> Unit, onStay: () -> Unit) {
-    CardHeader(
-        "Switch to group $next?", "switch_card", onClose = onStay, long = true,
-        about = "You're in group $current. Joining $next leaves it" + (if (riding) " and ends your ride." else ".") + " You can rejoin $current later with its code.",
-    )
-    Spacer(Modifier.height(8.dp))
-    InkAnswers("Stay", "stay_in_group", onStay, "Switch", "switch_group", onSwitch)
+    BottomCard(linked?.takeIf { !known }, name = { "Join the group?" }, onDismiss = { actions.dismissLink() }, onHeight = {}, overHalt = haltThere, alarm = alarm != null) { next ->
+        GroupLinkCard(next, state.rideActive, state.myName, now, join = actions::joinGroup, onDone = actions::dismissLink, onClose = actions::dismissLink)
+    }
 }
 
 /** "Fuel for 180 km", or an invitation to fill it in. */

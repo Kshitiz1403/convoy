@@ -184,6 +184,7 @@ class PastRidesTest {
         var watchedSince = -1L
         private var signal = CompletableDeferred(Unit)
         private var watcher: ((List<RidePart>) -> Unit)? = null
+        private var watched: String? = null
 
         fun signal(on: Boolean) { if (on) signal.complete(Unit) else signal = CompletableDeferred() }
 
@@ -194,12 +195,13 @@ class PastRidesTest {
         }
 
         private fun tell(group: String) {
-            watcher?.invoke(parts.filterKeys { it.startsWith("$group/") }.values.filter { it.changedAt >= watchedSince })
+            if (group == watched) watcher?.invoke(parts.filterKeys { it.startsWith("$group/") }.values.filter { it.changedAt >= watchedSince })
         }
 
         override fun watch(group: String, since: Long, onParts: (List<RidePart>) -> Unit): () -> Unit {
             watchedSince = since
             watcher = onParts
+            watched = group
             val online = signal
             CoroutineScope(Dispatchers.Main).launch { online.await(); if (watcher === onParts) tell(group) }
             return { watcher = null }
@@ -595,6 +597,60 @@ class PastRidesTest {
         assertEquals(listOf("Lonavala"), titles)
         assertEquals(emptyMap<String, RidePart>(), server.parts)
         assertFalse("nothing to wait for", rides.single().waiting)
+    }
+
+    // --- several groups ---
+
+    /** A name can be on anyone's part of the ride. */
+    private fun named(title: String) = server.parts.any { (key, p) -> key.startsWith("K7QX2M/") && p.title?.text == title }
+
+    /** A ride with Ravi in K7QX2M that everyone has, one there without me, and then my other group is opened. */
+    private fun thenAnotherGroup(): String {
+        open()
+        val id = ended()
+        server.has("K7QX2M", part("ravi", "Ravi"), PathCode.encode(listOf(route(t0, 18.501)), t0))
+        server.has("K7QX2M", part("ravi", "Ravi", at = t0 - 90_000_000))
+        until("everyone's") { rides.size == 2 && rides.first().riders.size == 2 && rides.none { it.waiting } }
+        open(group = "P4WN8Q")
+        return id
+    }
+
+    @Test fun `a ride with my other group stays on the list, with everyone who was there`() {
+        val id = thenAnotherGroup()
+        assertEquals("the one I wasn't on is for when that group is open", listOf(id), rides.map { it.id })
+        assertEquals(listOf("Asha", "Ravi"), rides.single().riders.map { it.name })
+        assertEquals("K7QX2M", rides.single().group)
+        val all = trails(id).last()
+        assertTrue(all.complete)
+        assertEquals("Ravi's full trail, from that group", listOf("Asha" to 21, "Ravi" to 21), all.riders.map { it.name to it.trail.single().size })
+        open()
+        assertEquals(2, rides.size)
+        assertEquals("nothing was sent to the wrong group", emptyList<String>(), server.parts.keys.filter { it.startsWith("P4WN8Q") })
+    }
+
+    @Test fun `a new name for it reaches that group, and isn't sent again later`() {
+        val id = thenAnotherGroup()
+        PastRides.rename(id, "Monsoon run")
+        assertEquals("shown at once", listOf("Monsoon run"), titles)
+        until("told them") { named("Monsoon run") }
+        settle()
+        server.has("K7QX2M", server.parts.getValue("K7QX2M/$id").copy(title = RideTitle("Ravi's name", server.clock + 1_000)))
+        open()
+        until("his is newer") { rides.first().title == "Ravi's name" }
+        settle()
+        assertEquals(1, server.calls.count { it.startsWith("rename") })
+    }
+
+    @Test fun `without signal the new name waits until that group is open again`() {
+        val id = thenAnotherGroup()
+        server.refuseNames = true
+        PastRides.rename(id, "Monsoon run")
+        settle()
+        open(group = "P4WN8Q")
+        assertEquals("kept meanwhile", listOf("Monsoon run"), titles)
+        server.refuseNames = false
+        open()
+        until("told them") { named("Monsoon run") }
     }
 
     @Test fun `the one ride kept before 0_19_0 comes along, unless it went nowhere`() {

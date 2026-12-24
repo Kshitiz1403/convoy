@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -58,7 +59,7 @@ object Notifs {
     const val CH_ALERTS = "alerts"
     const val CH_INVITES = "invites"
     const val RIDE_ID = 1
-    /** One invite at a time: a newer one replaces it. */
+    /** One invite at a time from each group: a newer one replaces it. */
     const val INVITE_ID = 2
     /** The next place on the route, with Go. */
     const val NEXT_ID = 3
@@ -73,20 +74,24 @@ object Notifs {
     fun builder(context: Context, channel: String, halt: Boolean = false): NotificationCompat.Builder =
         NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_stat_convoy).setColor(if (halt) RED else BLACK)
 
-    /** "Asha started a ride", with Join, which opens Convoy and starts your ride. */
-    fun showInvite(context: Context, invite: Invite) {
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val join = PendingIntent.getActivity(
-            context, 10,
-            Intent(context, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_JOIN_RIDE)
+    /**
+     * "Asha started a ride", with Join, which opens Convoy with that group and starts your ride. One for each group.
+     * [group]: what it's called, if there's more than one it could be.
+     */
+    fun showInvite(context: Context, invite: Invite, group: String? = null) {
+        // The address keeps the groups apart: Android takes two that differ only in their extras for the same one.
+        fun activity(what: Int, action: String) = PendingIntent.getActivity(
+            context, what,
+            Intent(context, MainActivity::class.java).setAction(action).setData(Uri.fromParts("convoy", invite.code, null))
+                .putExtra(MainActivity.EXTRA_CODE, invite.code)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            flags,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val open = PendingIntent.getActivity(context, 11, Intent(context, MainActivity::class.java), flags)
+        val join = activity(10, MainActivity.ACTION_JOIN_RIDE)
+        val open = activity(11, MainActivity.ACTION_GROUP)
         val n = builder(context, CH_INVITES)
             .setContentTitle("${invite.name} started a ride")
-            .setContentText("Join to share your location and hear halts.")
+            .setContentText(if (group == null) "Join to share your location and hear halts." else "In $group. Join to share your location.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
@@ -95,7 +100,7 @@ object Notifs {
             .setTimeoutAfter(RideInvites.MAX_AGE_MS)
             .build()
         try {
-            context.getSystemService(NotificationManager::class.java).notify(INVITE_ID, n)
+            context.getSystemService(NotificationManager::class.java).notify(invite.code, INVITE_ID, n)
         } catch (_: SecurityException) {
             // Notifications not allowed: nothing to show.
         }
@@ -103,9 +108,10 @@ object Notifs {
 
     /**
      * A friend's SOS on a phone without a ride running, with [SosSiren]. Stays until it's dealt with. False if Android
-     * won't let it be shown.
+     * won't let it be shown. [code] is the group it's from and [group] what that's called, if there's more than one it could
+     * be. [say]: how to sound the alarm instead of with the siren, for a ride with another group.
      */
-    fun showSos(context: Context, h: Halt, number: String?): Boolean {
+    fun showSos(context: Context, h: Halt, number: String?, code: String? = null, group: String? = null, say: (() -> Unit)? = null): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CH_SOS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         // The same push can come twice, and "cancelled" can overtake the SOS itself: then there's nothing to sound.
@@ -116,10 +122,11 @@ object Notifs {
             PendingIntent.getActivity(context, h.id.hashCode() * 4 + what, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
         fun button(what: Int, next: Intent) = activity(what, SosButtonActivity.intent(context, next))
         val help = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_HELP)
-            .putExtra(MainActivity.EXTRA_UID, h.uid).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_UID, h.uid).putExtra(MainActivity.EXTRA_CODE, code).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val n = builder(context, CH_SOS, halt = true)
             .setContentTitle(h.headline())
-            .setContentText("Tap for where ${h.name} is, 112 and medical details.")
+            .setContentText((if (group == null) "" else "In $group. ") + "Tap for where ${h.name} is, 112 and medical details.")
+            .setStyle(NotificationCompat.BigTextStyle()) // all of it, once it's pulled open
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -134,7 +141,11 @@ object Notifs {
             }
             .build()
         return try {
-            SosAlarmService.alarm(context, sosId(h.id), n)
+            if (say == null) SosAlarmService.alarm(context, sosId(h.id), n)
+            else {
+                nm.notify(sosId(h.id), n)
+                say()
+            }
             true
         } catch (_: SecurityException) {
             false
@@ -165,7 +176,11 @@ object Notifs {
         context.getSystemService(NotificationManager::class.java).cancel(sosId(id))
     }
 
-    fun clearInvite(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(INVITE_ID)
+    /** Riding now, or joining: every invite is answered. */
+    fun clearInvites(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id == INVITE_ID }.forEach { nm.cancel(it.tag, INVITE_ID) }
+    }
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)

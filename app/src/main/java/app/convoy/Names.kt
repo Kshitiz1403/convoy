@@ -67,14 +67,15 @@ class SameName(val other: Rider) : Exception("There's already a ${other.name} in
  * "Is that you?" Yes: I keep the name. No: I pick another one right here, and join with that.
  *
  * @param typed the name as I typed it
+ * @param everywhere I'm in other groups already, and a new name is for all of them
  */
 @Composable
 internal fun ColumnScope.SameNameCard(
-    other: Rider, typed: String, now: Long, onMe: () -> Unit, onPicked: (String) -> Unit, onClose: () -> Unit,
+    other: Rider, typed: String, now: Long, onMe: () -> Unit, onPicked: (String) -> Unit, onClose: () -> Unit, everywhere: Boolean = false,
 ) {
     var picking by remember(other.uid) { mutableStateOf(false) }
     if (picking) {
-        PickName(other, typed, onPicked, onBack = { picking = false }, onClose)
+        PickName(other, typed, everywhere, onPicked, onBack = { picking = false }, onClose)
         return
     }
     val last = Names.lastHere(other, now)?.let { ", ${it.replaceFirstChar { c -> c.lowercase() }}" }.orEmpty()
@@ -86,7 +87,7 @@ internal fun ColumnScope.SameNameCard(
 }
 
 @Composable
-private fun ColumnScope.PickName(other: Rider, typed: String, onPicked: (String) -> Unit, onBack: () -> Unit, onClose: () -> Unit) {
+private fun ColumnScope.PickName(other: Rider, typed: String, everywhere: Boolean, onPicked: (String) -> Unit, onBack: () -> Unit, onClose: () -> Unit) {
     // Carries on from what I typed: most people only add a letter.
     val start = "${Names.clean(typed)} ".take(Names.MAX)
     var field by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
@@ -95,7 +96,7 @@ private fun ColumnScope.PickName(other: Rider, typed: String, onPicked: (String)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    CardHeader(title = "What should friends call you?", titleTag = "pick_name", about = "${other.name} is taken in this group", onClose = onClose, long = true)
+    CardHeader(title = "What should friends call you?", titleTag = "pick_name", about = "${other.name} is taken in this group" + if (everywhere) ". Your other groups see the new name too." else "", onClose = onClose, long = true)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         InkField(
             field, { if (it.text.length <= Names.MAX) field = it }, "Your name, as friends see it", "new_name", Modifier.fillMaxWidth().focusRequester(focus),
