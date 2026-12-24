@@ -189,7 +189,16 @@ class FuelTest {
     private var state by mutableStateOf(Fake.riding)
     private var settings by mutableStateOf(Fake.settings.copy(fuel = true))
     private val actions = object : NoActions() {
-        override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) { did += "$rangeKm $kmPerLitre $tankLitres" }
+        override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?, added: Double?) {
+            did += "$rangeKm $kmPerLitre $tankLitres" + (added?.let { ", $it added" } ?: "")
+            // As the app does it.
+            if (tankLitres != null) state = state.copy(fillUps = FillUps.add(state.fillUps, FillUp(state.now, state.riddenM, full = true), state.odometer))
+        }
+        override fun noteLitres(litres: Double, odoKm: Int?) {
+            did += "took $litres $odoKm"
+            state = state.copy(fillUps = FillUps.answered(state.fillUps, litres, odoKm))
+        }
+        override fun useMileage(kmPerLitre: Double) { did += "use $kmPerLitre" }
         override fun findPetrolPump() { did += "pump" }
         override fun fuelHandled() { did += "handled" }
         override fun setFuelOn(on: Boolean) { did += "fuel $on" }
@@ -267,7 +276,7 @@ class FuelTest {
         note("About 235 km, with what was left")
         type("fuel_litres", "12.8")
         tap("fuel_save")
-        assertEquals(listOf("520.0 40.0 null"), did)
+        assertEquals(listOf("520.0 40.0 null, 12.8 added"), did)
     }
 
     @Test fun `topping up needs to know what was left`() {
@@ -326,6 +335,117 @@ class FuelTest {
         compose.onNodeWithTag("fuel_of_meera").assertDoesNotExist() // doesn't say
         tap("fuel_pump")
         assertEquals(listOf("pump"), did)
+    }
+
+    // --- the real mileage ---
+
+    /** At the pump, 312 km after the tank was last full, and 42 km/l typed in. */
+    private val atThePump = Fake.riding.copy(
+        kmPerLitre = 42.0, tankLitres = 13.0, fuelLeftKm = 233.0, riddenM = 1_312_000.0,
+        fillUps = listOf(FillUp(Fake.NOW - 10 * 86_400_000L, 1_000_000.0, full = true)),
+    )
+    private fun big() = compose.onNode(hasTestTag("big") and hasAnyAncestor(hasTestTag("card")), useUnmergedTree = true)
+
+    @Test fun `filled up again, how much it took tells the real mileage`() {
+        show(atThePump)
+        compose.onNodeWithTag("fuel_counted").assertTextEquals("Counted down at 42\u00A0km/l, as you typed")
+        tap("fuel_full")
+        assertEquals("one tap still saves it", listOf("546.0 42.0 13.0"), did)
+        compose.onNodeWithTag("filled_up_card").assertExists()
+        compose.onNodeWithTag("fuel_odometer").assertDoesNotExist()
+        compose.onNodeWithTag("fuel_since").assertTextContains("you rode 312\u00A0km with Convoy.", substring = true)
+        compose.onNodeWithTag("fuel_took_save").assertIsNotEnabled()
+        type("fuel_took", "8.2")
+        tap("fuel_took_save")
+        big().assertTextEquals("38")
+        compose.onNodeWithTag("mileage_based").assertTextEquals("312\u00A0km with Convoy, 8.2 litres at the pump. You had typed 42.")
+        compose.onNodeWithTag("mileage_but").assertTextEquals("Any ride without Convoy makes this too low.")
+        tap("mileage_use")
+        assertEquals(listOf("546.0 42.0 13.0", "took 8.2 null", "use 38.0"), did)
+        compose.onNodeWithTag("mileage_card").assertDoesNotExist()
+    }
+
+    @Test fun `nobody has to answer`() {
+        show(atThePump)
+        tap("fuel_full")
+        tap("fuel_skip")
+        compose.onNodeWithTag("filled_up_card").assertDoesNotExist()
+        assertEquals(listOf("546.0 42.0 13.0"), did)
+    }
+
+    @Test fun `the first full tank isn't asked about`() {
+        show(atThePump.copy(fillUps = emptyList()))
+        tap("fuel_full")
+        compose.onNodeWithTag("filled_up_card").assertDoesNotExist()
+    }
+
+    @Test fun `with odometer readings on, it's asked for too`() {
+        settings = settings.copy(odometer = true)
+        val last = atThePump.fillUps.single().copy(odoKm = 24_000)
+        show(atThePump.copy(fillUps = listOf(last), odometer = Odometer(24_290, 1_290_000.0, Fake.NOW - 86_400_000L)))
+        tap("fuel_full")
+        assertEquals("22 km since that reading", "24312", typed("fuel_odometer"))
+        compose.onNodeWithTag("fuel_since").assertTextContains("Convoy's guess", substring = true)
+        type("fuel_odometer", "24380")
+        compose.onNodeWithTag("fuel_since").assertTextContains(": 380\u00A0km by the odometer.", substring = true)
+        type("fuel_took", "10")
+        tap("fuel_took_save")
+        big().assertTextEquals("38")
+        compose.onNodeWithTag("mileage_based").assertTextEquals("380\u00A0km by the odometer, 10 litres at the pump. You had typed 42.")
+        compose.onNodeWithTag("mileage_but").assertDoesNotExist()
+        tap("mileage_keep")
+        assertEquals(listOf("546.0 42.0 13.0", "took 10.0 24380"), did)
+    }
+
+    @Test fun `a number that's far off isn't pushed`() {
+        show(atThePump.copy(riddenM = 1_172_000.0))
+        tap("fuel_full")
+        type("fuel_took", "8.2")
+        tap("fuel_took_save")
+        big().assertTextEquals("21")
+        compose.onNodeWithTag("mileage_but").assertTextContains("Far below the 42 you typed.", substring = true)
+        compose.onNodeWithText("Use 21").assertExists()
+        tap("mileage_keep")
+        assertEquals(listOf("546.0 42.0 13.0", "took 8.2 null"), did)
+    }
+
+    @Test fun `too short to tell, it says so and closes`() {
+        show(atThePump.copy(riddenM = 1_060_000.0))
+        tap("fuel_full")
+        compose.onNodeWithTag("fuel_since").assertTextContains("too short to tell", substring = true)
+        type("fuel_took", "1.5")
+        tap("fuel_took_save")
+        compose.onNodeWithTag("mileage_card").assertDoesNotExist()
+        assertEquals("kept for the next one", 1.5, state.fillUps.last().litres!!, 0.0)
+    }
+
+    @Test fun `the second tap of a double tap isn't an answer`() {
+        show(atThePump)
+        tap("fuel_full")
+        type("fuel_took", "8.2")
+        compose.onNodeWithTag("fuel_took_save", useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("mileage_use", useUnmergedTree = true).performClick()
+        settle()
+        compose.onNodeWithTag("mileage_card").assertExists()
+        assertFalse("use 38.0" in did)
+    }
+
+    @Test fun `what it says about the mileage`() {
+        fun said(km: Double, litres: Double, odometer: Boolean, before: Double = 42.0, measured: Boolean = false) =
+            MileageText.said(Measured(km, litres, odometer), before, measured).let { "${it.based}|${it.but}" }.replace('\u00A0', ' ')
+        assertEquals("1,312 km by the odometer, 34.5 litres at the pump. Last time it was 42.|null", said(1_312.0, 34.5, true, measured = true))
+        assertEquals("420 km by the odometer, 10 litres at the pump. Just what you typed.|null", said(420.0, 10.0, true))
+        assertEquals("172 km by the odometer, 8.23 litres at the pump.|Far below the 42 you typed. Maybe the tank wasn't full last time.", said(172.0, 8.23, true))
+        assertEquals("630 km with Convoy, 10 litres at the pump.|Far above the 42 from last time. Maybe Convoy didn't hear about a fill-up in between.", said(630.0, 10.0, false, measured = true))
+    }
+
+    @Test fun `the card says where the mileage is from`() {
+        show(atThePump.copy(kmPerLitre = 38.0, mileageMeasured = true))
+        compose.onNodeWithTag("fuel_counted").assertTextEquals("Counted down at 38\u00A0km/l, measured at the pump")
+        compose.runOnUiThread { state = state.copy(fuelByRange = true); Snapshot.sendApplyNotifications() }
+        settle()
+        compose.onNodeWithTag("fuel_counted").assertTextEquals("Counted down from what you told Convoy")
     }
 
     @Test fun `a tap on the notification opens it, from any page`() {

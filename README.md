@@ -296,6 +296,16 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   - Say once that it's a full tank, and from then on **Full tank** is one tap. **Added some** adds litres to what was left. When you
     stop for fuel, Convoy reminds you to tell it.
   - It's an estimate: your mileage varies, and kilometres ridden without Convoy only count if you enter odometer readings.
+  - **Your real mileage**: fill up to the brim, tap **Full tank**, and do the same the next time. From the second time on, Convoy asks how
+    many litres it took and works out what your bike really does ("*38 km/l since your last full tank*"). **Use 38** counts with that from
+    then on; until you tap it, nothing changes. The question can be skipped.
+    - Litres you add in between count too, if you tell Convoy with **Added some**. After **Other amount** or a range from the display it
+      doesn't know how much went in, so it starts again from the next full tank.
+    - It takes 100 km or more. Shorter tanks are added up.
+    - Without odometer readings it only knows the kilometres you rode with Convoy, so riding without it makes the number too low. The
+      card says so. With **Odometer readings** on, it asks for the odometer at the pump as well, and then it's right.
+    - If the number is more than a third off what you'd filled in, it says what may be missing, and suggests keeping yours.
+    - Your fill-ups stay on this phone.
   - **Fuel used**: with your mileage filled in, a ride says about how much fuel it took ("*About 2.2 litres of fuel*") when you end it
     and under **Past rides**. That's how far you rode by your mileage, or how far your odometer says if you noted it at both ends, so
     it's as good as the mileage you filled in. It's saved with the ride: a better mileage later doesn't change rides from before.

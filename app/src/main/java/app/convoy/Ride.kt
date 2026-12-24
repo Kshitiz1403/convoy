@@ -163,6 +163,7 @@ object Ride {
     fun readOdometer(now: Odometer) {
         setFuel(prefs.fuel?.corrected(prefs.odometer, now))
         prefs.odometer = now
+        setFillUps(FillUps.read(_fillUps.value, now))
     }
 
     /** Every metre ridden with Convoy, the ride in progress included (to 100 m or so). */
@@ -190,7 +191,39 @@ object Ride {
     /** From a fuel notification: show the fuel card, until the ride screen has. */
     val fuelRequested = MutableStateFlow(false)
 
-    fun noteFuel(rangeKm: Double) = setFuel(Fuel(rangeKm, _riddenM.value, System.currentTimeMillis()))
+    /** What went into the tank lately, for measuring the bike's mileage. */
+    private val _fillUps = MutableStateFlow<List<FillUp>>(emptyList())
+    val fillUps: StateFlow<List<FillUp>> = _fillUps.asStateFlow()
+
+    private fun setFillUps(v: List<FillUp>) {
+        if (v == _fillUps.value) return
+        prefs.fillUps = v
+        _fillUps.value = v
+    }
+
+    /** The tank is good for [rangeKm] now: because it's [full], or [added] litres went in. Neither: it's what they say is in it. */
+    fun noteFuel(rangeKm: Double, full: Boolean = false, added: Double? = null) {
+        val now = System.currentTimeMillis()
+        val at = _riddenM.value
+        setFuel(Fuel(rangeKm, at, now))
+        setFillUps(
+            if (full || added != null) FillUps.add(_fillUps.value, FillUp(now, at, full, added), prefs.odometer)
+            else FillUps.lost(_fillUps.value, now, at),
+        )
+    }
+
+    /** How much the full tank just noted took, and maybe what the odometer says. */
+    fun noteLitres(litres: Double, odoKm: Int?) {
+        setFillUps(FillUps.answered(_fillUps.value, litres, odoKm))
+        if (odoKm != null) readOdometer(Odometer(odoKm, _riddenM.value, System.currentTimeMillis()))
+    }
+
+    /** From now on, count with the mileage measured at the pump: also for the tank that was just filled. */
+    fun useMileage(kmPerLitre: Double) {
+        prefs.kmPerLitre = kmPerLitre.toFloat()
+        prefs.mileageMeasured = true
+        if (prefs.tankLitres > 0 && _fillUps.value.lastOrNull()?.full == true) setFuel(prefs.fuel?.copy(rangeKm = prefs.tankLitres * kmPerLitre))
+    }
 
     private fun setFuel(v: Fuel?) {
         prefs.fuel = v
@@ -200,6 +233,8 @@ object Ride {
     fun setFuelOn(on: Boolean) {
         prefs.fuelOn = on
         _fuelOn.value = on
+        // What goes in meanwhile, Convoy doesn't hear about.
+        if (!on) setFillUps(FillUps.lost(_fillUps.value, System.currentTimeMillis(), _riddenM.value))
     }
 
     /** How far my tank still goes; null if that's not known, or it should have run out. */
@@ -254,6 +289,7 @@ object Ride {
         _riddenM.value = prefs.riddenM + (runCatching { RideInProgress(context.filesDir).recorder()?.distanceM }.getOrNull() ?: 0.0)
         _fuel.value = prefs.fuel
         _fuelOn.value = prefs.fuelOn
+        _fillUps.value = prefs.fillUps
         FamilyLink.init()
         if (FirebaseApp.getApps(context).isEmpty()) {
             setupError = "Firebase isn't configured: app/google-services.json was missing when this APK was built."

@@ -89,6 +89,16 @@ class Prefs(context: Context) {
         get() = sp.getFloat("tankLitres", 0f)
         set(v) = sp.edit().putFloat("tankLitres", v).apply()
 
+    /** That mileage was measured at the pump, not typed. */
+    var mileageMeasured: Boolean
+        get() = sp.getBoolean("mileageMeasured", false)
+        set(v) = sp.edit().putBoolean("mileageMeasured", v).apply()
+
+    /** My last few fill-ups, oldest first, to measure the mileage by. */
+    var fillUps: List<FillUp>
+        get() = FillUps.parse(sp.getString("fillUps", null))
+        set(v) = sp.edit().putString("fillUps", FillUps.toJson(v)).apply()
+
     /** They last typed the range from the bike's display, rather than litres. */
     var fuelByRange: Boolean
         get() = sp.getBoolean("fuelByRange", false)
