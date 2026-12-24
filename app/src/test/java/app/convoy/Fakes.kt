@@ -254,6 +254,18 @@ internal object Fake {
         notRiding.copy(pastRides = listOf(fueled) + pastRides.drop(1), openRide = fueled.id)
     }
 
+    /** On the way with 33 km of fuel left, and friends who have some too. */
+    val withFuel = onTheWay.copy(
+        fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
+        riders = riders + ("ravi" to riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to riders.getValue("meera").copy(fuelKm = 85)),
+    )
+
+    /** At the pump, 312 km after the tank was last full. */
+    val filled = withFuel.copy(
+        fuelLeftKm = 233.0, kmPerLitre = 42.0, riddenM = 312_000.0, odometer = Odometer(24_620, 290_000.0, NOW - 3 * 3_600_000L),
+        fillUps = listOf(FillUp(NOW - 10 * 86_400_000L, 0.0, full = true, odoKm = 24_330), FillUp(NOW, 312_000.0, full = true)),
+    )
+
     /** The trails of [ride], or just the routes of another. */
     fun trailsOf(id: String): List<RiderTrail> {
         val r = pastRides.firstOrNull { it.has(id) } ?: return emptyList()

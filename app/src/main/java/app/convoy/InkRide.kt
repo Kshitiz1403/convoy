@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -138,23 +139,25 @@ internal const val HALT_WAITS_MS = 1_500L
  * @param before there's no ride yet: what's shown instead of Talk and Halt. Null and not [riding]: only a friend's SOS, with
  * nothing of a ride to show around it
  * @param above a line over the number: no signal, or who we're waiting for
+ * @param rest how much there is to see of everything but Halt: nothing while a card is there
  * @param onHeight how much of the map's bottom this covers, and [onTop] a friend's halt of its top
  */
 @Composable
 internal fun InkRide(
     riding: Boolean, before: Before?, headline: Headline, above: String?, alarm: Alarm?, followed: Boolean, fuelLeft: String?, haltReady: Boolean,
-    open: Boolean, onOpen: (Boolean) -> Unit, actions: InkActions, onHeight: (Int) -> Unit, onTop: (Int) -> Unit, modifier: Modifier = Modifier, credit: (@Composable () -> Unit)? = null,
+    open: Boolean, onOpen: (Boolean) -> Unit, actions: InkActions, onHeight: (Int) -> Unit, onTop: (Int) -> Unit, modifier: Modifier = Modifier, rest: () -> Float = { 1f }, credit: (@Composable () -> Unit)? = null,
 ) {
     val ink = ink()
     val whole = riding || before != null
+    val fades = Modifier.graphicsLayer { alpha = rest() }
     BackHandler(enabled = open) { onOpen(false) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val sizes = remember(maxWidth, maxHeight) { InkSizes.of(maxWidth, maxHeight) }
         CompositionLocalProvider(LocalInkSizes provides sizes) {
-            if (alarm != null && !open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, Modifier.onSizeChanged { onTop(it.height) })
+            if (alarm != null && !open) AlarmHeadline(alarm, sizes, ink, actions.dismiss, fades.onSizeChanged { onTop(it.height) })
 
             if (open || before != null) Row(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))
+                Modifier.align(Alignment.TopCenter).then(fades).fillMaxWidth().background(Brush.verticalGradient(0f to ink.land, 0.7f to ink.land.copy(alpha = 0.9f), 1f to ink.land.copy(alpha = 0f)))
                     .statusBarsPadding().padding(horizontal = 8.dp).padding(bottom = 16.dp),
             ) {
                 @Composable fun Small(label: String, tag: String, then: () -> Unit) = InkWord(label, tag, ink.ink, InkText.small, Modifier.padding(horizontal = 16.dp)) { onOpen(false); then() }
@@ -172,7 +175,7 @@ internal fun InkRide(
             }
 
             Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth()) {
-                if (!open) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp), verticalAlignment = Alignment.Bottom) {
+                if (!open) Row(fades.fillMaxWidth().padding(horizontal = 12.dp).offset(y = 20.dp), verticalAlignment = Alignment.Bottom) {
                     credit?.invoke()
                     Spacer(Modifier.weight(1f))
                     actions.locate?.let { LocateButton(it) }
@@ -184,20 +187,20 @@ internal fun InkRide(
                 Column(
                     Modifier.fillMaxWidth().drawBehind {
                         val h = fade.toPx()
-                        drawRect(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0f), ink.land), startY = 0f, endY = h), size = Size(size.width, h))
-                        drawRect(ink.land, topLeft = Offset(0f, h - 1), size = Size(size.width, size.height - h + 1))
+                        drawRect(Brush.verticalGradient(listOf(ink.land.copy(alpha = 0f), ink.land), startY = 0f, endY = h), size = Size(size.width, h), alpha = rest())
+                        drawRect(ink.land, topLeft = Offset(0f, h - 1), size = Size(size.width, size.height - h + 1), alpha = rest())
                     }.padding(top = FADE_OVER_MAP).navigationBarsPadding().padding(horizontal = sizes.side).padding(bottom = sizes.below),
                 ) {
-                    AnimatedVisibility(open && riding, enter = fadeIn(tween(160)) + expandVertically(tween(200)), exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
+                    AnimatedVisibility(open && riding, fades, enter = fadeIn(tween(160)) + expandVertically(tween(200)), exit = fadeOut(tween(100)) + shrinkVertically(tween(160))) {
                         More(sizes, ink, followed, alarm, actions, onPick = { onOpen(false) })
                     }
                     // The map is told about this part only: what's under More covers it for a moment, and shouldn't move it.
                     Column(Modifier.testTag("ride_panel").onSizeChanged { if (!open) onHeight(it.height + below) }) {
                         if (alarm != null && !open) actions.help?.let {
-                            InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, Modifier.fillMaxWidth(), it)
+                            InkPill("112 and medical details", "halt_help", sizes.round, ink.ink, ink.land, fades.fillMaxWidth(), it)
                             Spacer(Modifier.height(10.dp))
                         }
-                        Row(Modifier.fillMaxWidth().pulls(open, enabled = riding, onOpen), verticalAlignment = Alignment.Bottom) {
+                        Row(fades.fillMaxWidth().pulls(open, enabled = riding, onOpen), verticalAlignment = Alignment.Bottom) {
                             Box(Modifier.weight(1f)) {
                                 when {
                                     alarm != null && !open -> actions.navigate?.let {
@@ -218,8 +221,14 @@ internal fun InkRide(
                             }
                         }
                         if (whole) Spacer(Modifier.height(sizes.aboveHalt))
-                        if (riding) InkBar("Halt", "halt", Bar.HALT, height = HALT_HEIGHT, large = true) { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } }
-                        else before?.let { InkBar("Start ride", "start_ride", Bar.MAIN, height = HALT_HEIGHT, large = true, onClick = it.start) }
+                        // Always there, and always here: a card ends above it. The rest of the panel goes, so it brings what's around it.
+                        if (riding) Box(
+                            Modifier.drawBehind {
+                                val side = sizes.side.toPx()
+                                drawRect(ink.land, topLeft = Offset(-side, -2.dp.toPx()), size = Size(size.width + 2 * side, size.height + 200.dp.toPx()))
+                            },
+                        ) { InkBar("Halt", "halt", Bar.HALT, height = HALT_HEIGHT, large = true) { if (haltReady) { onOpen(false); actions.halt(Reason.HALT) } } }
+                        else before?.let { InkBar("Start ride", "start_ride", Bar.MAIN, fades.fillMaxWidth(), height = HALT_HEIGHT, large = true, onClick = it.start) }
                     }
                 }
             }

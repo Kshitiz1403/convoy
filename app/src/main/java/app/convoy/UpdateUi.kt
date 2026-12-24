@@ -63,7 +63,9 @@ internal fun ColumnScope.EndRideCard(followed: Boolean, onEnd: () -> Unit, onClo
         about = "You'll stop sharing your location, and halt calls won't reach you." + if (followed) " Your family sees that the ride is over." else "",
     )
     Spacer(Modifier.height(8.dp))
-    InkAnswers("Keep riding", "keep_riding", onClose, "End ride", "confirm_end", onEnd)
+    // Under More, End ride is about here: a double tap there isn't an answer.
+    val settled = rememberSettled()
+    InkAnswers("Keep riding", "keep_riding", { if (settled()) onClose() }, "End ride", "confirm_end") { if (settled()) onEnd() }
 }
 
 internal fun percent(progress: Float) = (progress * 100).roundToInt()

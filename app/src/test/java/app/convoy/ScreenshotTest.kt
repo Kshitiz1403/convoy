@@ -264,17 +264,24 @@ class ScreenshotTest {
     @Test fun fuelUsedSmall() = ride("47d_small_fuel_used", Fake.withFuelUsed)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun fuelUsedMoreSmall() = ride("47e_small_fuel_used_more", Fake.withFuelUsed) { tapTag("ride_more") }
-    private val withFuel = Fake.onTheWay.copy(
-        fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
-        riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to Fake.riders.getValue("meera").copy(fuelKm = 85)),
-    )
-    /** At the pump, 312 km after the tank was last full. */
-    private val filled = withFuel.copy(
-        fuelLeftKm = 233.0, kmPerLitre = 42.0, riddenM = 312_000.0, odometer = Odometer(24_620, 290_000.0, Fake.NOW - 3 * 3_600_000L),
-        fillUps = listOf(FillUp(Fake.NOW - 10 * 86_400_000L, 0.0, full = true, odoKm = 24_330), FillUp(Fake.NOW, 312_000.0, full = true)),
-    )
+    private val withFuel = Fake.withFuel
+    private val filled = Fake.filled
     private fun mileage(name: String, m: Measured, dark: Boolean = false) =
         ride(name, filled, dark = dark, settings = fuelSettings, dialog = RideDialog.RealMileage(m, before = 42.0, wasMeasured = false))
+    /** Cards during a ride end above Halt, which stays where it is. */
+    private fun overHalt(name: String, c: RideCard, dark: Boolean = false, state: RideUiState = c.state) =
+        ride(name, state, dark = dark, settings = fuelSettings.copy(odometer = true), dialog = c.dialog)
+    @Test fun overHaltFriend() = overHalt("50a_over_halt_friend", RideCard.FRIEND, state = withNumbers)
+    @Test fun overHaltFriendDark() = overHalt("50a_over_halt_friend_dark", RideCard.FRIEND, dark = true, state = withNumbers)
+    @Test fun overHaltFuel() = overHalt("50b_over_halt_fuel", RideCard.FUEL)
+    @Test fun overHaltPlace() = overHalt("50c_over_halt_place", RideCard.PLACE)
+    @Test fun overHaltEnd() = overHalt("50d_over_halt_end_ride", RideCard.END)
+    @Test fun overHaltShare() = overHalt("50e_over_halt_share", RideCard.SHARE)
+    @Test fun overHaltAlarm() = overHalt("50f_over_halt_friends_halt", RideCard.FRIEND, state = withNumbers.copy(halts = listOf(Fake.haltFromRavi)))
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun overHaltFriendSmall() = overHalt("50g_small_over_halt_friend", RideCard.FRIEND_STOPPED)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun overHaltFuelSmall() = overHalt("50h_small_over_halt_fuel", RideCard.FUEL)
     @Test fun mileageTyped() = ride("48a_mileage_fuel_card", filled, settings = fuelSettings, dialog = RideDialog.Fuel)
     @Test fun mileageAsk() = ride("48b_mileage_question", filled, settings = fuelSettings, dialog = RideDialog.FilledUp)
     @Test fun mileageAskOdometer() = ride("48c_mileage_question_odometer", filled, settings = fuelSettings.copy(odometer = true), dialog = RideDialog.FilledUp)

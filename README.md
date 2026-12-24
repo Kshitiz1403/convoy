@@ -251,6 +251,8 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   Maps. Tap **More**, or pull up, for the rest: heads-ups, halts with a reason, SOS, calling, the route, sharing and settings.
   - The map keeps you and your friends in view by itself, with how far they are or how long they've been stopped beside their name.
     Move or turn it yourself and it waits 20 seconds, or until you tap the crosshair; then north is up again. Tap a friend for their card.
+  - **Halt** stays where it is while a card is open, such as a friend's or your fuel. Tapping it closes the card and calls the halt. It's
+    out of sight only while you type, on the help card, on full pages such as **Route** and Settings, and under cards on a phone held sideways.
   - A friend's halt fills the screen in red. **X** puts it away; under **More**, **Call** then calls them.
   - Right after **Start ride**, **Halt** waits a moment, as they're in the same spot.
 - **Calling a halt**: hold the floating bubble, or tap HALT in the notification, or use the app.

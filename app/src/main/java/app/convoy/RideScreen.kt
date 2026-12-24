@@ -663,7 +663,10 @@ fun RideScreen(code: String) {
             }
             override fun askToUpdate(newest: String) = shareText(context, VersionCheck.shareText(newest), "Ask them to update")
             override fun endRide() = RideService.stop(context)
-            override fun halt(reason: Reason) = Ride.sendHalt(reason)
+            override fun halt(reason: Reason) {
+                showBatteryPrompt = false // not answered: it's asked again another time
+                Ride.sendHalt(reason)
+            }
             override fun call(kind: RoadCall) = Ride.sendCall(kind)
             override fun cancelHalt(id: String) {
                 Ride.cancelHalt(id)
@@ -926,7 +929,7 @@ fun RideScreen(code: String) {
         Ride.prefs.askedBattery = true
         showBatteryPrompt = false
     }
-    BottomCard(Unit.takeIf { showBatteryPrompt }, name = { "Keep Convoy running" }, onDismiss = { answered() }, onHeight = {}) {
+    BottomCard(Unit.takeIf { showBatteryPrompt }, name = { "Keep Convoy running" }, onDismiss = { answered() }, onHeight = {}, overHalt = rideActive) {
         BatteryCard(onAllow = { answered(); Sys.requestBatteryUnrestricted(context) }, onLater = ::answered)
     }
 }
@@ -1149,7 +1152,22 @@ fun RideContent(
         )
     }
     val view = if (!state.rideActive) null else around(friends.filter { it.riding && it.lat != null && it.lng != null && now - it.ts <= Thresholds.STALE_MS })
-    val mapIsFree = touched == 0 && dialog == null && page == RidePage.MAP && !more
+    // A card about something on the map. It goes by itself if that's gone.
+    val card = when (val d = dialog) {
+        is RideDialog.Pin -> d
+        is RideDialog.PlaceMenu -> d.takeIf { route.find(it.id) != null }
+        is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
+        RideDialog.Versions -> d.takeIf { versions != null }
+        RideDialog.Odometer -> d.takeIf { state.rideActive }
+        RideDialog.Fuel, RideDialog.FilledUp, is RideDialog.RealMileage -> d
+        RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
+        is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
+        RideDialog.Share, RideDialog.EndRide -> d
+        RideDialog.Update -> d.takeIf { state.update is UpdateState.Available }
+        RideDialog.OfflineMap -> d.takeIf { offlineTo != null }
+        null -> null
+    }
+    val mapIsFree = touched == 0 && card == null && page == RidePage.MAP && !more
     val mapPadding = with(density) {
         if (cardOnMap > 0) PaddingValues(top = clearTop.toDp(), bottom = cardOnMap.toDp())
         else {
@@ -1213,7 +1231,14 @@ fun RideContent(
         dialog = RideDialog.PlaceMenu(p.id)
         aim = Aim(p.place.lat, p.place.lng, null)
     }
-    val panelAlpha by animateFloatAsState(if (dialog != null) 0f else 1f, label = "panel")
+    /** Closed without an answer. */
+    fun closeCard() {
+        if (dialog is RideDialog.Odometer) actions.noteOdometer(null)
+        if (dialog is RideDialog.Pin) pinDone() else dialog = null
+    }
+    /** Halt is on the screen, and stays there: cards end above it. The pages don't have it. */
+    val haltThere = state.rideActive && page == RidePage.MAP
+    val panelAlpha by animateFloatAsState(if (card != null) 0f else 1f, label = "panel")
 
     Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
         Box(Modifier.fillMaxSize().zIndex(-2f)) {
@@ -1320,10 +1345,17 @@ fun RideContent(
                     alarm = alarm, followed = state.followed, haltReady = haltReady,
                     fuelLeft = if (settings.fuel) fuelWords(state.fuelLeftKm) else null,
                     open = more, onOpen = { more = it }, onHeight = { bottomPanelPx = it }, onTop = { if (alarm != null) topPanelPx = it },
-                    modifier = Modifier.zIndex(if (mine.isEmpty() && said.isEmpty()) 0f else -1f).graphicsLayer { alpha = panelAlpha },
+                    modifier = Modifier.zIndex(if (mine.isEmpty() && said.isEmpty()) 0f else -1f), rest = { panelAlpha },
                     credit = if (state.mapProvider == MapProvider.OPENFREEMAP) ({ MapCredit() }) else null,
                     actions = InkActions(
-                        halt = actions::halt, call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
+                        // With a card open too: that goes, and it's about the halt from then on.
+                        halt = { reason ->
+                            forRoute = false
+                            closeCard()
+                            if (state.linkedCode != null) actions.dismissLink()
+                            actions.halt(reason)
+                        },
+                        call = actions::call, go = { actions.navigate(it.place.lat, it.place.lng) }, search = { search() },
                         route = { page = RidePage.ROUTE }, share = { dialog = RideDialog.Share }, settings = { page = RidePage.SETTINGS },
                         end = { dialog = RideDialog.EndRide }, phone = phone, fuel = { dialog = RideDialog.Fuel },
                         locate = when {
@@ -1420,21 +1452,6 @@ fun RideContent(
             RidePage.MAP -> Unit
         }
 
-        // A card about something on the map. It goes by itself if that's gone.
-        val card = when (val d = dialog) {
-            is RideDialog.Pin -> d
-            is RideDialog.PlaceMenu -> d.takeIf { route.find(it.id) != null }
-            is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
-            RideDialog.Versions -> d.takeIf { versions != null }
-            RideDialog.Odometer -> d.takeIf { state.rideActive }
-            RideDialog.Fuel, RideDialog.FilledUp, is RideDialog.RealMileage -> d
-            RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
-            is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
-            RideDialog.Share, RideDialog.EndRide -> d
-            RideDialog.Update -> d.takeIf { state.update is UpdateState.Available }
-            RideDialog.OfflineMap -> d.takeIf { offlineTo != null }
-            null -> null
-        }
         BottomCard(
             card,
             name = { d ->
@@ -1454,12 +1471,10 @@ fun RideContent(
                     RideDialog.OfflineMap -> "Offline map"
                 }.orEmpty()
             },
-            onDismiss = {
-                if (it is RideDialog.Pin) pinDone() else dialog = null
-                if (it is RideDialog.Odometer) actions.noteOdometer(null)
-            },
+            onDismiss = { closeCard() },
             onHeight = { cardPx = it },
             whole = { it is RideDialog.Helping },
+            overHalt = haltThere, alarm = alarm != null,
         ) { d ->
             when (d) {
                 is RideDialog.Pin -> PickedPlaceCard(
@@ -1643,7 +1658,7 @@ fun RideContent(
     // Opened a group link while in a group: the same group needs nothing; another one, ask first.
     val linked = state.linkedCode
     LaunchedEffect(linked) { if (linked == state.code) actions.dismissLink() }
-    BottomCard(linked?.takeIf { it != state.code }, name = { "Switch group?" }, onDismiss = { actions.dismissLink() }, onHeight = {}) { next ->
+    BottomCard(linked?.takeIf { it != state.code }, name = { "Switch group?" }, onDismiss = { actions.dismissLink() }, onHeight = {}, overHalt = haltThere, alarm = alarm != null) { next ->
         SwitchGroupCard(current = state.code, next = next, riding = state.rideActive, onSwitch = actions::leaveGroup, onStay = actions::dismissLink)
     }
 }

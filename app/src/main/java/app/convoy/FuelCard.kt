@@ -231,7 +231,7 @@ internal fun ColumnScope.MileageCard(measured: Measured, before: Double, wasMeas
 
 /** False for the first moment something is there: this card takes the place of the one that was tapped. */
 @Composable
-private fun rememberSettled(): () -> Boolean {
+internal fun rememberSettled(): () -> Boolean {
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(DOUBLE_TAP_MS); settled = true }
     return { settled }

@@ -17,20 +17,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -45,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,6 +75,8 @@ import kotlinx.coroutines.launch
  * Cards about something: a place just picked, one of the group's places, a friend. Not a sheet: the map fades out, and then
  * there's one big thing, what there is to know, and what to do about it. The buttons are at the bottom, in reach of a thumb,
  * so nothing under your finger moves when a name or an arrival time comes in.
+ *
+ * During a ride they end above Halt. That one is the ride screen's own: it doesn't move or change when a card comes or goes.
  */
 
 /** Shows [card] (null: nothing) over the rest of the screen. Back, a tap beside it or a swipe down dismisses it. */
@@ -80,11 +90,19 @@ internal fun <T : Any> BottomCard(
     onHeight: (Int) -> Unit,
     /** Takes the whole screen: there's nothing on the map to see with it. */
     whole: (T) -> Boolean = { false },
+    /** Halt is on the screen: leave it there, to see and to tap. Not for a card that takes the whole screen. */
+    overHalt: Boolean = false,
+    /** A friend's halt is on the screen: above Halt it's red with everything else. */
+    alarm: Boolean = false,
     content: @Composable ColumnScope.(T) -> Unit,
 ) {
     // What was there last, while it slides away.
     val kept = remember { arrayOfNulls<Any>(1) }
-    if (card != null) kept[0] = card
+    val wasOverHalt = remember { booleanArrayOf(false) }
+    if (card != null) {
+        kept[0] = card
+        wasOverHalt[0] = overHalt
+    }
     val dragged = remember { Animatable(0f) }
     LaunchedEffect(card) { if (card != null) dragged.snapTo(0f) }
     LaunchedEffect(card == null) { if (card == null) onHeight(0) }
@@ -94,62 +112,79 @@ internal fun <T : Any> BottomCard(
         val shown = card ?: kept[0] as? T ?: return@AnimatedVisibility
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
-        val land = ink().land
         BackHandler(enabled = card != null) { onDismiss(shown) }
-        BoxWithConstraints(
-            // Answered already: a second tap while it slides away does nothing.
-            if (card != null) Modifier.fillMaxSize()
-            else Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-            },
-            contentAlignment = Alignment.BottomCenter,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val sizes = remember(maxWidth, maxHeight) { InkSizes.of(maxWidth, maxHeight) }
-            val fade = if (whole(shown)) 0.dp else if (sizes.small) 54.dp else 86.dp
-            // What opened it may be beside it: the second tap of a double tap doesn't close it again.
-            var settled by remember { mutableStateOf(false) }
-            LaunchedEffect(card == null) { settled = false; if (card != null) { delay(DOUBLE_TAP_MS); settled = true } }
+            // On a phone held sideways there's no room for both, and a card without its buttons is no use.
+            val foot = if (wasOverHalt[0] && !whole(shown) && maxHeight >= ROOM_FOR_HALT) sizes.haltTop() else 0.dp
+            val red = alarm && foot > 0.dp
+            val land = Ink.of(LocalDarkTheme.current, red).land
+            // It comes up from behind Halt, and a keyboard only pushes it up by what's above that.
             Box(
-                Modifier.fillMaxSize()
-                    .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { if (settled) onDismiss(shown) }
-                    .testTag("card_beside")
-            )
-            Column(
-                Modifier
-                    .animateEnterExit(enter = slideInVertically(tween(SLIDE_MS)) { it / 4 }, exit = slideOutVertically(tween(FADE_MS)) { it / 4 })
-                    .then(if (fade > 0.dp) Modifier.statusBarsPadding() else Modifier)
-                    .offset { IntOffset(0, dragged.value.roundToInt()) }
-                    .widthIn(max = 560.dp).fillMaxWidth()
-                    .then(if (fade > 0.dp) Modifier else Modifier.fillMaxHeight())
-                    .onSizeChanged { if (card != null) onHeight(it.height) }
-                    .drawBehind {
-                        val h = fade.toPx()
-                        if (h > 0) drawRect(Brush.verticalGradient(listOf(land.copy(alpha = 0f), land), startY = 0f, endY = h), size = Size(size.width, h))
-                        drawRect(land, topLeft = Offset(0f, h), size = Size(size.width, size.height - h + 200.dp.toPx())) // also below it, while it's pulled up
-                    }
-                    // What it says takes no taps from the buttons, but the map underneath doesn't get them either.
-                    .pointerInput(Unit) {}
-                    .draggable(
-                        rememberDraggableState { d -> scope.launch { dragged.snapTo((dragged.value + d).coerceAtLeast(0f)) } },
-                        Orientation.Vertical,
-                        onDragStopped = { velocity ->
-                            with(density) {
-                                if (dragged.value > 96.dp.toPx() || velocity > 900.dp.toPx()) onDismiss(shown) else dragged.animateTo(0f)
-                            }
+                (if (foot > 0.dp) Modifier.fillMaxSize().padding(bottom = foot).consumeWindowInsets(PaddingValues(bottom = foot)).clipToBounds() else Modifier.fillMaxSize())
+                    // Answered already: a second tap while it slides away does nothing.
+                    .then(
+                        if (card != null) Modifier
+                        else Modifier.pointerInput(Unit) {
+                            awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
                         },
-                    )
-                    .semantics { paneTitle = name(shown) }
-                    .testTag("card")
-                    .then(if (fade > 0.dp) Modifier else Modifier.statusBarsPadding())
-                    .padding(top = fade + if (sizes.small) 10.dp else 14.dp)
-                    .navigationBarsPadding().imePadding().padding(start = sizes.side, end = sizes.side, bottom = sizes.below),
+                    ),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                CompositionLocalProvider(LocalInkSizes provides sizes) { content(shown) }
+                val fade = if (whole(shown)) 0.dp else if (sizes.small) 54.dp else 86.dp
+                // What opened it may be beside it: the second tap of a double tap doesn't close it again.
+                var settled by remember { mutableStateOf(false) }
+                LaunchedEffect(card == null) { settled = false; if (card != null) { delay(DOUBLE_TAP_MS); settled = true } }
+                Box(
+                    Modifier.fillMaxSize()
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") { if (settled) onDismiss(shown) }
+                        .testTag("card_beside")
+                )
+                Column(
+                    Modifier
+                        .animateEnterExit(enter = slideInVertically(tween(SLIDE_MS)) { it / 4 }, exit = slideOutVertically(tween(FADE_MS)) { it / 4 })
+                        .then(if (fade > 0.dp) Modifier.statusBarsPadding() else Modifier)
+                        .offset { IntOffset(0, dragged.value.roundToInt()) }
+                        .widthIn(max = 560.dp).fillMaxWidth()
+                        .then(if (fade > 0.dp) Modifier else Modifier.fillMaxHeight())
+                        .onSizeChanged { if (card != null) onHeight(it.height + with(density) { foot.roundToPx() }) }
+                        .drawBehind {
+                            val h = fade.toPx()
+                            if (h > 0) drawRect(Brush.verticalGradient(listOf(land.copy(alpha = 0f), land), startY = 0f, endY = h), size = Size(size.width, h))
+                            drawRect(land, topLeft = Offset(0f, h), size = Size(size.width, size.height - h + 200.dp.toPx())) // also below it, while it's pulled up
+                        }
+                        // What it says takes no taps from the buttons, but the map underneath doesn't get them either.
+                        .pointerInput(Unit) {}
+                        .draggable(
+                            rememberDraggableState { d -> scope.launch { dragged.snapTo((dragged.value + d).coerceAtLeast(0f)) } },
+                            Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                with(density) {
+                                    if (dragged.value > 96.dp.toPx() || velocity > 900.dp.toPx()) onDismiss(shown) else dragged.animateTo(0f)
+                                }
+                            },
+                        )
+                        .semantics { paneTitle = name(shown) }
+                        .testTag("card")
+                        .then(if (fade > 0.dp) Modifier else Modifier.statusBarsPadding())
+                        .padding(top = fade + if (sizes.small) 10.dp else 14.dp)
+                        .navigationBarsPadding()
+                        // Above Halt, or above the keyboard if that comes higher: with no gap for a Halt that's under it.
+                        .then(
+                            if (foot > 0.dp) Modifier.windowInsetsPadding(WindowInsets.ime.add(WindowInsets(bottom = sizes.below)).union(WindowInsets(bottom = foot + sizes.aboveHaltCard)))
+                            else Modifier.imePadding().padding(bottom = sizes.below),
+                        )
+                        .padding(horizontal = sizes.side),
+                ) {
+                    CompositionLocalProvider(LocalInkSizes provides if (foot > 0.dp) InkSizes(sizes.small, overHalt = true) else sizes, LocalMapAlarm provides red) { content(shown) }
+                }
             }
         }
     }
 }
 
+/** From this height on a card fits above Halt. The smallest phones are 640 high. */
+private val ROOM_FOR_HALT = 560.dp
 private const val FADE_MS = 160
 private const val SLIDE_MS = 220
 internal const val DOUBLE_TAP_MS = 400L
