@@ -324,11 +324,14 @@ internal fun <C : Any> TrailsPage(
             // Once the trails and what's around the map are known, so the map opens on the whole ride.
             if (settled && points != null) {
                 val all by rememberUpdatedState(points)
-                val (above, below) = with(density) { if (cardPx > 0) 40.dp to cardPx.toDp() else topPx.toDp() to bottomPx.toDp() }
+                /** How much is covered of the map, above and below. From the state each time, so it's never what it was earlier. */
+                fun covered(): Pair<Dp, Dp> = with(density) { if (cardPx > 0) 40.dp to cardPx.toDp() else topPx.toDp() to bottomPx.toDp() }
                 /** All of it, in what's free of the map. */
                 fun whole(): MapStart? {
                     val edge = 36.0 // room for the marks
-                    val height = (maxHeight - above - below).value
+                    val (above, below) = covered()
+                    // Over a tall card hardly any, but the map goes on under the clock and where the card fades in.
+                    val height = (maxHeight - above - below).value.coerceAtLeast(130f)
                     // Names are next to the marks, so where there isn't much room, less will do above and below.
                     return MapStart.around(all, maxWidth.value - 2 * edge, height - 2 * (if (height < 240) 14.0 else edge))
                 }
@@ -336,18 +339,18 @@ internal fun <C : Any> TrailsPage(
                 /** What it was last told to show: which names fit depends on it. */
                 var view by remember { mutableStateOf(handle.start) }
                 SideEffect { handle.onTouched = { moved = true } }
+                val (above, below) = covered()
                 map(handle, emptyList(), marks(view, maxWidth), trails, PaddingValues(top = above, bottom = below), { _, _ -> }, { })
 
                 fun recentre() {
                     moved = false
                     whole()?.let { view = it; handle.show(it) }
                 }
-                val again by rememberUpdatedState(::recentre)
                 var first by remember { mutableStateOf(true) }
                 LaunchedEffect(cardPx > 0) {
                     if (!first) {
                         repeat(2) { withFrameNanos {} } // the map hears about its edges a frame later
-                        again()
+                        recentre()
                     }
                     first = false
                 }

@@ -59,10 +59,18 @@ class TripScreensTest {
 
     private var drawn: List<MapTrail> = emptyList()
     private var places: List<MapPoint> = emptyList()
+    private var last: MapHandle? = null
+    /** Everything the map was told to show, first where it opened. */
+    private val views = mutableListOf<MapStart>()
     private val map: MapSlot = { handle, _, p, trails, _, _, _ ->
         if (handle.start != null) {
             drawn = trails
             places = p
+            if (last !== handle) {
+                last = handle
+                views += handle.start!!
+                handle.attach(handle, { _, _, _ -> }, {}, { null }, { views += it })
+            }
         }
     }
 
@@ -188,6 +196,27 @@ class TripScreensTest {
         back()
         compose.onNodeWithTag("trip_page").assertDoesNotExist()
         compose.onNodeWithTag("rides_page").assertExists()
+    }
+
+    @Test fun `the map shows the whole trip, also behind a card and after it`() {
+        asTrip()
+        show()
+        compose.waitForIdle()
+        val whole = views.single()
+        tap("trip_days")
+        compose.waitForIdle()
+        assertEquals(2, views.size)
+        assertTrue("smaller, over the card", views.last().zoom < whole.zoom - 0.5)
+        assertTrue("but not the whole continent", views.last().zoom > whole.zoom - 3)
+        val names = places.count { it.label.isNotEmpty() }
+        compose.onNodeWithTag("trip_day_3").performClick()
+        tap("ride_back")
+        compose.waitForIdle()
+        assertEquals("back over the card it's as it was", views[1].zoom, views.last().zoom, 0.01)
+        tap("card_close")
+        compose.waitForIdle()
+        assertEquals("and then as at first", whole.zoom, views.last().zoom, 0.01)
+        assertTrue("with more names", places.count { it.label.isNotEmpty() } > names)
     }
 
     @Test fun `a picked friend is still picked after looking at a day, and days without them are grey`() {
