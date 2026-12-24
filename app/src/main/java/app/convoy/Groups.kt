@@ -54,9 +54,12 @@ object Groups {
         else g.copy(friends = friends(riders, myId), rodeAt = riders.maxOfOrNull { it.ts }.takeIf { (it ?: 0) - g.rodeAt > 10 * 60_000L } ?: g.rodeAt)
     }
 
-    /** By name, so a group always reads the same. Someone who reinstalled is in it twice, under one name. */
-    fun friends(riders: Collection<Rider>, myId: String?): List<String> =
-        riders.filter { it.uid != myId && it.name.isNotBlank() && it.name != "?" }.map { it.name }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    /** By name, so a group always reads the same. Someone who reinstalled is in it twice, under one name; so am I. */
+    fun friends(riders: Collection<Rider>, myId: String?): List<String> {
+        val me = riders.firstOrNull { it.uid == myId }?.name
+        return riders.filter { it.uid != myId && it.name.isNotBlank() && it.name != "?" && !it.name.equals(me, ignoreCase = true) }
+            .map { it.name }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
 
     /** The other groups, as they're listed: someone riding first, then the one I had open last. */
     fun others(groups: List<MyGroup>, open: String, riding: Map<String, List<String>>): List<MyGroup> =

@@ -63,6 +63,7 @@ class GroupsTest {
     @Test fun `friends read the same way every time, and someone who reinstalled is there once`() {
         val riders = listOf(rider("z", "ravi"), rider("a", "Zoya"), rider("old", "Ravi"), rider("me", "Asha"), rider("x", "?"), rider("k", "Kabir"))
         assertEquals(listOf("Kabir", "ravi", "Zoya"), Groups.friends(riders, "me"))
+        assertEquals("nor am I my own friend", listOf("Kabir", "ravi", "Zoya"), Groups.friends(riders + rider("before", "asha"), "me"))
     }
 
     @Test fun `riding means a position from just now`() {
