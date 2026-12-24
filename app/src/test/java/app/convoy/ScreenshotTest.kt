@@ -256,6 +256,14 @@ class ScreenshotTest {
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @Test fun odometerRideSmall() = ride("25d_odometer_past_ride_small_phone", withOdometer(24_318, 24_361))
     private val fuelSettings = Fake.settings.copy(fuel = true)
+    @Test fun fuelUsed() = ride("47a_fuel_used", Fake.withFuelUsed)
+    @Test fun fuelUsedDark() = ride("47a_fuel_used_dark", Fake.withFuelUsed, dark = true)
+    @Test fun fuelUsedMore() = ride("47b_fuel_used_more", Fake.withFuelUsed) { tapTag("ride_more") }
+    @Test fun fuelUsedFriend() = ride("47c_fuel_used_friend", Fake.withFuelUsed) { tapTag("ride_more"); tapTag("trail_Meera") }
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun fuelUsedSmall() = ride("47d_small_fuel_used", Fake.withFuelUsed)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun fuelUsedMoreSmall() = ride("47e_small_fuel_used_more", Fake.withFuelUsed) { tapTag("ride_more") }
     private val withFuel = Fake.onTheWay.copy(
         fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
         riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to Fake.riders.getValue("meera").copy(fuelKm = 85)),

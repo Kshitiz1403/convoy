@@ -303,15 +303,19 @@ object PastRides {
     val ended = MutableStateFlow<String?>(null)
 
     private var onRidden: (Double) -> Unit = {}
+    private var mileage: () -> Double? = { null }
 
     /**
+     * @param mileage my bike's, in km per litre, for the fuel a ride took; null if it's not to be kept with my rides
      * @param groupNow the group this phone is in. Rides from 0.19.0, which didn't keep theirs, were with that one.
      * @param onRidden told how many metres a ride came to that nobody ended, once it has been dealt with
      */
     fun init(
-        filesDir: File, groupNow: String?, myName: () -> String, server: RideServer = FirebaseRides, onRidden: (Double) -> Unit = {},
+        filesDir: File, groupNow: String?, myName: () -> String, server: RideServer = FirebaseRides, mileage: () -> Double? = { null },
+        onRidden: (Double) -> Unit = {},
     ) {
         this.onRidden = onRidden
+        this.mileage = mileage
         stop()
         scope.cancel()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -638,6 +642,7 @@ object PastRides {
         // The place needs the route as it was; the list and the card only its shape.
         val part = RidePart(
             me.orEmpty(), name, s.copy(route = Trails.shape(s.route)), RideNames.place(s.route, places), saved = false, odoStart = r.odoStart,
+            kmPerLitre = mileage()?.takeIf { it in FuelUsed.MILEAGES },
         )
         return MyRide(part, log.group ?: group) to trails
     }

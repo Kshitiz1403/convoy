@@ -130,6 +130,28 @@ class PastRidesScreenTest {
         assertEquals("asha", drawn.last().id)
     }
 
+    @Test fun `the fuel it took, for whoever filled in a mileage`() {
+        state = Fake.withFuelUsed
+        show()
+        compose.onNodeWithTag("ride_fuel").assertTextEquals("About 1.1 litres of fuel")
+        compose.onNodeWithTag("ride_more").performClick()
+        says("ride_fuel_used", "1.1 litres")
+        says("ride_fuel_used", "Worked out at 38\u00A0km/l")
+        compose.onNodeWithTag("trail_Meera").performClick()
+        says("ride_fuel_used", "0.5 litres")
+        says("ride_fuel_used", "Worked out at 45\u00A0km/l")
+        compose.onNodeWithTag("trail_Ravi").performClick()
+        compose.onNodeWithTag("ride_fuel_used").assertDoesNotExist()
+    }
+
+    @Test fun `no mileage, no fuel`() {
+        state = state.copy(openRide = Fake.ride.id)
+        show()
+        compose.onNodeWithTag("ride_fuel").assertDoesNotExist()
+        compose.onNodeWithTag("ride_more").performClick()
+        compose.onNodeWithTag("ride_fuel_used").assertDoesNotExist()
+    }
+
     @Test fun `renaming, from More`() {
         state = state.copy(openRide = Fake.ride.id)
         show()

@@ -296,6 +296,11 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
   - Say once that it's a full tank, and from then on **Full tank** is one tap. **Added some** adds litres to what was left. When you
     stop for fuel, Convoy reminds you to tell it.
   - It's an estimate: your mileage varies, and kilometres ridden without Convoy only count if you enter odometer readings.
+  - **Fuel used**: with your mileage filled in, a ride says about how much fuel it took ("*About 2.2 litres of fuel*") when you end it
+    and under **Past rides**. That's how far you rode by your mileage, or how far your odometer says if you noted it at both ends, so
+    it's as good as the mileage you filled in. It's saved with the ride: a better mileage later doesn't change rides from before.
+    Like the rest of a ride, **your group can see it**; under **More** you see your friends' too. Rides from before 0.43.0, and riders
+    who only fill in the range from their display, have none.
   - It was on by default before 0.34.0. If you'd filled in your tank by then, it stays on.
 - **Bike care** (Settings → Your bike → **Bike care**): fill in what you want to be reminded of; nothing is said about the rest.
   - **Chain**: every 300 to 1,000 km. **Service**: every 3,000 to 10,000 km, or after some months, whichever comes first. Say how

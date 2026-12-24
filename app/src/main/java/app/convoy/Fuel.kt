@@ -29,6 +29,29 @@ data class Fuel(val rangeKm: Double, val atRiddenM: Double, val at: Long) {
     }
 }
 
+/**
+ * About how much fuel a rider used on a past ride. A phone can't see that: it's how far they went by the mileage their
+ * bike had then, so it's as good as that number.
+ */
+data class FuelUsed(val litres: Double, val kmPerLitre: Double) {
+    companion object {
+        /** What a motorcycle can do. Anything else is a slip, or from a phone that isn't Convoy's. */
+        val MILEAGES = 5.0..150.0
+
+        /** Null for someone who hasn't told Convoy their mileage, or was on a version before 0.43.0. */
+        fun of(rider: RideRider): FuelUsed? {
+            // Whoever ended their ride on the way and started again has more than one part, maybe with a new mileage.
+            val known = rider.parts.filter { it.kmPerLitre != null && it.summary.distanceM > 0 }.ifEmpty { return null }
+            val mileage = known.sumOf { it.summary.distanceM } / known.sumOf { it.summary.distanceM / it.kmPerLitre!! }
+            val from = rider.odoStart
+            val to = rider.odoEnd
+            // The bike's own count, if they noted it: that also has what they rode before starting Convoy.
+            val km = if (from != null && to != null && to > from) (to - from).toDouble() else rider.summary.distanceM / 1000
+            return FuelUsed(km / mileage, mileage)
+        }
+    }
+}
+
 /** How urgent it is. Later is worse. */
 enum class FuelLevel(val km: Double) {
     FINE(Double.MAX_VALUE), LOW(50.0), VERY_LOW(20.0), EMPTY(0.0);
@@ -48,6 +71,13 @@ object FuelText {
 
     /** "12.5", "13" */
     fun number(v: Double): String = if (v % 1.0 == 0.0) "${v.toInt()}" else String.format(Locale.US, "%.1f", v)
+
+    /** An estimate: "2.2 litres", "13 litres". Never none: riding takes some. */
+    fun litres(v: Double): String = max(if (v < 9.95) (v * 10).roundToInt() / 10.0 else v.roundToInt().toDouble(), 0.1)
+        .let { "${number(it)} ${if (it == 1.0) "litre" else "litres"}" }
+
+    /** "38 km/l", "37.5 km/l", and never split over two lines */
+    fun mileage(kmPerLitre: Double): String = "${number((kmPerLitre * 10).roundToInt() / 10.0)}\u00A0km/l"
 
     /** Whether it's enough to get somewhere by road, and what's left then; null if that's not known. */
     fun reach(leftKm: Double?, meters: Double?, label: String): Reach? {
