@@ -165,6 +165,8 @@ internal fun RoutePage(
     online: Boolean,
     /** Friends on a ride now, by name: they're on their way there. */
     riding: List<String>,
+    /** My bike's mileage, to say how much fuel the way there takes; null during a ride, or if that's not known. */
+    kmPerLitre: Double?,
     /** A map to navigate by without a signal; null when there's none to get. */
     onOffline: (() -> Unit)?,
     onBack: () -> Unit,
@@ -229,7 +231,8 @@ internal fun RoutePage(
                             InkName("To ${last.place.shortLabel}", "route_to", Modifier.padding(top = sizes.underNumber))
                         }
                         when (val a = last.arrival) {
-                            is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)}, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}"
+                            is ArrivalRow.State.OnTheWay -> "${EtaText.distance(a.meters)}, ${if (a.rough) "without traffic or stops" else "with traffic, without stops"}" +
+                                (kmPerLitre?.let { "\n${FuelText.way(a.meters, it)}" } ?: "")
                             ArrivalRow.State.Working -> "Working out the times…" // also while dragging: without it, everything would jump up
                             else -> null
                         }?.let { InkNote(it, Modifier.padding(top = 5.dp).testTag("route_total")) }

@@ -306,6 +306,8 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
       card says so. With **Odometer readings** on, it asks for the odometer at the pump as well, and then it's right.
     - If the number is more than a third off what you'd filled in, it says what may be missing, and suggests keeping yours.
     - Your fill-ups stay on this phone.
+  - **Before a ride**, the **Route** page says about how much fuel the way there takes, and there and back ("*About 4.5 litres, 9 there and
+    back*"): the distance by road, by way of the stops, by your mileage. Back is taken to be as far as there.
   - **Fuel used**: with your mileage filled in, a ride says about how much fuel it took ("*About 2.2 litres of fuel*") when you end it
     and under **Past rides**. That's how far you rode by your mileage, or how far your odometer says if you noted it at both ends, so
     it's as good as the mileage you filled in. It's saved with the ride: a better mileage later doesn't change rides from before.

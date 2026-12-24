@@ -72,9 +72,15 @@ object FuelText {
     /** "12.5", "13" */
     fun number(v: Double): String = if (v % 1.0 == 0.0) "${v.toInt()}" else String.format(Locale.US, "%.1f", v)
 
-    /** An estimate: "2.2 litres", "13 litres". Never none: riding takes some. */
-    fun litres(v: Double): String = max(if (v < 9.95) (v * 10).roundToInt() / 10.0 else v.roundToInt().toDouble(), 0.1)
-        .let { "${number(it)} ${if (it == 1.0) "litre" else "litres"}" }
+    /** An estimate: to a tenth of a litre, or a whole one when it's a lot. Never none: riding takes some. */
+    private fun rounded(litres: Double): Double = max(if (litres < 9.95) (litres * 10).roundToInt() / 10.0 else litres.roundToInt().toDouble(), 0.1)
+
+    /** "2.2 litres", "13 litres" */
+    fun litres(v: Double): String = rounded(v).let { "${number(it)} ${if (it == 1.0) "litre" else "litres"}" }
+
+    /** What it takes to get somewhere [meters] away by road: "About 4.5 litres, 9 there and back", twice the number that's shown. */
+    fun way(meters: Double, kmPerLitre: Double): String =
+        (meters / 1000 / kmPerLitre).let { "About ${litres(it)}, ${number(rounded(2 * rounded(it)))} there and back" }
 
     /** "38 km/l", "37.5 km/l", and never split over two lines */
     fun mileage(kmPerLitre: Double): String = "${number((kmPerLitre * 10).roundToInt() / 10.0)}\u00A0km/l"

@@ -1395,6 +1395,7 @@ fun RideContent(
                 onClear = { page = RidePage.MAP; actions.clearRoute() },
                 online = state.connected,
                 riding = ridingNow,
+                kmPerLitre = state.kmPerLitre.takeIf { settings.fuel && !state.rideActive },
                 onOffline = if (offlineTo == null) null else ({ dialog = RideDialog.OfflineMap }),
                 onBack = { page = RidePage.MAP },
             )

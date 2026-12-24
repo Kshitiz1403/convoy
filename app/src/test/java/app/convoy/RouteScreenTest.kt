@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +89,30 @@ class RouteScreenTest {
         tap("place_navigate")
         assertEquals(listOf("go s2"), did)
     }
+
+    // --- fuel for the way there ---
+
+    private val fuelOn = Fake.settings.copy(fuel = true)
+
+    @Test fun `before a ride, how much fuel the way there takes`() {
+        val planning = Fake.onTheWay.copy(rideActive = false, kmPerLitre = 38.0)
+        show(planning, page = RidePage.ROUTE, settings = fuelOn)
+        says("route_total", "with traffic, without stops\nAbout 1.5 litres, 3 there and back")
+        change { it.copy(rideActive = true) }
+        assertFalse("not during the ride", "litres" in textOf("route_total"))
+        change { planning.copy(kmPerLitre = null) }
+        assertFalse("without a mileage", "litres" in textOf("route_total"))
+    }
+
+    @Test fun `nothing about fuel with the fuel range off`() {
+        show(Fake.onTheWay.copy(rideActive = false, kmPerLitre = 38.0), page = RidePage.ROUTE)
+        assertFalse("litres" in textOf("route_total"))
+    }
+
+    @Test fun `how much there and back is written`() = assertEquals(
+        listOf("About 0.8 litres, 1.6 there and back", "About 1 litre, 2 there and back", "About 4.5 litres, 9 there and back", "About 22 litres, 44 there and back", "About 0.1 litres, 0.2 there and back"),
+        listOf(30_400.0, 38_000.0, 171_000.0, 840_000.0, 300.0).map { FuelText.way(it, 38.0) },
+    )
 
     @Test fun `the last stop done, it's the destination's turn`() {
         val done = Visit(Fake.NOW - 60_000, Fake.NOW - 30_000)

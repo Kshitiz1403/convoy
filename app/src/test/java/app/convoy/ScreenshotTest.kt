@@ -359,6 +359,11 @@ class ScreenshotTest {
     @Test fun changeKeepOrDropDark() = ride("45c_keep_or_drop_riding_dark", Fake.onTheWay, dark = true, dialog = RideDialog.Pin(elsewhere, asDest = true))
     @Test fun changeNoStops() = ride("45d_change_no_stops", planning.copy(stops = emptyList()), dialog = RideDialog.Pin(elsewhere, asDest = true))
     @Test fun changeRoute() = ride("45e_route", planning, page = RidePage.ROUTE)
+    private val withLitres = planning.copy(kmPerLitre = 38.0)
+    @Test fun routeFuel() = ride("49a_route_fuel", withLitres, page = RidePage.ROUTE, settings = fuelSettings)
+    @Test fun routeFuelDark() = ride("49a_route_fuel_dark", withLitres, dark = true, page = RidePage.ROUTE, settings = fuelSettings)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun routeFuelSmall() = ride("49b_small_route_fuel", withLitres, page = RidePage.ROUTE, settings = fuelSettings)
     @Test fun changeRouteClear() = ride("45f_route_clear_riding", Fake.onTheWay, page = RidePage.ROUTE) { tapTag("route_clear") }
     @Test fun changeRouteNoDest() = ride("45g_route_no_destination", planning.copy(dest = null), page = RidePage.ROUTE)
     @Test fun changeRouteNothing() = ride("45h_route_nothing", Fake.notRiding, page = RidePage.ROUTE)
