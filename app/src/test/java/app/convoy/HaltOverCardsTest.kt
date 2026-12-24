@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Every card that can be open during a ride, with a lot to show, what it starts with, and what it's there for. */
-internal enum class RideCard(val dialog: RideDialog, val title: String, val main: String, val state: RideUiState = Fake.onTheWay) {
+internal enum class CardOverHalt(val dialog: RideDialog, val title: String, val main: String, val state: RideUiState = Fake.onTheWay) {
     FRIEND(RideDialog.Rider("ravi"), "rider_card", "rider_navigate", Fake.onTheWay.copy(numbers = mapOf("ravi" to FriendNumber("+919876543210", pickedAs = "Ravi Kumar Office")))),
     FRIEND_STOPPED(RideDialog.Rider("meera"), "rider_card", "rider_navigate"),
     PLACE(RideDialog.PlaceMenu("dest"), "place_card", "place_navigate", Fake.onTheWay.copy(times = Fake.times, riders = Fake.riders + Fake.extraRiders)),
@@ -84,7 +84,7 @@ class HaltOverCardsTest {
     }
     private fun settle(ms: Long = 700) = compose.mainClock.advanceTimeBy(ms)
     private fun change(to: () -> Unit) = compose.runOnUiThread { to(); Snapshot.sendApplyNotifications() }
-    private fun next(c: RideCard) { change { state = c.state; dialog = c.dialog; fresh++ }; settle() }
+    private fun next(c: CardOverHalt) { change { state = c.state; dialog = c.dialog; fresh++ }; settle() }
     private fun box(tag: String): DpRect = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
     private val screen get() = compose.onRoot().getUnclippedBoundsInRoot()
     private fun gone(tag: String) = compose.onNodeWithTag(tag).assertDoesNotExist()
@@ -99,7 +99,7 @@ class HaltOverCardsTest {
         show(Fake.onTheWay, null)
         val halt = box("halt")
         assertTrue(halt.height >= 76.dp)
-        for (c in RideCard.entries) {
+        for (c in CardOverHalt.entries) {
             next(c)
             assertEquals("$c: it hasn't moved", halt, box("halt"))
             val card = box("card")
@@ -114,7 +114,7 @@ class HaltOverCardsTest {
             did.clear()
             compose.onNodeWithTag("halt").performClick()
             settle()
-            assertEquals("$c: one tap", if (c == RideCard.ODOMETER) listOf("odometer null", "halt HALT") else listOf("halt HALT"), did)
+            assertEquals("$c: one tap", if (c == CardOverHalt.ODOMETER) listOf("odometer null", "halt HALT") else listOf("halt HALT"), did)
             gone("card")
         }
     }
@@ -180,8 +180,8 @@ class HaltOverCardsTest {
 
     @Test fun `typing, the card sits on the keyboard, and it's back above Halt after that`() {
         lateinit var view: android.view.View
-        state = RideCard.LITRES.state
-        dialog = RideCard.LITRES.dialog
+        state = CardOverHalt.LITRES.state
+        dialog = CardOverHalt.LITRES.dialog
         compose.mainClock.autoAdvance = false
         compose.setContent { view = LocalView.current; ConvoyTheme { RideContent(state, settings, actions, FakeMap, dialog) } }
         settle()
