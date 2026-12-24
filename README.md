@@ -186,8 +186,8 @@ knob, and Do Not Disturb set to silence everything. So check with your helmet on
 
 - **Starting out**: the first person to tap **Start ride** sends the others an invite. They tap **Join**
   in the notification and their ride starts. Nobody needs to open the app or type the code again.
-- **Several groups**: you can be in more than one. **Settings** opens with them: **Switch** opens another one, and **Another group** joins
-  one with its code or starts one. A group link adds that group too; you stay in the others.
+- **Several groups**: you can be in more than one. **Settings** → **Groups** shows them: tap one to open it, or **Join or start a group** to add
+  one. A group link adds that group too; you stay in the others.
   - You ride with one group at a time, the open one. Only they see you on the map and hear your halts. Switching waits until the ride is over.
   - **Invites and SOS come from all your groups**, and say which one. **Join** opens that group and starts your ride. An SOS reaches
     you even while you ride with another group: it's said out loud, and tapping it shows how to help.
@@ -520,7 +520,7 @@ After that, switch to Windows Hypervisor Platform: *Turn Windows features on or 
 | `Search.kt` | Place search: Google Places (New) with OpenStreetMap fallback, one billing session per search |
 | `MapLinks.kt` | Reads a location shared from another app: Google Maps links, `geo:` links, coordinates (pure logic, unit-tested) |
 | `SearchHistory.kt` | Recent places picked from search, kept on the phone (Google ones for 30 days) |
-| `Groups.kt`, `GroupCards.kt` | The groups I'm in: the list on this phone and what each is called (pure logic, unit-tested); their lines in Settings, and the cards for joining another |
+| `Groups.kt`, `GroupCards.kt` | The groups I'm in: the list on this phone and what each is called (pure logic, unit-tested); their page, its line in Settings, and the cards for joining another |
 | `PlaceNames.kt` | Names for dropped pins: Google Geocoding (on Google's map) with OpenStreetMap fallback |
 | `Updates.kt` | In-app updates: finds a newer release on GitHub, downloads and checks it, opens Android's installer |
 | `UpdateUi.kt` | The "new version" notice and card (the Settings row is in `SettingsScreen.kt`) |

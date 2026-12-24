@@ -389,7 +389,7 @@ interface RideActions {
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
-enum class RidePage { MAP, SEARCH, SETTINGS, PAST_RIDES, ROUTE, CARE, YEAR }
+enum class RidePage { MAP, SEARCH, SETTINGS, GROUPS, PAST_RIDES, ROUTE, CARE, YEAR }
 
 sealed interface RideDialog {
     /** A place to do something with. [asDest]: it was looked for as the destination. */
@@ -769,7 +769,7 @@ fun RideScreen(code: String) {
             override suspend fun createGroup() = joining { Ride.createGroup() }
             private suspend fun joining(join: suspend () -> Unit): Joining = try {
                 join()
-                if (Ride.rideActive.value) toast(context, "You're in. You can switch to it in Settings after this ride.")
+                if (Ride.rideActive.value) toast(context, "You're in. You can switch to it in Settings, Groups, after this ride.")
                 Joining.Done
             } catch (e: CancellationException) {
                 throw e
@@ -1140,6 +1140,7 @@ fun RideContent(
         shownGroup = state.code
         dialog = null
         aim = null
+        if (page == RidePage.GROUPS) delay(SWITCHED_MS) // which shows the switch first
         page = RidePage.MAP
     }
     LaunchedEffect(state.elsewhere != null && state.helpFor == null && dialog !is RideDialog.Helping) {
@@ -1511,9 +1512,11 @@ fun RideContent(
                 care = state.care,
                 onCare = ::showCare,
                 namesake = { Groups.namesake(it, state.riders.values, state.myId, state.groups.filter { g -> g.code != state.code }) },
-                groups = state.groups, ridingIn = state.ridingIn, online = state.connected, now = now,
-                onSwitched = { page = RidePage.MAP },
-                onAddGroup = { dialog = RideDialog.JoinGroup },
+                groups = state.groups, ridingIn = state.ridingIn, online = state.connected, onGroups = { page = RidePage.GROUPS },
+            )
+            RidePage.GROUPS -> GroupsPage(
+                state.code, state.groups, state.ridingIn, state.rideActive, online = state.connected, now, actions,
+                onAdd = { dialog = RideDialog.JoinGroup }, onLeft = { page = RidePage.MAP }, onBack = { page = RidePage.SETTINGS },
             )
             RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
             RidePage.PAST_RIDES -> PastRidesPage(

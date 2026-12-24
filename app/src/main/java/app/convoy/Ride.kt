@@ -157,7 +157,7 @@ object Ride {
                 lookedAt += q to l
             }
             val g = db.getReference("groups/$code")
-            look(g.child("riders/$uid")) { copy(rider = parseRider(it)) }
+            look(g.child("riders/$uid")) { copy(rider = if (it.exists()) parseRider(it) else null) } // gone, if they've left since
             look(g.child("events").orderByChild("ts").startAt((now() - HISTORY_MS).toDouble())) { s -> copy(halts = s.children.mapNotNull(::parseHalt).filter { it.uid == uid }) }
         }
         helpFor.value = uid

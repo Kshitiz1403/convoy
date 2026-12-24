@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,7 +35,7 @@ class SwitchGroupTest {
     private val actions = object : NoActions() {
         override fun leaveGroup() { did += "leave" }
         override fun dismissLink() { did += "link done"; state = state.copy(linkedCode = null) }
-        override fun openGroup(code: String) { did += "open $code" }
+        override fun openGroup(code: String) { did += "open $code"; state = state.copy(code = code) }
         override suspend fun joinGroup(code: String, thatsMe: Boolean, name: String?): Joining {
             did += listOfNotNull("join $code", "me".takeIf { thatsMe }, name).joinToString()
             return answers.removeFirstOrNull() ?: Joining.Done
@@ -64,7 +67,7 @@ class SwitchGroupTest {
     @Test fun `a link to another group asks first, and joining keeps this one`() {
         show(Fake.notRiding.copy(linkedCode = "P4WN8Q", groups = several.take(1)))
         reads("Join group P4WN8Q?")
-        reads("You stay in your other groups, and can switch between them in Settings")
+        reads("You stay in your other groups, and can switch between them in Settings, Groups")
         assertEquals("nothing happens before the rider decides", emptyList<String>(), did)
         tap("link_join")
         assertEquals(listOf("join P4WN8Q", "link done"), did)
@@ -117,48 +120,109 @@ class SwitchGroupTest {
         assertEquals(listOf("join P4WN8Q, Asha K", "link done"), did.takeLast(2))
     }
 
-    // --- the list, in Settings ---
+    // --- the line in Settings ---
 
-    @Test fun `with one group there's only one new line`() {
-        show(Fake.notRiding, RidePage.SETTINGS)
-        reads("Group ${Fake.notRiding.code}")
-        compose.onNodeWithTag("add_group").assertExists()
-        gone("group_P4WN8Q")
+    private fun line(text: String, state: RideUiState) {
+        show(state, RidePage.SETTINGS)
+        compose.onNodeWithTag("settings_groups").assertTextContains(text)
+    }
+
+    @Test fun `Settings starts with the open group, and leads to all of them`() {
+        line("Open now, and 2 other groups", Fake.notRiding.copy(groups = several))
+        compose.onNodeWithTag("settings_groups").assertTextContains("Meera and Ravi")
+        tap("settings_groups")
+        compose.onNodeWithTag("groups_page").assertExists()
+        gone("settings_page")
+        tap("back")
+        compose.onNodeWithTag("settings_page").assertExists()
+    }
+    @Test fun `it says who's riding in another group`() =
+        line("Open now. Dev and Kabir are riding in another group.", Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Dev", "Kabir"), "AE7CRX" to emptyList())))
+    @Test fun `or in several`() =
+        line("Open now. Kabir is riding in other groups.", Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Kabir"), "AE7CRX" to listOf("Kabir"))))
+    @Test fun `without a signal nobody is said to be riding`() =
+        line("Open now, and 2 other groups", Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Kabir")), connected = false))
+    @Test fun `during a ride it's about that`() =
+        line("Riding now, and 1 other group", Fake.riding.copy(groups = several.take(2), ridingIn = mapOf("AE7CRX" to listOf("Kabir"))))
+    @Test fun `one group is just there`() = line("Your group. Code ${Fake.notRiding.code}", Fake.notRiding.copy(groups = several.take(1)))
+    @Test fun `with nobody in it yet, it says what to do`() =
+        line("Only you so far. Share the code so friends can join.", Fake.notRiding.copy(groups = listOf(MyGroup(Fake.notRiding.code))))
+
+    // --- the page ---
+
+    private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+    private fun open(name: String) = compose.onNodeWithTag("group_open").assertTextEquals(name)
+
+    @Test fun `with one group there's nothing to switch to, but another can be added`() {
+        show(Fake.notRiding.copy(groups = several.take(1)), RidePage.GROUPS)
+        open("Meera and Ravi")
+        reads("Ride with another group too")
+        compose.onNodeWithText("Switch to").assertDoesNotExist()
+        compose.onNodeWithTag("add_group").assertIsDisplayed()
         tap("leave_group")
         reads("Leave group ${Fake.notRiding.code}?")
     }
 
-    @Test fun `a tap opens another group and goes back to the map`() {
-        show(Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Kabir"))), RidePage.SETTINGS)
-        reads("Kabir and Zoya")
-        reads("Kabir is riding now")
-        reads("Group AE7CRX")
-        reads("Only you so far")
-        tap("group_P4WN8Q")
+    @Test fun `a tap swaps the two groups, and then the map opens`() {
+        show(Fake.notRiding.copy(groups = several, ridingIn = mapOf("AE7CRX" to listOf("Kabir"))), RidePage.GROUPS)
+        open("Meera and Ravi")
+        assertTrue("riding goes first", top("group_AE7CRX") < top("group_P4WN8Q"))
+        reads("Riding now: Kabir")
+        val place = top("group_P4WN8Q")
+        val still = top("group_AE7CRX")
+        compose.onNodeWithTag("group_P4WN8Q").performClick()
+        compose.mainClock.advanceTimeBy(350)
         assertEquals(listOf("open P4WN8Q"), did)
+        compose.onNodeWithTag("groups_page").assertExists()
+        open("Kabir and Zoya")
+        reads("Code P4WN8Q")
+        assertEquals("the one before is where I tapped", place, top("group_${Fake.notRiding.code}"), 1f)
+        assertEquals("nothing else moves", still, top("group_AE7CRX"), 1f)
+        settle()
+        gone("groups_page")
         gone("settings_page")
+        compose.onNodeWithTag("start_ride").assertIsDisplayed()
+    }
+
+    @Test fun `friends who start riding while the page is open don't move it`() {
+        show(Fake.notRiding.copy(groups = several), RidePage.GROUPS)
+        val before = top("group_AE7CRX")
+        then { state = state.copy(ridingIn = mapOf("AE7CRX" to listOf("Kabir"))) }
+        reads("Riding now: Kabir")
+        assertEquals(before, top("group_AE7CRX"), 1f)
     }
 
     @Test fun `without anybody riding it says when they last did`() {
-        show(Fake.notRiding.copy(groups = several), RidePage.SETTINGS)
+        show(Fake.notRiding.copy(groups = several), RidePage.GROUPS)
         reads("Last ride ${RideText.date(office.rodeAt, Fake.NOW)}")
+        reads("Group AE7CRX")
+        reads("Only you so far")
     }
 
     @Test fun `during a ride the groups are there, but don't switch, and leaving waits too`() {
-        show(Fake.riding.copy(groups = several), RidePage.SETTINGS)
+        show(Fake.riding.copy(groups = several), RidePage.GROUPS)
         reads("Riding now.")
-        reads("You can switch after this ride.")
+        reads("Switch after this ride")
+        reads("Leaving and switching wait until the ride is over. Joining works now.")
         compose.onNodeWithTag("group_P4WN8Q").assertIsNotEnabled()
         compose.onNodeWithTag("leave_group").assertIsNotEnabled()
         tap("group_P4WN8Q")
         assertEquals(emptyList<String>(), did)
-        compose.onNodeWithTag("settings_page").assertExists()
+        compose.onNodeWithTag("groups_page").assertExists()
     }
 
-    @Test fun `without a signal it switches too, and nobody is said to be riding`() {
-        show(Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Kabir")), connected = false), RidePage.SETTINGS)
+    @Test fun `a group I join during the ride is added at the end`() {
+        show(Fake.riding.copy(groups = several), RidePage.GROUPS)
+        then { state = state.copy(groups = several + MyGroup("Q5VD2K", listOf("Ishaan"), openedAt = 99)) }
+        reads("Just joined. Open it after this ride.")
+        assertTrue(top("group_Q5VD2K") > top("group_AE7CRX"))
+        compose.onNodeWithTag("group_Q5VD2K").assertIsNotEnabled()
+    }
+
+    @Test fun `without a signal it switches too`() {
+        show(Fake.notRiding.copy(groups = several, ridingIn = mapOf("P4WN8Q" to listOf("Kabir")), connected = false), RidePage.GROUPS)
         reads("No signal: as it was the last time.")
-        compose.onNodeWithText("riding now", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Riding now", substring = true).assertDoesNotExist()
         tap("group_P4WN8Q")
         assertEquals(listOf("open P4WN8Q"), did)
     }
@@ -176,19 +240,20 @@ class SwitchGroupTest {
     }
 
     @Test fun `leaving says which group opens next`() {
-        show(Fake.notRiding.copy(groups = several), RidePage.SETTINGS)
+        show(Fake.notRiding.copy(groups = several), RidePage.GROUPS)
         tap("leave_group")
         reads("Leave group ${Fake.notRiding.code}?")
         reads("The group with Kabir and Zoya opens next.")
         reads("the code ${Fake.notRiding.code}")
         tap("confirm_leave")
         assertEquals(listOf("leave"), did)
+        gone("groups_page")
     }
 
     // --- joining with a code ---
 
     private fun add(state: RideUiState = Fake.notRiding) {
-        show(state, RidePage.SETTINGS)
+        show(state, RidePage.GROUPS)
         tap("add_group")
     }
 
@@ -202,14 +267,14 @@ class SwitchGroupTest {
         tap("join_another")
         assertEquals(listOf("join P4WN8Q"), did)
         gone("join_card")
-        gone("settings_page")
+        gone("groups_page")
     }
 
     @Test fun `without a code it starts a new group`() {
         add()
         tap("start_another")
         assertEquals(listOf("create"), did)
-        gone("settings_page")
+        gone("groups_page")
     }
 
     @Test fun `a wrong code says so, until it's changed`() {
@@ -224,11 +289,11 @@ class SwitchGroupTest {
         compose.onNodeWithTag("start_another").assertExists()
     }
 
-    @Test fun `during a ride Settings stays, as the ride's group does`() {
+    @Test fun `during a ride the page stays, as the ride's group does`() {
         add(Fake.riding)
         tap("start_another")
         gone("join_card")
-        compose.onNodeWithTag("settings_page").assertExists()
+        compose.onNodeWithTag("groups_page").assertExists()
     }
 
     // --- after switching ---

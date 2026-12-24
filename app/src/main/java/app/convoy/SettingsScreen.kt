@@ -46,10 +46,7 @@ fun SettingsScreen(
     /** Who's on a ride in my other groups, by code. */
     ridingIn: Map<String, List<String>> = emptyMap(),
     online: Boolean = true,
-    now: Long = 0,
-    /** Another group was opened: back to the map, which has changed. */
-    onSwitched: () -> Unit = onBack,
-    onAddGroup: () -> Unit = {},
+    onGroups: () -> Unit = {},
 ) {
     LaunchedEffect(Unit) { actions.lookAtGroups() }
     var medicalOpen by remember { mutableStateOf(initialMedical) }
@@ -61,7 +58,6 @@ fun SettingsScreen(
     val taken = other != null && !Names.clean(name).equals(thatsMe, ignoreCase = true)
     var phone by remember { mutableStateOf(settings.phone) }
     var newNumber by remember { mutableStateOf("") }
-    var confirmLeave by remember { mutableStateOf(false) }
     /** The setting that was switched last, which explains itself. */
     var switched by remember { mutableStateOf<String?>(null) }
     val ink = ink()
@@ -93,12 +89,10 @@ fun SettingsScreen(
     Box {
         InkColumnPage("settings_page", onBack = ::close) {
             InkHeading("Settings", "settings_title")
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
             // First, as switching is what brings people here. The rest is set once.
-            GroupLines(
-                code, groups, ridingIn, rideActive, online, now, onShare = actions::shareCode, onOpen = { save(); actions.openGroup(it); onSwitched() },
-                onAdd = onAddGroup, onLeave = { confirmLeave = true },
-            )
+            GroupsLine(code, groups, ridingIn, rideActive, online, onOpen = onGroups)
+            InkNote("Your location is shared only during a ride.", Modifier.padding(top = 4.dp))
 
             InkSection("You")
             InkField(
@@ -243,17 +237,6 @@ fun SettingsScreen(
             VersionRow(update, rideActive, onCheck = actions::checkForUpdate, onUpdate = actions::update)
         }
         if (medicalOpen) MedicalPage(settings.medical, onSave = actions::setMedical, onPickHome = actions::pickHomeContact, onBack = { medicalOpen = false })
-        BottomCard(code.takeIf { confirmLeave }, name = { "Leave the group?" }, onDismiss = { confirmLeave = false }, onHeight = {}) { group ->
-            val next = Groups.next(Groups.without(groups, group))
-            CardHeader(
-                "Leave group $group?", "leave_card",
-                "You'll stop seeing ${if (next == null) "your" else "these"} friends. " +
-                    (next?.let { "${Groups.inWords(it).replaceFirstChar { c -> c.uppercase() }} opens next. " } ?: "") + "Rejoin any time with the code $group.",
-                onClose = { confirmLeave = false }, long = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            InkAnswers("Stay", "stay", { confirmLeave = false }, "Leave", "confirm_leave") { confirmLeave = false; onBack(); actions.leaveGroup() }
-        }
     }
 }
 
