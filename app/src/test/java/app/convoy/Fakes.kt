@@ -48,6 +48,9 @@ internal open class NoActions : RideActions {
     override fun openRide(id: String?) {}
     override fun rideTrails(id: String): Flow<RideTrails> = flowOf(RideTrails(Fake.trailsOf(id), complete = true))
     override fun renameRide(id: String, name: String) {}
+    override fun openTrip(id: String?) {}
+    override fun saveTrip(id: String?, rides: List<String>, name: String): String = id ?: "new"
+    override suspend fun townAt(lat: Double, lng: Double): String? = Fake.town(lat, lng)
     override fun shareRideImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun shareYearImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun setOdometer(on: Boolean) {}
@@ -295,7 +298,7 @@ internal object Fake {
 
     /** The trails of [ride], or just the routes of another. */
     fun trailsOf(id: String): List<RiderTrail> {
-        val r = (pastRides + onlyMeera + four).firstOrNull { it.id == id } ?: return emptyList()
+        val r = (pastRides + onlyMeera + four + ladakh).firstOrNull { it.id == id } ?: return emptyList()
         val colors = mapOf("asha" to "#1E88E5", "meera" to "#E53935", "ravi" to "#43A047", "kabir" to "#FB8C00")
         return r.riders.map { RiderTrail(it.uid, it.name, colors.getValue(it.uid), it.me, listOf(it.summary.route)) }
     }
@@ -328,6 +331,62 @@ internal object Fake {
             past(400, 61.3, 2.1, "Sinhagad Fort", with = listOf("Meera"), halts = 1, bend = 2.4),
         )
     }
+
+    private val towns = mapOf(
+        "Manali" to (32.243 to 77.189), "Jispa" to (32.639 to 77.175), "Sarchu" to (32.905 to 77.582), "Leh" to (34.152 to 77.577),
+        "Hundar" to (34.583 to 77.470), "Spangmik" to (33.915 to 78.460), "Kargil" to (34.557 to 76.126), "Pune" to (18.52 to 73.85),
+    )
+
+    fun town(lat: Double, lng: Double): String? =
+        towns.entries.firstOrNull { (_, at) -> Geo.distanceM(lat, lng, at.first, at.second) < 6_000 }?.key
+
+    private const val JUNE = 1_749_612_600_000L // Wed, 11 June 2025, 9 AM in India
+
+    /**
+     * Seven days from Manali to Kargil. Meera was there throughout, Kabir came along on day 3, and Ravi turned back after day 5.
+     * Before it: a ride Meera did alone from Pune.
+     */
+    val ladakh: List<PastRide> by lazy {
+        fun leg(from: String, to: String, vararg via: Pair<Double, Double>): List<Pair<Double, Double>> = listOf(towns.getValue(from)) + via + towns.getValue(to)
+        val legs = listOf(
+            98.4 to leg("Manali", "Jispa", 32.364 to 77.133, 32.460 to 77.170, 32.571 to 77.033),
+            84.2 to leg("Jispa", "Sarchu", 32.677 to 77.200, 32.759 to 77.420),
+            251.3 to leg("Sarchu", "Leh", 33.130 to 77.780, 33.350 to 77.750, 33.508 to 77.770, 33.830 to 77.810, 33.910 to 77.730),
+            125.7 to leg("Leh", "Hundar", 34.278 to 77.604, 34.510 to 77.690, 34.541 to 77.558),
+            168.0 to leg("Hundar", "Spangmik", 34.510 to 77.690, 34.180 to 78.140, 34.020 to 78.170),
+            161.1 to leg("Spangmik", "Leh", 34.020 to 78.170, 34.050 to 77.930, 33.910 to 77.730),
+            216.4 to leg("Leh", "Kargil", 34.190 to 77.330, 34.320 to 76.880, 34.283 to 76.774, 34.380 to 76.360),
+        )
+        val parts = legs.flatMapIndexed { d, (km, via) ->
+            val start = JUNE + d * 86_400_000L
+            val ms = (km / 32 * 3_600_000).toLong()
+            fun part(uid: String, name: String, off: Double, late: Long): RidePart {
+                val points = via.zipWithNext().flatMap { (a, b) -> (0 until 12).map { i -> i / 12.0 to (a to b) } }.map { (t, ab) ->
+                    val (a, b) = ab
+                    val bend = 0.02 * kotlin.math.sin(t * 2 * Math.PI) * kotlin.math.sin(t * Math.PI)
+                    (a.first + (b.first - a.first) * t + bend + off) to (a.second + (b.second - a.second) * t + bend + off)
+                } + via.last()
+                val route = points.mapIndexed { i, (lat, lng) -> TrailPoint(lat, lng, start + late + ms * i / points.lastIndex) }
+                return RidePart(uid, name, RideSummary(start + late, start + late + ms, km * 1000 + off * 100_000, ms * 4 / 5, ms / 5, 21.0 + d, route, 1 + d % 3, emptyList()), kmPerLitre = 34.0.takeIf { uid == "asha" })
+            }
+            listOfNotNull(
+                part("asha", "Asha", 0.0, 0), part("meera", "Meera", 0.0004, 60_000),
+                if (d < 5) part("ravi", "Ravi", -0.0004, 90_000) else null, if (d >= 2) part("kabir", "Kabir", 0.0008, 120_000) else null,
+            )
+        }
+        val before = JUNE - 3 * 86_400_000L
+        val pune = (0..20).map { TrailPoint(18.52 + it * 0.01, 73.85 - it * 0.01, before + it * 300_000L) }
+        rides(*parts.toTypedArray(), RidePart("meera", "Meera", RideSummary(before, before + 6_000_000, 31_200.0, 5_000_000, 1_000_000, 22.0, pune, 0), place = "Lavasa"))
+            .map { it.copy(group = "K7QX2M") }
+    }
+
+    /** [ladakh] as a trip, newest first; the ride before it isn't part of it. */
+    fun inTrip(rides: List<PastRide> = ladakh, name: String = "Ladakh", which: (PastRide) -> Boolean = { it.withMe }): List<PastRide> = rides.map { r ->
+        if (!which(r)) r else r.copy(riders = r.riders.map { p -> p.copy(parts = p.parts.map { it.copy(trip = TripTag("ladakh", name, "Meera", 1)) }) })
+    }
+
+    /** The trip's page. */
+    val onTrip: RideUiState by lazy { notRiding.copy(pastRides = pastRides + inTrip(), openTrip = "ladakh") }
 
     /** A year with a ride most fortnights, some alone and some with friends, up to [NOW] in early December. */
     val yearOfRides: List<PastRide> by lazy {

@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.toMutableStateList
@@ -42,13 +43,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -127,6 +128,8 @@ data class RideUiState(
     val pastRides: List<PastRide>? = null,
     /** The past ride to show over everything else, by one of its parts: picked from the list, or just ended. */
     val openRide: String? = null,
+    /** The trip to show, by its id; [openRide] goes over it. */
+    val openTrip: String? = null,
     /** Who gets to the group's places when. */
     val times: Times = Times(),
     /** The stops on the way to [dest], and who has been to the group's places: together, the [Route]. */
@@ -299,6 +302,12 @@ interface RideActions {
     fun rideTrails(id: String): Flow<RideTrails>
     /** Give a past ride a name, for everyone; blank goes back to Convoy's own. */
     fun renameRide(id: String, name: String)
+    /** Look at a trip; null: done with it. */
+    fun openTrip(id: String?)
+    /** Make a trip of these rides ([id] null: a new one), for everyone; no rides: split it up. Returns its id. */
+    fun saveTrip(id: String?, rides: List<String>, name: String): String
+    /** The town a spot is in; null if it has no name, or there's no signal to ask. */
+    suspend fun townAt(lat: Double, lng: Double): String?
     /** Send a picture of a ride to the share sheet. */
     fun shareRideImage(image: ImageBitmap)
     /** The same for a whole year. */
@@ -389,6 +398,9 @@ interface RideActions {
 }
 
 /** Full-screen pages drawn over the map (the map stays alive underneath). */
+/** Choosing the rides for a trip: a new one around [ride], or for one there is. */
+private data class TripPick(val ride: String? = null, val trip: String? = null)
+
 enum class RidePage { MAP, SEARCH, SETTINGS, GROUPS, PAST_RIDES, ROUTE, CARE, YEAR }
 
 sealed interface RideDialog {
@@ -484,6 +496,7 @@ fun RideScreen(code: String) {
     val trails by Ride.trails.collectAsStateWithLifecycle()
     val pastRides by PastRides.rides.collectAsStateWithLifecycle()
     val openRide by PastRides.open.collectAsStateWithLifecycle()
+    val openTrip by PastRides.openTrip.collectAsStateWithLifecycle()
 
     // SOS texts: extra numbers live on this phone only; texting needs Android's permission.
     var sosTexts by remember { mutableStateOf(Ride.prefs.sosTexts) }
@@ -829,6 +842,12 @@ fun RideScreen(code: String) {
             }
             override fun rideTrails(id: String) = PastRides.trails(id) { riderColor(it, Ride.riders.value.keys.sorted()) }
             override fun renameRide(id: String, name: String) = PastRides.rename(id, name)
+            override fun openTrip(id: String?) {
+                PastRides.openTrip.value = id
+                if (id != null) Usage.count(Use.PAST_RIDE)
+            }
+            override fun saveTrip(id: String?, rides: List<String>, name: String) = PastRides.saveTrip(id, rides, name)
+            override suspend fun townAt(lat: Double, lng: Double) = Towns.name(lat, lng)
             override fun shareRideImage(image: ImageBitmap) = shareImage(context, image)
             override fun shareYearImage(image: ImageBitmap) {
                 shareImage(context, image, "Share your year")
@@ -949,7 +968,7 @@ fun RideScreen(code: String) {
             halts = halts, acks = acks, connected = connected, rideActive = rideActive, authError = authError,
             mapProvider = mapProvider, googleFailed = googleFailed, now = now,
             update = update, installAllowed = installAllowed, hasGoogleMaps = hasGoogleMaps, linkedCode = linkedCode, calls = calls, crashSecondsLeft = crashSecondsLeft,
-            haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, shared = sharedPlace, times = times,
+            haltSecondsLeft = haltSecondsLeft, trails = trails, pastRides = pastRides, openRide = openRide, openTrip = openTrip, shared = sharedPlace, times = times,
             stops = stops, visits = visits.orEmpty(),
             myVersion = BuildConfig.VERSION_NAME, myName = Ride.prefs.name, versionsShown = versionsShown, joinRequested = joinRequested,
             askOdometer = askOdometer, odometerNow = odometerNow, endedRide = endedRide,
@@ -1520,7 +1539,7 @@ fun RideContent(
             )
             RidePage.CARE -> CarePage(state.care, state.riddenM, state.odometer, Care.today(now), actions.care, onBack = { page = careFrom })
             RidePage.PAST_RIDES -> PastRidesPage(
-                state.pastRides, now, onOpen = { actions.openRide(it) }, onYear = { page = RidePage.YEAR }, onBack = { page = pastRidesFrom },
+                state.pastRides, now, onOpen = { actions.openRide(it) }, onTrip = { actions.openTrip(it) }, onYear = { page = RidePage.YEAR }, onBack = { page = pastRidesFrom },
             )
             RidePage.YEAR -> YearPage(state.pastRides.orEmpty(), now, onShare = actions::shareYearImage, onBack = { page = RidePage.PAST_RIDES })
             RidePage.MAP -> Unit
@@ -1713,8 +1732,30 @@ fun RideContent(
             }
         }
 
-        // A past ride, also the one that just ended: over the map and pages (but under a crash countdown).
-        state.openRide?.let { id -> state.pastRides?.firstOrNull { it.has(id) } }?.let { ride ->
+        // A trip, and a past ride, also the one that just ended: over the map and pages (but under a crash countdown).
+        val rides = state.pastRides.orEmpty()
+        val tours = remember(state.pastRides) { Tours.of(rides) }
+        val towns = remember { mutableStateMapOf<String, Pair<String?, String?>>() }
+        var picking by remember { mutableStateOf<TripPick?>(null) }
+        val openRide = state.openRide?.let { id -> rides.firstOrNull { it.has(id) } }
+        state.openTrip?.let { id -> tours.firstOrNull { it.id == id } }?.let { trip ->
+            key(trip.id) {
+                TripPage(
+                    trip, now, actions::rideTrails, map, state.mapProvider, towns, actions::townAt,
+                    myName = state.riders[state.myId]?.name.orEmpty(),
+                    covered = openRide != null || picking != null,
+                    onDay = { actions.openRide(it.id) },
+                    onRename = { actions.saveTrip(trip.id, trip.rides.map(PastRide::id), it) },
+                    onChange = { picking = TripPick(trip = trip.id) },
+                    onSplit = { actions.openTrip(null); actions.saveTrip(trip.id, emptyList(), "") },
+                    onShare = actions::shareRideImage,
+                    onClose = { actions.openTrip(null) },
+                )
+            }
+        }
+        openRide?.let { found ->
+            val trip = tours.firstOrNull { t -> t.rides.any { it.id == found.id } }
+            val ride = if (trip == null) found else found.copy(towns = towns[found.id])
             key(state.openRide) {
                 PastRideScreen(
                     ride, now, actions::rideTrails, map, state.mapProvider,
@@ -1726,8 +1767,30 @@ fun RideContent(
                     onAsking = actions::setOdometer,
                     onOdometer = { start, end -> actions.setRideOdometer(ride.id, start, end) },
                     onRename = { actions.renameRide(ride.id, it) },
+                    dayOf = trip?.let { TripText.dayOf(it, ride) },
+                    onTrip = { picking = TripPick(ride = ride.id) }.takeIf { trip == null },
                     onShare = actions::shareRideImage,
                     onClose = { actions.openRide(null) },
+                )
+            }
+        }
+        picking?.let { pick ->
+            val trip = tours.firstOrNull { it.id == pick.trip }
+            val ride = rides.firstOrNull { pick.ride != null && it.has(pick.ride) }
+            // Someone else may have split it up meanwhile.
+            if (trip == null && ride == null) LaunchedEffect(pick) { picking = null }
+            else key(pick) {
+                TripPickPage(
+                    rides, ride, trip, now, towns, actions::townAt,
+                    onSave = { ids, name ->
+                        val id = actions.saveTrip(trip?.id, ids, name)
+                        picking = null
+                        if (trip == null) {
+                            actions.openRide(null)
+                            actions.openTrip(id)
+                        }
+                    },
+                    onBack = { picking = null },
                 )
             }
         }

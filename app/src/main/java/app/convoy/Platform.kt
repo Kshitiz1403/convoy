@@ -114,6 +114,16 @@ object PlaceSearch {
             .getOrNull()?.firstOrNull()?.label
     }
 
+    /** The town a spot is in, or what's nearest to one: "Leh". Blank if there's no name. Throws without signal. */
+    suspend fun town(lat: Double, lng: Double): String = withContext(Dispatchers.IO) {
+        townIn(httpGet("https://photon.komoot.io/reverse?lang=en&limit=1&lat=$lat&lon=$lng"))
+    }
+
+    internal fun townIn(json: String): String {
+        val p = JSONObject(json).getJSONArray("features").optJSONObject(0)?.optJSONObject("properties") ?: return ""
+        return listOf("city", "district", "locality", "county").firstNotNullOfOrNull { p.optString(it).ifBlank { null } }.orEmpty()
+    }
+
     private fun parse(json: String): List<Place> {
         val features = JSONObject(json).getJSONArray("features")
         return (0 until features.length()).mapNotNull { i ->

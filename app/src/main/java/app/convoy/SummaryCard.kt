@@ -90,7 +90,7 @@ object RideText {
     fun distance(m: Double): String = when {
         m < 1_000 -> "${m.roundToInt()} m"
         m < 100_000 -> String.format(Locale.US, "%.1f km", m / 1000)
-        else -> "${(m / 1000).roundToInt()} km"
+        else -> String.format(Locale.US, "%,d km", (m / 1000).roundToInt())
     }
 
     fun duration(ms: Long): String {
@@ -129,8 +129,7 @@ object RideText {
     /** "12 rides, you rode 1,240 km": the group's rides, and what you rode of them. */
     fun total(rides: List<PastRide>): String {
         val m = rides.sumOf { it.me?.summary?.distanceM ?: 0.0 }
-        val distance = if (m < 100_000) distance(m) else String.format(Locale.US, "%,d km", (m / 1000).roundToInt())
-        return "${rides.size} ${if (rides.size == 1) "ride" else "rides"}" + if (m > 0) ", you rode $distance" else ""
+        return "${rides.size} ${if (rides.size == 1) "ride" else "rides"}" + if (m > 0) ", you rode ${distance(m)}" else ""
     }
 
     /** "Kabir, Meera and Ravi" */

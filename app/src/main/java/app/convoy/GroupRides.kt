@@ -23,6 +23,8 @@ data class RidePart(
     val place: String? = null,
     /** What someone in the group called the ride. */
     val title: RideTitle? = null,
+    /** Which trip someone in the group put the ride in. */
+    val trip: TripTag? = null,
     /** When the server last had something new for it (server clock); 0 if it has never been there. */
     val changedAt: Long = 0,
     /** False while it's only on this phone, waiting for signal. */
@@ -38,7 +40,7 @@ data class RidePart(
     /** When they last moved: whoever forgets to end a ride isn't on the next one too. */
     val until: Long get() = summary.route.lastOrNull()?.ts ?: summary.endedAt
 
-    /** As kept in the database, except [title], which anyone in the group may set. */
+    /** As kept in the database, except [title] and [trip], which anyone in the group may set. */
     fun fields(): Map<String, Any> = buildMap {
         put("uid", uid)
         put("name", name)
@@ -76,7 +78,11 @@ data class RidePart(
                     with = (fields["with"] as? List<*>)?.filterIsInstance<String>().orEmpty(),
                 ),
                 place = (fields["place"] as? String)?.ifBlank { null },
-                title = (fields["title"] as? Map<*, *>)?.let { RideTitle(it["text"] as String, (it["ts"] as Number).toLong()) },
+                // From 0: there's no name, only a trip.
+                title = (fields["title"] as? Map<*, *>)?.let { RideTitle(it["text"] as String, (it["ts"] as Number).toLong()) }?.takeIf { it.ts > 0 },
+                trip = ((fields["title"] as? Map<*, *>)?.get("trip") as? Map<*, *>)?.let {
+                    TripTag(it["id"] as String, it["name"] as String, it["by"] as? String ?: "", (it["ts"] as Number).toLong())
+                },
                 changedAt = number("changedAt")?.toLong() ?: 0,
                 odoStart = number("odoStart")?.toInt(),
                 odoEnd = number("odoEnd")?.toInt(),
@@ -105,6 +111,8 @@ data class PastRide(
     val myName: String = "",
     /** The group it was with; empty if this phone doesn't know. */
     val group: String? = null,
+    /** Where it began and ended, if that has been looked up: only for rides in a trip. */
+    val towns: Pair<String?, String?>? = null,
 ) {
     private val parts get() = riders.flatMap { it.parts }
 
@@ -123,7 +131,15 @@ data class PastRide(
         get() = parts.mapNotNull { it.title }.maxByOrNull { it.ts }?.text?.ifBlank { null } ?: autoName
 
     /** Convoy's own name for it: where it went, or when it was. */
-    val autoName: String get() = shown.place ?: riders.firstNotNullOfOrNull { it.place } ?: RideNames.day(startedAt)
+    val autoName: String
+        get() {
+            val (from, to) = towns ?: (null to null)
+            if (from != null && to != null && from != to) return "$from to $to"
+            return shown.place ?: riders.firstNotNullOfOrNull { it.place } ?: to ?: RideNames.day(startedAt)
+        }
+
+    /** The trip it's in, if any. Someone's latest word on it counts. */
+    val trip: TripTag? get() = parts.mapNotNull { it.trip }.maxByOrNull { it.ts }?.takeIf { it.id.isNotEmpty() }
 
     /** Everyone who was there, also those whose own phone hasn't saved theirs. */
     private val everyone get() = (riders.map { it.name } + shown.summary.with).distinctBy { it.lowercase() }
