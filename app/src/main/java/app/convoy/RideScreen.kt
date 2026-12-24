@@ -149,6 +149,9 @@ data class RideUiState(
     /** My bike's, if known: km per litre, and litres in a full tank. */
     val kmPerLitre: Double? = null,
     val tankLitres: Double? = null,
+    /** That mileage was measured at the pump, not typed; and what it's measured by. */
+    val mileageMeasured: Boolean = false,
+    val fillUps: List<FillUp> = emptyList(),
     /** Last time the range was typed in, not litres. */
     val fuelByRange: Boolean = false,
     /** Tapped a fuel notification: show the card (then cleared with [RideActions.fuelHandled]). */
@@ -282,8 +285,12 @@ interface RideActions {
     fun shareYearImage(image: ImageBitmap)
     /** The fuel range and its warnings on or off. */
     fun setFuelOn(on: Boolean)
-    /** My tank is good for [rangeKm]. With litres: the bike's mileage, and how big the tank is if this was a full one. */
-    fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?)
+    /** My tank is good for [rangeKm]. With litres: the bike's mileage, how big the tank is if this was a full one, and how many were [added]. */
+    fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?, added: Double?)
+    /** How much that full tank took, and what the odometer says, if they're asked for it. */
+    fun noteLitres(litres: Double, odoKm: Int?)
+    /** Count with the mileage measured at the pump from now on. */
+    fun useMileage(kmPerLitre: Double)
     /** Petrol pumps nearby, in Google Maps. */
     fun findPetrolPump()
     /** Done with [RideUiState.fuelRequested]. */
@@ -378,6 +385,10 @@ sealed interface RideDialog {
     data object Odometer : RideDialog
     /** What's in my tank, and whether it's enough. */
     data object Fuel : RideDialog
+    /** The tank is full again: how much did it take? */
+    data object FilledUp : RideDialog
+    /** What that says about the bike's mileage, next to what Convoy went by ([before], [wasMeasured] or typed). */
+    data class RealMileage(val measured: Measured, val before: Double, val wasMeasured: Boolean) : RideDialog
     /** Phone one of my friends. */
     data object SpeedDial : RideDialog
     /** How to help a friend: 112, where they are, medical details. With or without an SOS from them. */
@@ -465,6 +476,7 @@ fun RideScreen(code: String) {
     val fuel by Ride.fuel.collectAsStateWithLifecycle()
     val fuelOn by Ride.fuelOn.collectAsStateWithLifecycle()
     val riddenM by Ride.riddenM.collectAsStateWithLifecycle()
+    val fillUps by Ride.fillUps.collectAsStateWithLifecycle()
     val fuelRequested by Ride.fuelRequested.collectAsStateWithLifecycle()
     val askOdometer by Ride.askOdometer.collectAsStateWithLifecycle()
     val endedRide by PastRides.ended.collectAsStateWithLifecycle()
@@ -723,13 +735,18 @@ fun RideScreen(code: String) {
                 if (id != null) Usage.count(Use.PAST_RIDE)
             }
             override fun setFuelOn(on: Boolean) = Ride.setFuelOn(on)
-            override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {
+            override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?, added: Double?) {
                 Ride.prefs.fuelByRange = kmPerLitre == null
-                kmPerLitre?.let { Ride.prefs.kmPerLitre = it.toFloat() }
+                kmPerLitre?.let {
+                    if (abs(it - Ride.prefs.kmPerLitre) >= 0.05) Ride.prefs.mileageMeasured = false // typed another one
+                    Ride.prefs.kmPerLitre = it.toFloat()
+                }
                 tankLitres?.let { Ride.prefs.tankLitres = it.toFloat() }
-                Ride.noteFuel(rangeKm)
+                Ride.noteFuel(rangeKm, full = tankLitres != null, added = added)
                 Usage.count(Use.FUEL)
             }
+            override fun noteLitres(litres: Double, odoKm: Int?) = Ride.noteLitres(litres, odoKm)
+            override fun useMileage(kmPerLitre: Double) = Ride.useMileage(kmPerLitre)
             override fun findPetrolPump() = Nav.petrolPumps(context)
             override fun fuelHandled() { Ride.fuelRequested.value = false }
             override fun setOdometer(on: Boolean) {
@@ -881,6 +898,7 @@ fun RideScreen(code: String) {
             fuelLeftKm = fuel?.leftKm(riddenM)?.takeIf { it > 0 }, fuelRequested = fuelRequested, fuelByRange = Ride.prefs.fuelByRange,
             kmPerLitre = Ride.prefs.kmPerLitre.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
             tankLitres = Ride.prefs.tankLitres.takeIf { it > 0 }?.let { Math.round(it * 10) / 10.0 },
+            mileageMeasured = Ride.prefs.mileageMeasured, fillUps = fillUps,
             numbers = numbers, sosSeen = sosSeen, sosTexted = sosTexted, helpFor = helpFor, familyOn = familyKey != null, groupLink = groupLink, talk = talk, heard = heard,
             care = careStates, careLater = careLater, riddenM = riddenM, odometer = odometer,
         ),
@@ -1408,7 +1426,7 @@ fun RideContent(
             is RideDialog.Rider -> d.takeIf { it.uid in state.riders }
             RideDialog.Versions -> d.takeIf { versions != null }
             RideDialog.Odometer -> d.takeIf { state.rideActive }
-            RideDialog.Fuel -> d
+            RideDialog.Fuel, RideDialog.FilledUp, is RideDialog.RealMileage -> d
             RideDialog.SpeedDial -> d.takeIf { friends.isNotEmpty() }
             is RideDialog.Helping -> d.takeIf { Help.of(it.uid, state.riders, state.halts, now) != null }
             RideDialog.Share, RideDialog.EndRide -> d
@@ -1425,7 +1443,8 @@ fun RideContent(
                     is RideDialog.Rider -> state.riders[d.uid]?.name
                     RideDialog.Versions -> "Convoy versions"
                     RideDialog.Odometer -> "Odometer"
-                    RideDialog.Fuel -> "Fuel"
+                    RideDialog.Fuel, RideDialog.FilledUp -> "Fuel"
+                    is RideDialog.RealMileage -> "Your mileage"
                     RideDialog.SpeedDial -> "Call a friend"
                     is RideDialog.Helping -> "Help for a friend"
                     RideDialog.Share -> "Share"
@@ -1534,11 +1553,29 @@ fun RideContent(
                         reach = FuelText.reach(state.fuelLeftKm, way?.meters, last?.shortLabel.orEmpty()),
                         friends = FuelText.friends(state.riders.values, myId, now).map { (r, km) -> FuelLine(r.uid, r.name, km) },
                         byRange = state.fuelByRange, kmPerLitre = state.kmPerLitre, tankLitres = state.tankLitres,
-                        onSave = { range, perLitre, tank -> dialog = null; actions.setFuel(range, perLitre, tank) },
+                        measured = state.mileageMeasured,
+                        onSave = { range, perLitre, tank, added ->
+                            val after = if (tank == null) emptyList() else FillUps.add(state.fillUps, FillUp(now, state.riddenM, full = true), state.odometer)
+                            dialog = if (FillUps.worthAsking(after, settings.odometer)) RideDialog.FilledUp else null
+                            actions.setFuel(range, perLitre, tank, added)
+                        },
                         onFindPump = actions::findPetrolPump,
                         onClose = { dialog = null },
                     )
                 }
+                RideDialog.FilledUp -> FilledUpCard(
+                    fillUps = state.fillUps,
+                    odometer = if (settings.odometer) state.odometer?.expectedKm(state.riddenM) else null,
+                    asking = settings.odometer,
+                    onSave = { litres, odoKm ->
+                        val measured = FillUps.measure(FillUps.answered(state.fillUps, litres, odoKm))
+                        val before = state.kmPerLitre
+                        dialog = if (measured != null && before != null) RideDialog.RealMileage(measured, before, state.mileageMeasured) else null
+                        actions.noteLitres(litres, odoKm)
+                    },
+                    onSkip = { dialog = null },
+                )
+                is RideDialog.RealMileage -> MileageCard(d.measured, d.before, d.wasMeasured, onUse = { dialog = null; actions.useMileage(d.measured.kmPerLitre) }, onKeep = { dialog = null })
                 RideDialog.Odometer -> OdometerStartCard(
                     guess = state.odometerNow,
                     onSave = { dialog = null; actions.noteOdometer(it) },

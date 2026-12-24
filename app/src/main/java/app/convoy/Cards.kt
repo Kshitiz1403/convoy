@@ -152,7 +152,7 @@ internal fun <T : Any> BottomCard(
 
 private const val FADE_MS = 160
 private const val SLIDE_MS = 220
-private const val DOUBLE_TAP_MS = 400L
+internal const val DOUBLE_TAP_MS = 400L
 
 /** The top of a card about no place or person: what it's for, in a few large words. */
 @Composable

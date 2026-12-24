@@ -47,7 +47,9 @@ internal open class NoActions : RideActions {
     override fun shareYearImage(image: androidx.compose.ui.graphics.ImageBitmap) {}
     override fun setOdometer(on: Boolean) {}
     override fun setFuelOn(on: Boolean) {}
-    override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) {}
+    override fun setFuel(rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?, added: Double?) {}
+    override fun noteLitres(litres: Double, odoKm: Int?) {}
+    override fun useMileage(kmPerLitre: Double) {}
     override fun findPetrolPump() {}
     override fun fuelHandled() {}
     override fun noteOdometer(km: Int?) {}

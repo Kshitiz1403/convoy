@@ -268,6 +268,25 @@ class ScreenshotTest {
         fuelLeftKm = 33.0, kmPerLitre = 35.0, tankLitres = 13.0,
         riders = Fake.riders + ("ravi" to Fake.riders.getValue("ravi").copy(fuelKm = 120)) + ("meera" to Fake.riders.getValue("meera").copy(fuelKm = 85)),
     )
+    /** At the pump, 312 km after the tank was last full. */
+    private val filled = withFuel.copy(
+        fuelLeftKm = 233.0, kmPerLitre = 42.0, riddenM = 312_000.0, odometer = Odometer(24_620, 290_000.0, Fake.NOW - 3 * 3_600_000L),
+        fillUps = listOf(FillUp(Fake.NOW - 10 * 86_400_000L, 0.0, full = true, odoKm = 24_330), FillUp(Fake.NOW, 312_000.0, full = true)),
+    )
+    private fun mileage(name: String, m: Measured, dark: Boolean = false) =
+        ride(name, filled, dark = dark, settings = fuelSettings, dialog = RideDialog.RealMileage(m, before = 42.0, wasMeasured = false))
+    @Test fun mileageTyped() = ride("48a_mileage_fuel_card", filled, settings = fuelSettings, dialog = RideDialog.Fuel)
+    @Test fun mileageAsk() = ride("48b_mileage_question", filled, settings = fuelSettings, dialog = RideDialog.FilledUp)
+    @Test fun mileageAskOdometer() = ride("48c_mileage_question_odometer", filled, settings = fuelSettings.copy(odometer = true), dialog = RideDialog.FilledUp)
+    @Test fun mileageAskOdometerDark() = ride("48c_mileage_question_odometer_dark", filled, dark = true, settings = fuelSettings.copy(odometer = true), dialog = RideDialog.FilledUp)
+    @Test fun mileageAnswer() = mileage("48d_mileage_answer", Measured(312.0, 8.2, byOdometer = true))
+    @Test fun mileageAnswerConvoy() = mileage("48e_mileage_answer_convoy_only", Measured(312.0, 8.2, byOdometer = false))
+    @Test fun mileageAnswerFar() = mileage("48f_mileage_far_off", Measured(172.0, 8.2, byOdometer = false))
+    @Test fun mileageAnswerDark() = mileage("48e_mileage_answer_convoy_only_dark", Measured(312.0, 8.2, byOdometer = false), dark = true)
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test fun mileageAskSmall() = ride("48g_small_mileage_question", filled, settings = fuelSettings.copy(odometer = true), dialog = RideDialog.FilledUp)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun mileageAnswerSmall() = mileage("48h_small_mileage_far_off", Measured(172.0, 8.2, byOdometer = false))
     @Test fun fuelPanel() = ride("26_fuel_panel", withFuel.copy(fuelLeftKm = 182.0), settings = fuelSettings)
     @Test fun fuelPanelLowDark() = ride("26_fuel_panel_low_dark", withFuel, dark = true, settings = fuelSettings)
     @Config(qualifiers = "w360dp-h640dp-xhdpi")

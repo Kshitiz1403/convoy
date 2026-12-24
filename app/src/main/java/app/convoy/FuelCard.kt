@@ -12,19 +12,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /** A friend's tank, on the card. */
 internal data class FuelLine(val uid: String, val name: String, val km: Int)
+
+/** What was filled in: how far that goes; and if typed as litres, the mileage, the size of the tank if it's full, and what was added to it if that's all. */
+internal typealias OnFuel = (rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?, added: Double?) -> Unit
 
 /** Typing what's in the tank, or what went in on top of what was there. */
 private enum class Filling { SET, ADD }
@@ -37,12 +47,12 @@ private enum class Filling { SET, ADD }
  * @param reach whether that's enough to get where the group is going
  * @param friends how far theirs go
  * @param byRange they filled in the range from the display the last time
- * @param onSave the range in km; and if typed as litres, the mileage, and the size of the tank if it's full
+ * @param measured the mileage comes from the pump, not from typing it
  */
 @Composable
 internal fun ColumnScope.FuelCard(
     left: Double?, reach: FuelText.Reach?, friends: List<FuelLine>, byRange: Boolean, kmPerLitre: Double?, tankLitres: Double?,
-    onSave: (rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) -> Unit, onFindPump: () -> Unit, onClose: () -> Unit,
+    measured: Boolean, onSave: OnFuel, onFindPump: () -> Unit, onClose: () -> Unit,
 ) {
     val fullRange = if (kmPerLitre != null && tankLitres != null) kmPerLitre * tankLitres else null
     val oneTap = fullRange != null && !byRange
@@ -74,7 +84,11 @@ internal fun ColumnScope.FuelCard(
     Spacer(Modifier.height(sizes.gap))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         for (f in friends) InkLine(f.name, null, "${f.km} km", "fuel_of_${f.uid}")
-        if (left != null) InkNote("Counted down from what you told Convoy", Modifier.padding(top = 5.dp))
+        if (left != null) InkNote(
+            if (byRange || kmPerLitre == null) "Counted down from what you told Convoy"
+            else "Counted down at ${FuelText.mileage(kmPerLitre)}, ${if (measured) "measured at the pump" else "as you typed"}",
+            Modifier.padding(top = 5.dp).testTag("fuel_counted"),
+        )
     }
     InkWords {
         val end = Modifier.heightIn(min = 64.dp)
@@ -87,14 +101,14 @@ internal fun ColumnScope.FuelCard(
     InkBar(
         if (oneTap) "Full tank" else if (byRange) "Enter the new range" else "Filled up", "fuel_full", Bar.MAIN,
         value = if (oneTap) "${FuelText.number(tankLitres!!)} litres, ${FuelText.about(fullRange)} km" else null,
-    ) { if (oneTap) onSave(fullRange, kmPerLitre, tankLitres) else { startFull = !byRange; filling = Filling.SET } }
+    ) { if (oneTap) onSave(fullRange, kmPerLitre, tankLitres, null) else { startFull = !byRange; filling = Filling.SET } }
 }
 
 /** @param onBack to how things stand; null if there was nothing to show */
 @Composable
 private fun ColumnScope.FuelForm(
     step: Filling, left: Double?, byRange: Boolean, kmPerLitre: Double?, tankLitres: Double?, startFull: Boolean,
-    onSave: (rangeKm: Double, kmPerLitre: Double?, tankLitres: Double?) -> Unit, onClose: () -> Unit, onBack: (() -> Unit)?, onFindPump: () -> Unit,
+    onSave: OnFuel, onClose: () -> Unit, onBack: (() -> Unit)?, onFindPump: () -> Unit,
 ) {
     val ink = ink()
     val sizes = LocalInkSizes.current
@@ -115,7 +129,7 @@ private fun ColumnScope.FuelForm(
     }?.takeIf { it in 1.0..MOST_KM }
     fun save() {
         if (range == null) return
-        if (ranging) onSave(range, null, null) else onSave(range, perLitre, inTank.takeIf { full && !adding })
+        if (ranging) onSave(range, null, null, null) else onSave(range, perLitre, inTank.takeIf { full && !adding }, inTank.takeIf { adding })
     }
 
     CardHeader(
@@ -154,6 +168,77 @@ private fun ColumnScope.FuelForm(
         { InkBar("Save", "fuel_save", Bar.MAIN, it, enabled = range != null, onClick = ::save) },
     )
 }
+
+/**
+ * The tank is full, and Convoy knows of a full one before: how much went in tells the real mileage. The full tank is saved
+ * already, so this can be skipped.
+ *
+ * @param odometer what it should say now, if [asking] for it
+ */
+@Composable
+internal fun ColumnScope.FilledUpCard(fillUps: List<FillUp>, odometer: Int?, asking: Boolean, onSave: (litres: Double, odoKm: Int?) -> Unit, onSkip: () -> Unit) {
+    val sizes = LocalInkSizes.current
+    var litres by remember { mutableStateOf("") }
+    var odo by remember { mutableStateOf(TextFieldValue(odometer?.toString().orEmpty())) }
+    val took = FuelText.parse(litres)?.takeIf { it <= MOST_LITRES }
+    val odoKm = if (asking) OdometerText.parse(odo.text) else null
+    val settled = rememberSettled()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun save() { if (took != null) onSave(took, odoKm) }
+
+    CardHeader("How many litres did it take?", "filled_up_card", "Full tank saved. With this, Convoy measures your real mileage.", onClose = onSkip, long = true)
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        val field = @Composable { m: Modifier -> NumberField(litres, { litres = it }, "It took", "litres", "fuel_took", m.focusRequester(focus), last = !asking, onDone = ::save) }
+        if (asking) InkPair(field) { KmField(odo, { odo = it }, "Odometer", "fuel_odometer", it.onFocusChanged { f -> if (f.isFocused) odo = odo.copy(selection = TextRange(0, odo.text.length)) }, onDone = ::save) } else field(Modifier.fillMaxWidth())
+        InkNote(
+            if (odoKm != null && odoKm == odometer) "The odometer is Convoy's guess. Change it if your bike says something else."
+            else FillUps.since(fillUps, odoKm)?.let(MileageText::since).orEmpty(),
+            Modifier.padding(top = 12.dp, bottom = sizes.aboveHalt).testTag("fuel_since"),
+        )
+    }
+    InkPair(
+        { InkBar("Skip", "fuel_skip", modifier = it) { if (settled()) onSkip() } },
+        { InkBar("Save", "fuel_took_save", Bar.MAIN, it, enabled = took != null, onClick = ::save) },
+    )
+}
+
+/** What the pump says the bike does, and whether to go by that from now on. [before]: what Convoy went by until now. */
+@Composable
+internal fun ColumnScope.MileageCard(measured: Measured, before: Double, wasMeasured: Boolean, onUse: () -> Unit, onKeep: () -> Unit) {
+    val sizes = LocalInkSizes.current
+    val settled = rememberSettled()
+    val said = MileageText.said(measured, before, wasMeasured)
+    val now = FuelText.number(measured.kmPerLitre)
+    val then = FuelText.number(before)
+    InkTop(onKeep, { InkNumber(now, "km/l") }) {
+        Spacer(Modifier.height(sizes.underNumber))
+        InkName(if (measured.tanks > 1) "Over your last ${measured.tanks} tanks" else "Since your last full tank", "mileage_card")
+        InkNote(said.based, Modifier.padding(top = 5.dp).testTag("mileage_based"))
+        said.but?.let { InkNote(it, Modifier.padding(top = 8.dp).testTag("mileage_but")) }
+    }
+    Spacer(Modifier.height(sizes.aboveHalt))
+    // The second tap of a double tap on Save isn't an answer.
+    val use = { if (settled()) onUse() }
+    val keep = { if (settled()) onKeep() }
+    when {
+        now == then -> InkBar("Done", "mileage_keep", Bar.MAIN, onClick = keep)
+        !measured.possible -> InkBar("Keep $then", "mileage_keep", Bar.MAIN, onClick = keep)
+        measured.doubtful(before) -> InkAnswers("Use $now", "mileage_use", use, "Keep $then", "mileage_keep", keep)
+        else -> InkAnswers("Keep $then", "mileage_keep", keep, "Use $now", "mileage_use", use)
+    }
+}
+
+/** False for the first moment something is there: this card takes the place of the one that was tapped. */
+@Composable
+private fun rememberSettled(): () -> Boolean {
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(DOUBLE_TAP_MS); settled = true }
+    return { settled }
+}
+
+/** No motorcycle's tank takes more. */
+private const val MOST_LITRES = 60.0
 
 /** No tank goes further. */
 private const val MOST_KM = 2_000.0
