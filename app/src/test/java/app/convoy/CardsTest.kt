@@ -10,6 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -63,6 +64,8 @@ class CardsTest {
     private fun settle() = compose.mainClock.advanceTimeBy(700)
     private fun tap(tag: String) { compose.onNodeWithTag(tag).performClick(); settle() }
     private fun gone() = compose.onNodeWithTag("card").assertDoesNotExist()
+    /** From the card's top down: during a ride Halt is below it. */
+    private fun covered() = compose.onRoot().getUnclippedBoundsInRoot().bottom - top("card")
     private fun top(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
 
     private val dropped = RideDialog.Pin(Place(18.7, 73.5, DROPPED_PIN))
@@ -84,12 +87,12 @@ class CardsTest {
     @Test fun `the picked place is on the map, clear of its card, until it's decided`() {
         show(dropped)
         assertTrue("pin" in markers)
-        val card = compose.onNodeWithTag("card").getUnclippedBoundsInRoot()
-        assertEquals((card.bottom - card.top).value, padding.calculateBottomPadding().value, 1f)
+        val covered = covered()
+        assertEquals(covered.value, padding.calculateBottomPadding().value, 1f)
         tap("card_close")
         gone()
         assertTrue("pin" !in markers)
-        assertTrue("the panel's again", padding.calculateBottomPadding() != card.bottom - card.top)
+        assertTrue("the panel's again", padding.calculateBottomPadding() != covered)
         assertEquals(emptyList<String>(), did)
     }
 
@@ -98,10 +101,9 @@ class CardsTest {
         show(null)
         compose.runOnUiThread { longPress(18.7, 73.5); Snapshot.sendApplyNotifications() }
         settle()
-        val card = compose.onNodeWithTag("card").getUnclippedBoundsInRoot()
-        val (zoom, covered) = centred.single()
+        val (zoom, bottom) = centred.single()
         assertEquals(null, zoom)
-        assertEquals((card.bottom - card.top).value, covered, 1f)
+        assertEquals(covered().value, bottom, 1f)
     }
 
     @Test fun `what's offered depends on whether there's a destination`() {

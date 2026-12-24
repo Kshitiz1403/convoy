@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,7 +96,7 @@ internal object InkText {
     val value = TextStyle(fontFamily = Geist, fontWeight = FontWeight(450), fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.04).em)
 }
 
-internal class InkSizes(val small: Boolean) {
+internal class InkSizes(val small: Boolean, /** For a card above Halt, which stays the biggest button there is. */ val overHalt: Boolean = false) {
     val side = 24.dp
     val round = if (small) 64.dp else 72.dp
     val number = if (small) 84.dp else 112.dp
@@ -103,13 +106,15 @@ internal class InkSizes(val small: Boolean) {
     val ask = if (small) 44.dp else 60.dp
     val underNumber = if (small) 14.dp else 20.dp
     val aboveHalt = if (small) 16.dp else 26.dp
+    /** More for a card: its buttons are as wide as Halt, so a slip anywhere along them counts. */
+    val aboveHaltCard = if (small) 20.dp else 32.dp
     val below = if (small) 12.dp else 16.dp
     val headline = if (small) 44.dp else 60.dp
     val name = if (small) 24.sp else 28.sp
     val word = if (small) 26.sp else 30.sp
     val row = if (small) 56.dp else 58.dp
     val aboveLast = if (small) 10.dp else 26.dp
-    val bar = if (small) 64.dp else 76.dp
+    val bar = if (small || overHalt) 64.dp else 76.dp
     /** Between parts of a card. */
     val gap = if (small) 10.dp else 14.dp
     val numberStays = !small
@@ -124,6 +129,10 @@ internal class InkSizes(val small: Boolean) {
 internal val LocalInkSizes = staticCompositionLocalOf { InkSizes(small = false) }
 
 internal val HALT_HEIGHT = 76.dp
+
+/** How far Halt's upper edge is from the bottom of the screen. */
+@Composable
+internal fun InkSizes.haltTop(): Dp = HALT_HEIGHT + below + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 // --- the one big thing ---
 
@@ -212,7 +221,8 @@ internal fun InkBar(
 ) {
     val ink = ink()
     val (color, on) = when (bar) {
-        Bar.MAIN -> ink.ink to ink.land
+        // During a friend's halt everything is red, and only Halt is white.
+        Bar.MAIN -> if (LocalInkSizes.current.overHalt && LocalMapAlarm.current) ink.tint to ink.ink else ink.ink to ink.land
         Bar.QUIET -> ink.tint to ink.ink
         Bar.HALT -> ink.halt to ink.onHalt
     }
